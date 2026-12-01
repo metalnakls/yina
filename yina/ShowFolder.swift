@@ -850,8 +850,23 @@ private final class ShowFolderShelfEdge: NSView {
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
+/// The shelf is a child window extending outside the welcome window. A drag
+/// in its exposed background belongs to the parent. Cards and scroll-wheel
+/// events continue through the normal AppKit responder chain.
+final class ShowFolderShelfWindow: NSWindow {
+  override func sendEvent(_ event: NSEvent) {
+    if event.type == .leftMouseDown, let parent, let shelf = contentView as? ShowFolderShelfView,
+       shelf.isDragBackground(shelf.convert(event.locationInWindow, from: nil)) {
+      parent.performDrag(with: event)
+      return
+    }
+    super.sendEvent(event)
+  }
+}
+
 final class ShowFolderShelfView: NSView {
   static let height: CGFloat = ShowFolderCardView.size.height + 48
+  static let windowOverlap = height / 2 - ShowFolderCardView.size.height / 4
   static let cardSlotWidth = ShowFolderShelfItemView.width
   static let preferredWidth: CGFloat = 600
   private let edgeFade = CAGradientLayer()
@@ -958,6 +973,12 @@ final class ShowFolderShelfView: NSView {
   deinit {
     if let scrollEndObserver {
       NotificationCenter.default.removeObserver(scrollEndObserver)
+    }
+  }
+
+  func isDragBackground(_ point: NSPoint) -> Bool {
+    bounds.contains(point) && !cards.values.contains { card in
+      !card.isHidden && card.bounds.contains(card.convert(point, from: self))
     }
   }
 

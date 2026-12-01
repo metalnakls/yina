@@ -318,7 +318,7 @@ class InitialWindowController: NSWindowController {
 
   private func configureShelfWindow() {
     guard let window else { return }
-    let shelf = NSWindow(contentRect: NSRect(x: 0, y: 0,
+    let shelf = ShowFolderShelfWindow(contentRect: NSRect(x: 0, y: 0,
                                             width: ShowFolderShelfView.preferredWidth,
                                             height: ShowFolderShelfView.height),
                          styleMask: [.borderless], backing: .buffered, defer: false)
@@ -469,7 +469,7 @@ class InitialWindowController: NSWindowController {
     let width = min(ShowFolderShelfView.preferredWidth, screen?.visibleFrame.width ?? ShowFolderShelfView.preferredWidth)
     let parentFrame = parentWindow.frame
     let frame = NSRect(x: parentFrame.midX - width / 2,
-                       y: parentFrame.maxY - ShowFolderShelfView.height / 2 + ShowFolderCardView.size.height / 4,
+                       y: parentFrame.maxY - ShowFolderShelfView.windowOverlap,
                        width: width,
                        height: ShowFolderShelfView.height)
     if shelfWindow.frame != frame { shelfWindow.setFrame(frame, display: false) }
@@ -912,7 +912,7 @@ class InitialWindowController: NSWindowController {
   }
 
   private var recentTopInset: CGFloat {
-    showFolders.isEmpty ? Self.recentListTopInset : ShowFolderShelfView.height / 2 - ShowFolderCardView.size.height / 4
+    showFolders.isEmpty ? Self.recentListTopInset : ShowFolderShelfView.windowOverlap
   }
 
   private var recentMinimumHeight: CGFloat {
@@ -1221,6 +1221,15 @@ private struct WelcomeRecentsView: View {
   var body: some View {
     ScrollViewReader { scroll in
       List(selection: $model.selection) {
+        Color.clear
+          .frame(height: model.topInset)
+          .contentShape(Rectangle())
+          .gesture(WindowDragGesture())
+          .selectionDisabled()
+          .accessibilityHidden(true)
+          .listRowInsets(EdgeInsets())
+          .listRowSeparator(.hidden)
+          .listRowBackground(Color.clear)
         if !model.watchingRooms.isEmpty || model.joinStatus != nil {
           Section {
             ForEach(model.watchingRooms, id: \.id) { room in
@@ -1295,7 +1304,7 @@ private struct WelcomeRecentsView: View {
       .listStyle(.inset)
       .scrollContentBackground(.hidden)
       .scrollIndicators(.hidden)
-      .contentMargins(.top, model.topInset, for: .scrollContent)
+      .contentMargins(.top, 0, for: .scrollContent)
       .contentMargins(.bottom, 16, for: .scrollContent)
       .scrollEdgeEffectStyle(.soft, for: .top)
       .scrollEdgeEffectHidden(true, for: .bottom)

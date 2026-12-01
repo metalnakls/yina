@@ -21,3 +21,5 @@ The shelf restores previews independently of the history scan. It accepts timeli
 `python3 other/tests/welcome-artwork-quality-smoke.py` checks synthetic images through the production artwork conversion and pixel dimensions. It does not inspect a live shelf or its edge effect.
 
 The shelf blurs its two edge strips using backdrop views. The central cards and their native text fields render outside those strips at the window’s backing resolution.
+
+A nonselectable header inside the recent list reserves the shelf overlap before the first row. Scrolling carries the header away and lets rows move behind the covers. The shelf forwards mouse-down events in the exposed gaps to the parent window’s native drag operation. Cards receive their own clicks and the scroll view continues handling wheel events.

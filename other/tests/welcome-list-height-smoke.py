@@ -11,7 +11,7 @@ start = source.index('private struct WelcomeRecentScrollGeometry: Equatable {')
 view_start = source.index('private struct WelcomeRecentsView: View', start)
 end = source.index('\n}\n', view_start) + 3
 recent_list = source[start:end]
-checks = '''
+checks = r'''
 enum SharedShowLAN {
   struct Room {
     let id: UUID
@@ -50,6 +50,7 @@ print("PASS: full remaining content, cap, minimum, bottom inset, and rubberband 
   precondition(!model.updateRooms([room(position: 1)]))
   precondition(model.updateRooms([room(position: 1, paused: true)]))
   precondition(model.updateRooms([]))
+  model.topInset = 56
   let host = NSHostingView(rootView: WelcomeRecentsView(model: model))
   let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 208),
                         styleMask: [.borderless], backing: .buffered, defer: false)
@@ -58,20 +59,30 @@ print("PASS: full remaining content, cap, minimum, bottom inset, and rubberband 
     if let table = view as? NSTableView { return table }
     return view.subviews.lazy.compactMap { table(in: $0) }.first
   }
-  for count in [0, 4] {
+  for count in [0, 4, 20] {
     model.items = (0..<count).map {
       WelcomeRecentItem(id: String($0), title: "Recent " + String($0),
                         icon: NSImage(size: .init(width: 16, height: 16)), available: true)
     }
     host.layoutSubtreeIfNeeded()
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-    guard let list = table(in: host), list.numberOfRows == count else {
+    guard let list = table(in: host), list.numberOfRows == count + 1 else {
       fatalError("Recent-list fixture did not render the expected rows")
     }
-    for row in 0..<count { precondition(list.rect(ofRow: row).height == 34) }
+    precondition(list.rect(ofRow: 0).height == 56, "Header bounds: \(list.rect(ofRow: 0))")
+    if count == 4 {
+      for row in 1...4 { precondition(list.rect(ofRow: row).height == 34, "Recent row bounds: \(list.rect(ofRow: row))") }
+    }
+    if count == 20 {
+      let scroll = list.enclosingScrollView!
+      let first = list.rect(ofRow: 1)
+      precondition(first.minY - scroll.documentVisibleRect.minY >= 56, "Initial row: \(first), viewport: \(scroll.documentVisibleRect)")
+      list.scrollRowToVisible(15)
+      precondition(first.maxY < scroll.documentVisibleRect.minY)
+    }
   }
   precondition(!window.isVisible)
-  print("PASS: empty list and four 34-point recent rows")
+  print("PASS: 34-point recent rows start below the shelf and scroll through the header")
 }
 MainActor.assumeIsolated { checkRecentRows() }
 '''
@@ -82,7 +93,9 @@ with tempfile.TemporaryDirectory(prefix='yina-list-height-') as folder:
     cache = os.environ.get('SWIFT_MODULE_CACHE_PATH', str(folder / 'modules'))
     subprocess.run(['xcrun', 'swiftc', '-module-cache-path', cache,
                     str(swift), '-o', str(binary)], check=True)
-    result = subprocess.run([str(binary)], capture_output=True, text=True, check=True)
+    result = subprocess.run([str(binary)], capture_output=True, text=True)
+    if result.returncode:
+        raise AssertionError(result.stderr)
     print(result.stdout, end='')
     if 'Negative values for setRowHeight:' in result.stderr:
         raise AssertionError(result.stderr)
