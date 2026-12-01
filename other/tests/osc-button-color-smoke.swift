@@ -8,7 +8,7 @@ enum AppEnvironment {
 }
 enum Preference {
   enum Key: String {
-    case disableAnimations, showSeekingThrobber, oscDissolveAppearDuration, oscDissolveDisappearDuration, oscDissolveBlurRadius
+    case disableAnimations, showSeekingThrobber, showBufferingThrobber, oscDissolveAppearDuration, oscDissolveDisappearDuration, oscDissolveBlurRadius
   }
   static func float(for key: Key) -> Float { AppEnvironment.defaults.float(forKey: key.rawValue) }
   static func bool(for key: Key) -> Bool { AppEnvironment.defaults.bool(forKey: key.rawValue) }
@@ -115,6 +115,12 @@ private struct ActionProbe: PrimitiveButtonStyle {
       precondition(transport.observeRestart(media))
       controls.update(from: transport)
       precondition(controls.button == .ready(.pause) && host.fittingSize == before)
+      controls.update(from: transport, buffering: true)
+      precondition(controls.button == .buffering(.pause) && host.fittingSize == before)
+      controls.update(from: transport, cache: true)
+      precondition(controls.button == .cache(.pause))
+      precondition(controls.button.displayed(showSeeking: true, showBuffering: false) == .ready(.pause))
+      controls.update(from: transport)
     }
 
     do {

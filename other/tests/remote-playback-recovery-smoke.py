@@ -18,7 +18,7 @@ methods = '\n'.join(method(s) for s in [
     'private func addRemotePlaybackRecoveryHooks(', 'private func scheduleRemoteRecoveryRetry(',
     'private func retryRemotePlayback(', 'private func finishRemotePlaybackRecovery(',
     'private func cancelPlaybackResumeWait(', 'private func startPlaybackResumeWait(',
-    'private func runTransport(', 'private func completeTransport('])
+    'private func publishPlaybackActivity(', 'private func runTransport(', 'private func completeTransport('])
 controller = (repo / 'yina/MPVController.swift').read_text()
 a = controller.index('    case MPV_EVENT_END_FILE:')
 end_event = controller[a:controller.index('\n    case MPV_EVENT_COMMAND_REPLY:', a)]

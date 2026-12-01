@@ -28,17 +28,20 @@ final class Info {
   var vid: Int? = 0, aid: Int? = 1, sid: Int? = 0, secondSid: Int? = 0
 }
 final class VideoView { func displayIdle() {}; func displayActive() {} }
-final class Indicator {
-  weak var player: PlayerCore?
-  var isHidden = true
-  func updateNetworkState() { isHidden = !(player?.isWaitingForRemoteMedia == true || player?.isWaitingForPlayback == true) }
+struct FixtureButton { var showsActivity = false }
+final class FixtureControls {
+  var button = FixtureButton()
+  func update(from transport: PlaybackTransport, buffering: Bool = false, cache: Bool = false) {
+    button.showsActivity = transport.isSeeking || buffering || cache
+  }
 }
 final class Window { var isVisible = true }
 final class Controller {
-  let videoView = VideoView(), bufferIndicatorView = Indicator()
+  let videoView = VideoView()
   var loaded = true, pendingShow = false, closed = false
   func close() { closed = true }
   func cancelPendingPiPEntry() {}
+  func seekStateDidChange() {}
   func showWindow(_ sender: Any?) {}
 }
 final class Shared {
@@ -65,13 +68,14 @@ final class PlayerCore {
   var remoteRecovery = RemotePlaybackRecovery(), remoteRecoveryRetry: DispatchWorkItem?
   var playbackResumeWait = PlaybackResumeWait(), playbackResumeIndicator: DispatchWorkItem?
   var transport = PlaybackTransport()
+  let playbackControls = FixtureControls()
   struct Trace { func record(_ name: String, _ detail: String) {} }
   var playbackTrace: Trace?
   var publishedEffectivePause: Bool?
   var effectivePaused: Bool { transport.effectivePaused }
   func recordMediaOpeningStage(_ stage: String) {}
   func invalidateSyncedDisplayPosition() {}
-  func publishTransport() { info.state = transport.state; info.isSeeking = transport.isSeeking }
+  func publishTransport() { info.state = transport.state; info.isSeeking = transport.isSeeking; publishPlaybackActivity() }
   var isWaitingForPlayback: Bool { playbackResumeWait.visible(now: ProcessInfo.processInfo.systemUptime) }
   var isWaitingForRemoteMedia: Bool { remoteRecovery.waiting }
   var receivedEndFileWhileLoading = false, cachedSavePositionOnQuit = true
@@ -246,7 +250,6 @@ final class Engine {
     Fault.shared.data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
     let player = PlayerCore(), url = URL(string: "nas-test://movie.wav")!
     let engine = Engine(player); player.mpv = engine
-    player.mainWindow.bufferIndicatorView.player = player
     player.installHooks()
     player.start(url.absoluteString)
     wait(engine, { engine.loads == 1 }, "Initial media did not load")
@@ -257,10 +260,10 @@ final class Engine {
     player.updateObservedPlayback(["time-pos": 18.0, "duration": 30.0], identity: player.transport.media)
     player.waitForResume()
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
-    precondition(!player.mainWindow.bufferIndicatorView.isHidden, "A stalled Play request needs a spinner")
+    precondition(player.playbackControls.button.showsActivity, "A stalled Play request needs a spinner")
     player.info.state = .playing
     player.updateObservedPlayback(["time-pos": 18.1], identity: player.transport.media)
-    precondition(player.mainWindow.bufferIndicatorView.isHidden, "Playback progress must clear the spinner")
+    precondition(!player.playbackControls.button.showsActivity, "Playback progress must clear the spinner")
     player.info.state = .paused
     Fault.shared.setOffline(true)
     engine.setAsync("pause", .flag(false))
@@ -268,7 +271,7 @@ final class Engine {
     let position = player.remoteRecovery.target!.position
     precondition(position >= 18 && position < 25, "Lost the last playable position")
     precondition(player.savedPosition == position && player.completedCheckpoints == 0)
-    precondition(!player.mainWindow.closed && !player.retired && !player.mainWindow.bufferIndicatorView.isHidden)
+    precondition(!player.mainWindow.closed && !player.retired && player.playbackControls.button.showsActivity)
     let firstEnds = engine.ends
     player.retryNow()
     wait(engine, { engine.ends > firstEnds && !player.remoteRecovery.retrying }, "Offline retry did not remain recoverable")
@@ -282,7 +285,7 @@ final class Engine {
     precondition(abs((engine.number("time-pos") ?? -1) - position) < 0.1, "Resume position changed")
     precondition(engine.number("playlist-count") == 2, "Reconnect discarded the playlist")
     precondition(!Fault.shared.opened.contains("nas-test://next.wav"), "Failure advanced the playlist")
-    precondition(player.mainWindow.bufferIndicatorView.isHidden && !player.mainWindow.closed)
+    precondition(!player.playbackControls.button.showsActivity && !player.mainWindow.closed)
     var restoredTimeline = player.remoteRecovery
     precondition(restoredTimeline.begin(url: url, remote: true, failed: false, completed: true,
       playlistEntryID: 1, tracks: [:]), "Reconnected playback lost its position/duration snapshot")

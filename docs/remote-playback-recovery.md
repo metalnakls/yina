@@ -1,6 +1,6 @@
 # Recovering NAS playback
 
-A network read failure retains the current player window, media URL, last actual playback position and native playlist. The existing buffering overlay shows **Reconnecting… / Playback paused**. YINA retries every five seconds, with one attempt in flight. Pressing Play while waiting requests an immediate retry. A successful reconnect stays paused at the saved position; press Play to continue. Stop, Close, Quit, opening another file and manual playlist navigation cancel recovery.
+A network read failure retains the current player window, media URL, last actual playback position and native playlist. The playback button shows a spinner while YINA waits for the file. YINA retries every five seconds, with one attempt in flight. Pressing Play while waiting requests an immediate retry. A successful reconnect stays paused at the saved position; press Play to continue. Stop, Close, Quit, opening another file and manual playlist navigation cancel recovery.
 
 Mounted NAS files use the remote-volume classification cached during media preparation. Same-folder playlist entries retain that classification. Other playlist entries are classified on a utility queue; the UI never stats the share to decide whether to show the spinner. Ordinary cache buffering now also updates for NAS files.
 
@@ -13,7 +13,7 @@ A separate **Resuming…** spinner appears if a Play request has not advanced th
 ## Checks
 
 - `python3 other/tests/remote-playback-recovery-smoke.py`: production recovery methods, hooks, end-file dispatch and idle handler against real libmpv and a generated seekable stream. The stream returns read errors while offline and rejects reopen attempts, then becomes available again. Checks cover window retention, failed retries, paused restoration, position, playlist order, cancellation and the delayed resume indicator.
-- `python3 other/tests/buffer-indicator-state-smoke.py`: production indicator methods with AppKit controls, including reconnect/Play/cache/seek transitions and preference-independent waiting feedback.
+- `python3 other/tests/buffer-indicator-state-smoke.py`: playback-button presentation during reconnect, resume, caching and seeking.
 - Existing checkpoint/crash-recovery and media-preparation tests continue to cover the ten-second checkpoint policy, SIGKILL resume, and cancellation of old media opens.
 
 The test stream does not reproduce SMB kernel reconnect behavior, an unmounted volume reappearing at a different mount path, or rendered-frame retention through an actual NAS outage. Live sleep/disconnect/reconnect on the user's NAS remains unverified.

@@ -12,25 +12,31 @@ enum PlaybackButtonState: Equatable {
 
   case ready(Action)
   case seeking(Action)
+  case buffering(Action)
+  case cache(Action)
 
-  init(_ transport: PlaybackTransport) {
+  init(_ transport: PlaybackTransport, buffering: Bool = false, cache: Bool = false) {
     let action: Action = !transport.state.active || transport.effectivePaused ? .play : .pause
-    self = transport.isSeeking ? .seeking(action) : .ready(action)
+    self = transport.isSeeking ? .seeking(action) : (buffering ? .buffering(action) : (cache ? .cache(action) : .ready(action)))
   }
 
   var action: Action {
     switch self {
-    case .ready(let action), .seeking(let action): action
+    case .ready(let action), .seeking(let action), .buffering(let action), .cache(let action): action
     }
   }
 
-  func displayed(showSeeking: Bool) -> Self {
-    showSeeking ? self : .ready(action)
+  func displayed(showSeeking: Bool, showBuffering: Bool = true) -> Self {
+    if case .seeking = self, !showSeeking { return .ready(action) }
+    if case .cache = self, !showBuffering { return .ready(action) }
+    return self
   }
 
   var showsActivity: Bool {
-    if case .seeking = self { return true }
-    return false
+    switch self {
+    case .seeking, .buffering, .cache: return true
+    case .ready: return false
+    }
   }
 }
 
@@ -38,8 +44,8 @@ enum PlaybackButtonState: Equatable {
 @Observable final class PlaybackControls {
   private(set) var button: PlaybackButtonState = .ready(.play)
 
-  func update(from transport: PlaybackTransport) {
-    let next = PlaybackButtonState(transport)
+  func update(from transport: PlaybackTransport, buffering: Bool = false, cache: Bool = false) {
+    let next = PlaybackButtonState(transport, buffering: buffering, cache: cache)
     if button != next { button = next }
   }
 }
@@ -59,12 +65,12 @@ struct PlaybackButtonGlyph: View {
     switch state {
     case .ready(let action):
       symbol(action.symbol)
-    case .seeking where animateActivity:
+    case .seeking where animateActivity, .buffering where animateActivity, .cache where animateActivity:
       // The native progress view owns its animation. Only its visible strokes receive OSC white.
       foreground.mask {
         ProgressView().progressViewStyle(.circular).controlSize(.small).fixedSize()
       }
-    case .seeking:
+    case .seeking, .buffering, .cache:
       symbol("progress.indicator")
     }
   }
@@ -95,10 +101,12 @@ struct PlaybackButton: View {
   private var animationsDisabled = Preference.bool(for: .disableAnimations)
   @AppStorage(Preference.Key.showSeekingThrobber.rawValue, store: AppEnvironment.defaults)
   private var showSeeking = Preference.bool(for: .showSeekingThrobber)
+  @AppStorage(Preference.Key.showBufferingThrobber.rawValue, store: AppEnvironment.defaults)
+  private var showBuffering = Preference.bool(for: .showBufferingThrobber)
 
   /// One native action and accessibility element under every placement style.
   var button: some View {
-    let state = controls.button.displayed(showSeeking: showSeeking)
+    let state = controls.button.displayed(showSeeking: showSeeking, showBuffering: showBuffering)
     let foreground = placement == .miniPlayer ? Color.primary :
       Color(nsColor: PlaybackControlStyle.foreground(headroom: headroom))
     return Button(action: togglePlayback) {
@@ -107,8 +115,16 @@ struct PlaybackButton: View {
         .contentShape(.rect)
     }
     .accessibilityLabel(state.action == .play ? Text("history_window.menu.play") : Text("menu.pause"))
-    .accessibilityValue(state.showsActivity ? Text("main.seeking_indicator") : Text(verbatim: ""))
+    .accessibilityValue(activityDescription(state))
     .accessibilityIdentifier("PlaybackToggle")
+  }
+
+  private func activityDescription(_ state: PlaybackButtonState) -> Text {
+    switch state {
+    case .seeking: return Text("main.seeking_indicator")
+    case .buffering, .cache: return Text("main.buffering")
+    case .ready: return Text(verbatim: "")
+    }
   }
 
   var body: some View {

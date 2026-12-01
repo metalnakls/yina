@@ -972,6 +972,7 @@ class PlayerCore: NSObject {
     info.mpvMd5 = nil
     info.isNetworkResource = isNetwork
     info.isRemoteFile = url.isFileURL && usesDiskCache
+    publishPlaybackActivity()
     info.audioTracks = []
     info.chapters = []
     postNotification(.yinaChapterListChanged)
@@ -1437,11 +1438,21 @@ class PlayerCore: NSObject {
     let pauseChanged = (previous == .playing || previous == .paused) &&
       (state == .playing || state == .paused) && previous != state
     if pauseChanged { syncUITime() }
-    let seekingChanged = info.isSeeking != transport.isSeeking
     info.updateTransportState(state, seeking: transport.isSeeking)
-    playbackControls.update(from: transport)
-    if seekingChanged, mainWindow.loaded { mainWindow.seekStateDidChange() }
+    publishPlaybackActivity()
     if pauseChanged { handlePlaybackPauseChange(state == .paused) }
+  }
+
+  private func publishPlaybackActivity() {
+    let active = transport.state.active
+    let buffering = active && (isWaitingForRemoteMedia || (!transport.eof &&
+      (transport.isOpening ? info.isRemotePlayback : isWaitingForPlayback)))
+    let cache = active && !transport.eof && !transport.isOpening && info.pausedForCache
+    let wasBusy = playbackControls.button.showsActivity
+    playbackControls.update(from: transport, buffering: buffering, cache: cache)
+    if wasBusy != playbackControls.button.showsActivity, mainWindow.loaded {
+      mainWindow.seekStateDidChange()
+    }
   }
 
   private func runTransport() {
@@ -3830,7 +3841,7 @@ class PlayerCore: NSObject {
     let wasWaiting = isWaitingForRemoteMedia
     remoteRecovery.cancel()
     if wasWaiting { transport.cancelRemoteMedia() }
-    if wasWaiting, mainWindow.loaded { mainWindow.bufferIndicatorView.updateNetworkState() }
+    if wasWaiting { publishPlaybackActivity() }
   }
 
   private func beginRemotePlaybackRecovery(failed: Bool, completed: Bool,
@@ -3854,7 +3865,6 @@ class PlayerCore: NSObject {
     refreshSyncUITimer()
     if mainWindow.loaded {
       mainWindow.videoView.displayIdle()
-      mainWindow.bufferIndicatorView.updateNetworkState()
       if currentWindow?.isVisible != true {
         mainWindow.pendingShow = false
         mainWindow.showWindow(self)
@@ -3985,7 +3995,6 @@ class PlayerCore: NSObject {
       self.transport.observeEOF(false)
       self.transport.recoveredRemoteMedia()
       self.runTransport()
-      self.mainWindow.bufferIndicatorView.updateNetworkState()
       self.refreshEdrMode()
       self.refreshSyncUITimer()
       self.syncUI([.time, .playbackState])
@@ -4002,8 +4011,8 @@ class PlayerCore: NSObject {
                              now: ProcessInfo.processInfo.systemUptime)
     let indicator = DispatchWorkItem { [weak self] in
       guard let self, self.transport.generation == generation, self.playbackResumeWait.pending,
-            self.info.state.active, self.mainWindow.loaded else { return }
-      self.mainWindow.bufferIndicatorView.updateNetworkState()
+            self.info.state.active else { return }
+      self.publishPlaybackActivity()
     }
     playbackResumeIndicator = indicator
     DispatchQueue.main.asyncAfter(deadline: .now() + PlaybackResumeWait.indicatorDelay, execute: indicator)
@@ -4013,7 +4022,7 @@ class PlayerCore: NSObject {
     playbackResumeIndicator?.cancel()
     playbackResumeIndicator = nil
     playbackResumeWait.cancel()
-    if mainWindow.loaded { mainWindow.bufferIndicatorView.updateNetworkState() }
+    publishPlaybackActivity()
   }
 
   /// Assess the need for the timer that synchronizes the UI and start or stop it as needed.
@@ -4181,6 +4190,7 @@ class PlayerCore: NSObject {
                                   playing: info.state == .playing) {
       cancelPlaybackResumeWait()
     }
+    publishPlaybackActivity()
     if let value = values[MPVProperty.timeRemainingFull] as? Double, value.isFinite { cachedRemaining = value }
     if let value = values[MPVProperty.playtimeRemainingFull] as? Double, value.isFinite { cachedScaledRemaining = value }
     syncPosition()
@@ -4320,7 +4330,7 @@ class PlayerCore: NSObject {
       self.info.cacheSpeed = Int(cache["raw-input-rate"] as? Int64 ?? 0)
       self.info.cacheTime = Int(values[MPVProperty.demuxerCacheTime] as? Int64 ?? 0)
       self.info.bufferingState = Int(values[MPVProperty.cacheBufferingState] as? Int64 ?? 0)
-      self.mainWindow.bufferIndicatorView.updateNetworkState()
+      self.publishPlaybackActivity()
     }
   }
 

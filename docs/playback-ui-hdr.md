@@ -1,6 +1,6 @@
 # Playback UI and HDR
 
-The floating and docked controls, time preview, buffering status, information
+The floating and docked controls, time preview, information
 overlays and playback sidebars share the current playback window's HDR headroom.
 The main window resolves the foreground from the display and video layer.
 Moving to an SDR display, disabling HDR or entering Low Power Mode returns the

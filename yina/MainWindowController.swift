@@ -131,7 +131,6 @@ class MainWindowController: PlayerWindowController {
   private var oscEDRHeadroom: CGFloat = 1
 
   var additionalInfoView: AdditionalInfoView!
-  var bufferIndicatorView: BufferIndicatorView!
   var timePreviewView: TimePreviewView!
   var titlebarOnTopButton: NSButton!
   var thumbnailPeekView: ThumbnailPeekView!
@@ -416,7 +415,7 @@ class MainWindowController: PlayerWindowController {
       setWindowToolbar()
       fadeableViews.update()
     case PK.useLiquidGlassOSD.rawValue:
-      [timePreviewView, additionalInfoView, bufferIndicatorView].forEach {
+      [timePreviewView, additionalInfoView].forEach {
         $0?.setStyle(Preference.liquidGlass(.osd) ? .liquidGlass : .visualEffect)
       }
     case PK.enableLiveText.rawValue:
@@ -493,7 +492,7 @@ class MainWindowController: PlayerWindowController {
     guard let window, let cv = window.contentView else { return nil }
     let view = NSView(frame: .zero)
     view.translatesAutoresizingMaskIntoConstraints = false
-    cv.addSubview(view, positioned: .below, relativeTo: bufferIndicatorView)
+    cv.addSubview(view, positioned: .below, relativeTo: additionalInfoView)
     Utility.quickConstraints(["H:|[v]|", "V:|[v]|"], ["v": view])
     return view
   }()
@@ -606,8 +605,6 @@ class MainWindowController: PlayerWindowController {
     cv.addSubview(oscFloatingView)
     additionalInfoView = AdditionalInfoView(mainWindow: self)
     cv.addSubview(additionalInfoView)
-    bufferIndicatorView = BufferIndicatorView(mainWindow: self)
-    cv.addSubview(bufferIndicatorView)
     titleBarView = Titlebar(mainWindow: self)
     cv.addSubview(titleBarView)
     // Video does not change with the system theme. Keep semantic OSC colors
@@ -745,12 +742,7 @@ class MainWindowController: PlayerWindowController {
       .spacing(.trailing(8), to: sidebars.trailingSidebar.view)
     additionalInfoView.isHidden = true
 
-    // buffer indicator view
-
-    bufferIndicatorView.center()
-    bufferIndicatorView.update()
-
-    [timePreviewView, additionalInfoView, bufferIndicatorView].forEach {
+    [timePreviewView, additionalInfoView].forEach {
       $0?.setStyle(Preference.liquidGlass(.osd) ? .liquidGlass : .visualEffect)
     }
 
@@ -1090,7 +1082,7 @@ class MainWindowController: PlayerWindowController {
 
     // Every playback overlay shares the same HDR/display decision, including
     // the pause OSD and panels that are revealed after playback has paused.
-    [timePreviewView, additionalInfoView, bufferIndicatorView].forEach {
+    [timePreviewView, additionalInfoView].forEach {
       $0?.setContentExtendedDynamicRange(enabled, headroom: headroom)
     }
     sidebars.sideBars.forEach {
@@ -1761,8 +1753,6 @@ class MainWindowController: PlayerWindowController {
     log("Showing window at \(window.frame)")
     super.showWindow(sender)
     resetCollectionBehavior()
-    // update buffer indicator view
-    bufferIndicatorView.update()
     // start tracking mouse event
     guard let cv = window.contentView else { return }
     if cv.trackingAreas.isEmpty {
@@ -2303,8 +2293,7 @@ class MainWindowController: PlayerWindowController {
   // MARK: - UI: Show / Hide
 
   func seekStateDidChange() {
-    bufferIndicatorView.updateNetworkState()
-    if player.info.isSeeking {
+    if player.playbackControls.button.showsActivity {
       destroyTimer()
       showUI()
     } else {
@@ -2314,13 +2303,13 @@ class MainWindowController: PlayerWindowController {
 
   @objc func hideUIAndCursor() {
     // don't hide UI when dragging control bar
-    if player.info.isSeeking || quickSettingsHost != nil || oscFloatingView.isDragging { return }
+    if player.playbackControls.button.showsActivity || quickSettingsHost != nil || oscFloatingView.isDragging { return }
     hideUI()
     NSCursor.setHiddenUntilMouseMoves(true)
   }
 
   func hideUI(force: Bool = false) {
-    guard force || !player.info.isSeeking else { return }
+    guard force || !player.playbackControls.button.showsActivity else { return }
     if quickSettingsHost != nil {
       guard force else { return }
       PlaybackSettingsWindowController.dismiss(for: player)
@@ -2380,7 +2369,7 @@ class MainWindowController: PlayerWindowController {
   }
 
   private func createTimer() {
-    guard quickSettingsHost == nil, !player.info.isSeeking else { return }
+    guard quickSettingsHost == nil, !player.playbackControls.button.showsActivity else { return }
     // create new timer
     let timeout = Preference.float(for: .controlBarAutoHideTimeout)
     hideControlTimer = Timer.scheduledTimer(timeInterval: TimeInterval(timeout), target: self, selector: #selector(self.hideUIAndCursor), userInfo: nil, repeats: false)

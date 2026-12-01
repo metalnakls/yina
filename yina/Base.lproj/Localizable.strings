@@ -46,6 +46,7 @@
 "main.reconnecting_paused" = "Playback paused";
 "main.resuming" = "Resuming…";
 "main.seeking_indicator" = "Seeking…";
+"main.buffering" = "Buffering…";
 "osc.precision" = "Precision";
 "osc.1s" = "1 second";
 "osc.100ms" = "100 milliseconds";

@@ -39,7 +39,7 @@ compares rendered glyphs in light and dark at SDR and HDR headroom, and checks
 their location against the button's bounds. Its AppKit bitmap check attaches
 the host to an unshown window so SwiftUI gets the display's backing scale.
 The fixture also switches the same mounted button through a seek and samples
-Play and Pause afterward to detect leftover motion. The main window owns auto-hide and the center buffering overlay. Run
+Play and Pause afterward to detect leftover motion. The main window keeps the OSC visible during seeks and playback waits. The button also shows buffering during remote opening, reconnection and stalled resume. Its cache indicator honors the buffering preference. Run
 `python3 other/tests/buffer-indicator-state-smoke.py` for those transitions.
 
 The standalone transport fixture exercises reordered replies, startup readiness,

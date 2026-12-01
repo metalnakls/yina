@@ -1,83 +1,76 @@
 #!/usr/bin/env python3
-"""Exercise buffering overlays and OSC visibility across seek transitions."""
+"""Exercise the production playback activity projection and OSC hold offscreen."""
 from pathlib import Path
 import subprocess
 import tempfile
-repo=Path(__file__).resolve().parents[2]
-s=(repo/'yina/BufferIndicatorView.swift').read_text()
-def method(signature, source=s):
- a=source.index('  '+signature); return source[a:source.index('\n  }',a)+4]
-controller=(repo/'yina/MainWindowController.swift').read_text()
-fixture=r'''
-import Cocoa
-enum Preference {
- enum Key { case showBufferingThrobber, showSeekingThrobber, disableAnimations }
- static var enabled = false
- static func bool(for key: Key) -> Bool { enabled }
+
+repo = Path(__file__).resolve().parents[2]
+def method(source, signature):
+    start = source.index('  ' + signature)
+    return source[start:source.index('\n  }', start) + 4]
+button = (repo / 'yina/PlaybackButton.swift').read_text()
+state = button[button.index('enum PlaybackButtonState:'):button.index('\n/// A read-only projection')]
+core = (repo / 'yina/PlayerCore.swift').read_text()
+window = (repo / 'yina/MainWindowController.swift').read_text()
+fixture = r'''
+import Foundation
+struct State { var active = true }
+struct PlaybackTransport {
+ var state = State(), effectivePaused = false, isSeeking = false, eof = false, isOpening = false
 }
-struct FloatingPointByteCountFormatter { static func string(fromByteCount: Int, countStyle: ByteCountFormatter.CountStyle = .file) -> String { "0" } }
-final class Info {
- var isNetworkResource=false, pausedForCache=false, isSeeking=false
- var isRemotePlayback: Bool { isNetworkResource }
- var cacheUsed=0, cacheSpeed=0, bufferingState=0
+// STATE
+final class Controls {
+ var button: PlaybackButtonState = .ready(.play)
+ func update(from transport: PlaybackTransport, buffering: Bool = false, cache: Bool = false) { button = PlaybackButtonState(transport, buffering: buffering, cache: cache) }
 }
-final class Player { let info=Info(); var isWaitingForRemoteMedia=false, isWaitingForPlayback=false }
-final class MainWindow { var loaded=true }
-final class Indicator: NSView {
- let player=Player(), mainWindow=MainWindow()
- let progressIndicator=NSProgressIndicator(), progressLabel=NSTextField(labelWithString:""), detailLabel=NSTextField(labelWithString:"")
-// METHODS
+final class Info { var isRemotePlayback = false, pausedForCache = false }
+final class Window {
+ var loaded = true, changes = 0
+ func seekStateDidChange() { changes += 1 }
 }
-@MainActor final class SeekControls {
- let bufferIndicatorView = Indicator()
- var player: Player { bufferIndicatorView.player }
+final class Player {
+ var transport = PlaybackTransport(), isWaitingForRemoteMedia = false, isWaitingForPlayback = false
+ let info = Info(), mainWindow = Window(), playbackControls = Controls()
+ // ACTIVITY
+ func update() { publishPlaybackActivity() }
+}
+final class OSC {
+ let player = Player()
  var visible = false, timer = true
  func showUI() { visible = true }
  func destroyTimer() { timer = false }
  func updateTimer() { timer = true }
- // SEEK_METHODS
+ // OSC
 }
-@main struct IndicatorTest {
- @MainActor static func main() {
-  NSApplication.shared.setActivationPolicy(.prohibited)
-  let view=Indicator()
-  view.progressIndicator.style = .spinning
-  view.addSubview(view.progressIndicator)
-  view.updateNetworkState()
-  precondition(view.isHidden)
-  view.player.isWaitingForPlayback=true
-  view.updateNetworkState()
-  precondition(!view.isHidden && view.detailLabel.isHidden && !view.progressLabel.stringValue.isEmpty)
-  view.player.isWaitingForRemoteMedia=true
-  view.update()
-  precondition(!view.isHidden && !view.detailLabel.isHidden)
-  view.player.isWaitingForPlayback=false; view.player.isWaitingForRemoteMedia=false
-  view.updateNetworkState()
-  precondition(view.isHidden, "Ready/paused playback must clear the waiting overlay")
-  Preference.enabled=true; view.player.info.pausedForCache=true
-  view.updateNetworkState(); precondition(!view.isHidden)
-  view.player.info.isSeeking=true
-  view.updateNetworkState(); precondition(view.isHidden, "Cache updates during a seek must leave the center clear")
-  view.player.info.pausedForCache=false
-  view.update(); precondition(view.isHidden)
-  view.player.info.isSeeking=false
-  view.updateNetworkState(); precondition(view.isHidden)
-  let controls = SeekControls()
-  for enabled in [true, false] {
-    Preference.enabled = enabled
-    controls.player.info.isSeeking = true
-    controls.seekStateDidChange()
-    precondition(controls.visible && !controls.timer && controls.bufferIndicatorView.isHidden)
-    controls.player.info.isSeeking = false
-    controls.seekStateDidChange()
-    precondition(controls.timer)
-  }
-  print("PASS: stalled Play, reconnect, ready, ordinary cache and seek spinner states")
+@main struct Test {
+ static func main() {
+  let osc = OSC(), p = osc.player
+  p.info.isRemotePlayback = true; p.transport.isOpening = true; p.update()
+  precondition(p.playbackControls.button == .buffering(.pause))
+  osc.seekStateDidChange(); precondition(osc.visible && !osc.timer)
+  p.transport.isOpening = false; p.info.pausedForCache = true; p.update()
+  precondition(p.playbackControls.button == .cache(.pause))
+  precondition(p.playbackControls.button.displayed(showSeeking: true, showBuffering: false) == .ready(.pause))
+  p.transport.isSeeking = true; p.update()
+  precondition(p.playbackControls.button == .seeking(.pause))
+  precondition(p.playbackControls.button.displayed(showSeeking: false) == .ready(.pause))
+  p.transport.isSeeking = false; p.info.pausedForCache = false; p.isWaitingForPlayback = true; p.update()
+  precondition(p.playbackControls.button == .buffering(.pause))
+  p.isWaitingForPlayback = false; p.isWaitingForRemoteMedia = true; p.update()
+  precondition(p.playbackControls.button == .buffering(.pause))
+  p.isWaitingForRemoteMedia = false; p.update()
+  precondition(!p.playbackControls.button.showsActivity)
+  osc.seekStateDidChange(); precondition(osc.timer)
+  p.info.pausedForCache = true; p.transport.eof = true; p.update()
+  precondition(!p.playbackControls.button.showsActivity, "EOF must clear cache activity")
+  p.transport.eof = false; p.transport.state.active = false; p.update()
+  precondition(!p.playbackControls.button.showsActivity, "stopped playback must clear cache activity")
+  print("PASS: opening, cache, seek preference, delayed resume, reconnect, recovery, EOF and stop")
  }
 }
-'''.replace('// METHODS',method('func update() {')+'\n'+method('func updateNetworkState() {'))
-fixture=fixture.replace('// SEEK_METHODS', method('func seekStateDidChange()', controller))
+'''.replace('// STATE', state).replace('// ACTIVITY', method(core, 'private func publishPlaybackActivity()')).replace('// OSC', method(window, 'func seekStateDidChange()'))
 with tempfile.TemporaryDirectory(prefix='yina-buffer-state-') as d:
- p=Path(d); (p/'test.swift').write_text(fixture)
- subprocess.run(['xcrun','swiftc','-parse-as-library','-module-cache-path',str(p/'modules'),str(p/'test.swift'),'-o',str(p/'test')],check=True)
- subprocess.run([str(p/'test')],check=True,timeout=10)
+    path = Path(d)
+    (path / 'test.swift').write_text(fixture)
+    subprocess.run(['xcrun', 'swiftc', '-parse-as-library', '-module-cache-path', str(path / 'modules'), str(path / 'test.swift'), '-o', str(path / 'test')], check=True)
+    subprocess.run([str(path / 'test')], check=True, timeout=10)
