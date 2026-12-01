@@ -88,6 +88,8 @@ class MenuController: NSObject, NSMenuDelegate {
   var otherKeyBindingsMenu: NSMenu!
   private var speedMenu: NSMenu!
   private var windowsMenu: NSMenu!
+  private var chapterModel: PlaybackMenuList!
+  private var playlistModel: PlaybackMenuList!
   // Playback
   var playbackMenu: NSMenu!
   var pause: NSMenuItem!
@@ -200,6 +202,8 @@ class MenuController: NSObject, NSMenuDelegate {
   private var isDisabled = false
 
   func connectMenus(_ menus: ApplicationMenus) {
+    playlistModel = menus.playlistModel
+    chapterModel = menus.chapterModel
     speedMenu = menus.menu("speedMenu")
     windowsMenu = menus.menu("windowsMenu")
     abLoop = menus.item("abLoop")
@@ -372,10 +376,10 @@ class MenuController: NSObject, NSMenuDelegate {
     playlistMenu.delegate = self
     chapterMenu.delegate = self
     for name in [NSWindow.didBecomeMainNotification, NSWindow.didResignMainNotification,
-                 .yinaChapterListChanged, .yinaFileLoaded, .yinaPlayerStopped, .yinaPlayerShutdown] {
-      NotificationCenter.default.addObserver(self, selector: #selector(chapterContextChanged(_:)), name: name, object: nil)
+                 Preference.showExtensionsDidChange, .yinaChapterListChanged, .yinaPlaylistChanged, .yinaFileLoaded, .yinaPlayerStopped, .yinaPlayerShutdown] {
+      NotificationCenter.default.addObserver(self, selector: #selector(playbackMenuContextChanged(_:)), name: name, object: nil)
     }
-    refreshChapterVisibility()
+    refreshPlaybackLists()
     playlistLoop.action = #selector(MainMenuActionHandler.menuPlaylistLoop(_:))
 
     nextMedia.action = #selector(MainMenuActionHandler.menuNextMedia(_:))
@@ -543,29 +547,34 @@ class MenuController: NSObject, NSMenuDelegate {
     }
   }
 
-  private func updatePlaylist() {
-    playlistMenu.removeAllItems()
-    PlayerCore.active.info.$playlist.withLock { playlist in
-      for (index, item) in playlist.enumerated() {
-        playlistMenu.addItem(withTitle: item.filenameForDisplay, action: #selector(MainMenuActionHandler.menuPlaylistItem(_:)),
-                             tag: index, obj: nil, stateOn: item.isCurrent)
+  private func updatePlaylist(player: PlayerCore) {
+    let entries = player.info.$playlist.withLock { playlist in
+      playlist.enumerated().map { index, item in
+        PlaybackMenuEntry(id: index, title: item.filenameForDisplay, current: item.isCurrent)
       }
     }
+    playlistModel.update(entries)
   }
 
-  @objc private func chapterContextChanged(_ notification: Notification) {
+  @objc private func playbackMenuContextChanged(_ notification: Notification) {
     // A resign notification can arrive before AppKit updates mainWindow.
-    DispatchQueue.main.async { [weak self] in self?.refreshChapterVisibility() }
+    DispatchQueue.main.async { [weak self] in self?.refreshPlaybackLists() }
   }
 
-  private func refreshChapterVisibility() {
+  private func refreshPlaybackLists() {
     let player = (NSApp.mainWindow?.windowController as? PlayerWindowController)?.livePlayer
-    chapter.isHidden = !(player?.info.state.loaded == true && player?.info.chapters.isEmpty == false)
+    if let queueOwner = player ?? PlayerCore.playerCores.first { updatePlaylist(player: queueOwner) }
+    else { playlistModel.update([]) }
+    guard let player, player.info.state.loaded, !player.info.chapters.isEmpty else {
+      chapter.isHidden = true
+      chapterModel.update([])
+      return
+    }
+    updateChapterList(player: player)
+    chapter.isHidden = false
   }
 
-  private func updateChapterList() {
-    chapterMenu.removeAllItems()
-    let player = PlayerCore.active
+  private func updateChapterList(player: PlayerCore) {
     let info = player.info
     let chapters = info.chapters
     let padder = { (time: String) -> String in
@@ -574,17 +583,10 @@ class MenuController: NSObject, NSMenuDelegate {
         $0 == ":" ? ":" : "0"
       }).reversed())
     }
-    player.syncPositionIfNeeded()
-    for (index, chapter) in chapters.enumerated() {
+    chapterModel.update(chapters.enumerated().map { index, chapter in
       let menuTitle = "\(padder(chapter.time.stringRepresentation)) – \(chapter.title)"
-      let nextChapterTime = chapters[at: index+1]?.time ?? Constants.Time.infinite
-      let isPlaying = info.videoPosition?.between(chapter.time, nextChapterTime) ?? false
-      let menuItem = NSMenuItem(title: menuTitle, action: #selector(MainMenuActionHandler.menuChapterSwitch(_:)), keyEquivalent: "")
-      menuItem.tag = index
-      menuItem.state = isPlaying ? .on : .off
-      menuItem.attributedTitle = NSAttributedString(string: menuTitle, attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 0, weight: .regular)])
-      chapterMenu.addItem(menuItem)
-    }
+      return PlaybackMenuEntry(id: index, title: menuTitle, current: info.chapter == index)
+    })
   }
 
   private func updateTracks(forMenu menu: NSMenu, type: MPVTrack.TrackType) {
@@ -929,10 +931,6 @@ class MenuController: NSObject, NSMenuDelegate {
     switch menu {
     case fileMenu:
       updateOpenMenuItems()
-    case playlistMenu:
-      updatePlaylist()
-    case chapterMenu:
-      updateChapterList()
     case playbackMenu, speedMenu:
       updatePlaybackMenu()
     case videoMenu:

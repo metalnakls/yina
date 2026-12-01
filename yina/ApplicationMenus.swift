@@ -44,13 +44,50 @@ final class ApplicationMenus {
   private var itemBindings: [String: NSMenuItem] = [:]
   private var targets: [Target: AnyObject]
   private var recentDocuments: RecentDocumentsMenuController?
+  let chapterModel = PlaybackMenuList()
+  let playlistModel = PlaybackMenuList()
   private(set) var mainMenu: NSMenu!
   private(set) var dockMenu: NSMenu!
 
   init(applicationDelegate: AnyObject, updater: AnyObject, fontManager: AnyObject) {
     targets = [.applicationDelegate: applicationDelegate, .updater: updater, .fontManager: fontManager]
     mainMenu = build(Self.mainDefinition)
+    let appItem = mainMenu.items[0]
+    let appMenu = NSHostingMenu(rootView: AppMenuContent(target: applicationDelegate, updater: updater))
+    appMenu.title = "yina"
+    appMenu.autoenablesItems = true
+    appMenu.items.filter(\.isSeparatorItem).forEach { $0.keyEquivalentModifierMask = [] }
+    let services = NSMenu(title: "Services")
+    appMenu.item(at: 6)!.submenu = services
+    menuBindings["servicesMenu"] = services
+    itemBindings["exportManagedDefaults"] = appMenu.item(at: 4)!
+    itemBindings["exportManagedDefaults"]?.isHidden = true
+    for (index, action, target) in [
+      (0, "showAboutWindow:", applicationDelegate as AnyObject?),
+      (1, "checkForUpdates:", updater as AnyObject?),
+      (3, "showPreferences:", applicationDelegate as AnyObject?),
+      (4, "exportManagedDefaults:", applicationDelegate as AnyObject?),
+      (8, "hide:", nil), (9, "hideOtherApplications:", nil),
+      (10, "unhideAllApplications:", nil), (12, "terminate:", nil),
+    ] {
+      appMenu.item(at: index)!.action = NSSelectorFromString(action)
+      appMenu.item(at: index)!.target = target
+    }
+    appItem.submenu = appMenu
+    menuBindings["applicationMenu"] = appMenu
+    let helpItem = mainMenu.items.first { $0.submenu === menu("helpMenu") }!
+    let help = NSHostingMenu(rootView: HelpMenuContent(target: applicationDelegate))
+    help.title = "Help"
+    help.autoenablesItems = true
+    helpItem.submenu = help
+    menuBindings["helpMenu"] = help
+    itemBindings["debugDump"] = help.item(at: 0)!
     organizeMainMenu()
+    installPlaylistMenu()
+    installFileMenu(target: applicationDelegate)
+    installViewMenu()
+    installWindowMenu(target: applicationDelegate)
+    installChapterMenu()
 #if DEBUG
     itemBindings["exportManagedDefaults"]?.isHidden = false
 #endif
@@ -67,55 +104,18 @@ final class ApplicationMenus {
       menu.addItem(item)
     }
     let file = menu("fileMenu")
-    let recent = file.items.first { $0.submenu === menu("recentDocumentsMenu") }!
-    let close = file.items.first { $0.action == #selector(NSWindow.performClose(_:)) }!
-    let shortcuts = file.items.first { $0.submenu === menu("otherKeyBindingsMenu") }!
-    file.removeAllItems()
-    item("open").title = "Open File…"
-    for command in [item("open"), item("openURL"), recent] { move(command, to: file) }
-    file.addItem(.separator())
-    for binding in ["jumpTo", "screenshot", "playlist", "sharedShow", "pluginMenuItem"] {
-      move(item(binding), to: file)
-    }
-    item("screenshot").title = "Screenshot"
-    item("pluginMenuItem").title = "Plugins"
-    file.addItem(.separator())
-    move(close, to: file)
-    move(shortcuts, to: file)
-
     let view = menu("videoMenu")
-    view.removeAllItems()
-    let speed = NSMenu(title: "Speed")
-    menuBindings["speedMenu"] = speed
-    for binding in ["speedUp", "speedDown", "speedReset"] { move(item(binding), to: speed) }
-    item("speedUp").title = "Speed Up"
-    item("speedDown").title = "Speed Down"
-    item("speedReset").title = "Normal Speed"
-    let speedItem = NSMenuItem(title: "Speed", action: nil, keyEquivalent: "")
-    speedItem.submenu = speed
-    view.addItem(speedItem)
-    move(item("fileLoop"), to: view)
-    item("fileLoop").title = "Loop"
-    view.addItem(.separator())
-    move(item("hideSubtitles"), to: view)
-    item("hideSubtitles").title = "Show Subtitles"
-    move(item("toggleHDR"), to: view)
 
     let windows = menu("windowsMenu")
-    item("alwaysOnTop").menu?.removeItem(item("alwaysOnTop"))
-    windows.insertItem(item("alwaysOnTop"), at: 0)
+    let floatPlaceholder = NSMenuItem()
+    floatPlaceholder.keyEquivalentModifierMask = []
+    windows.insertItem(floatPlaceholder, at: 0)
     windows.insertItem(.separator(), at: 1)
     let bindings = NSMenuItem(title: "Key Bindings…", action: NSSelectorFromString("showKeyBindings:"), keyEquivalent: "")
     bindings.isHidden = true
     bindings.target = targets[.applicationDelegate]
     windows.insertItem(bindings, at: 2)
     windows.items.first { $0.action == NSSelectorFromString("showLogWindow:") }?.allowsKeyEquivalentWhenHidden = true
-
-    let help = menu("helpMenu")
-    for command in help.items where command.isSeparatorItem ||
-      !["githubAction:", "dumpDebugInfo:"].contains(command.action.map(NSStringFromSelector) ?? "") {
-      help.removeItem(command)
-    }
 
     let application = mainMenu.items[0]
     let edit = mainMenu.items.first { $0.title == "Edit" }!
@@ -124,13 +124,126 @@ final class ApplicationMenus {
     let chapters = item("chapter")
     chapters.isHidden = true
     let windowItem = mainMenu.items.first { $0.submenu === windows }!
-    let helpItem = mainMenu.items.first { $0.submenu === help }!
+    let helpItem = mainMenu.items.first { $0.submenu === menu("helpMenu") }!
     viewItem.title = "View"
     view.title = "View"
     mainMenu.removeAllItems()
     for command in [application, fileItem, edit, viewItem, chapters, windowItem, helpItem] {
       move(command, to: mainMenu)
     }
+  }
+
+  private func installPlaylistMenu() {
+    let playlistItem = item("playlist")
+    let old = playlistItem.submenu!
+    playlistItem.submenu = nil
+    let hosted = NSHostingMenu(rootView: PlaybackListMenuContent(model: playlistModel, action: NSSelectorFromString("menuPlaylistItem:")))
+    hosted.title = old.title
+    playlistItem.submenu = hosted
+    menuBindings["playlistMenu"] = hosted
+  }
+
+  private func installFileMenu(target: AnyObject) {
+    let original = menu("fileMenu")
+    let holder = mainMenu.items.first { $0.submenu === original }!
+    let hosted = NSHostingMenu(rootView: FileMenuContent(target: target))
+    hosted.title = "File"
+    hosted.autoenablesItems = true
+    let recent = menu("recentDocumentsMenu")
+    let playlist = menu("playlistMenu")
+    let shared = menu("sharedShowMenu")
+    let plugins = menu("pluginMenu")
+    let other = menu("otherKeyBindingsMenu")
+    for (index, submenu) in [(2, recent), (6, playlist), (7, shared), (8, plugins), (11, other)] {
+      submenu.supermenu?.items.first(where: { $0.submenu === submenu })?.submenu = nil
+      hosted.item(at: index)!.submenu = submenu
+      hosted.item(at: index)!.keyEquivalentModifierMask = []
+    }
+    hosted.item(at: 2)!.tag = 901
+    hosted.item(at: 11)!.isHidden = true
+    for (index, binding) in [(0, "open"), (1, "openURL"), (4, "jumpTo"), (5, "screenshot"),
+                             (6, "playlist"), (7, "sharedShow"), (8, "pluginMenuItem")] {
+      let replacement = hosted.item(at: index)!
+      if index >= 6 { item(binding).menu?.removeItem(item(binding)) }
+      if index == 4 || index == 5 {
+        replacement.action = nil
+        replacement.target = nil
+      }
+      itemBindings[binding] = replacement
+    }
+    hosted.item(at: 0)!.keyEquivalent = "o"
+    hosted.item(at: 0)!.keyEquivalentModifierMask = [.command]
+    hosted.item(at: 1)!.keyEquivalent = "O"
+    hosted.item(at: 1)!.keyEquivalentModifierMask = [.shift, .command]
+    hosted.item(at: 4)!.keyEquivalent = "j"
+    hosted.item(at: 4)!.keyEquivalentModifierMask = [.command]
+    hosted.item(at: 5)!.keyEquivalent = "S"
+    hosted.item(at: 5)!.keyEquivalentModifierMask = [.shift, .command]
+    let close = hosted.item(at: 10)!
+    close.action = #selector(NSWindow.performClose(_:))
+    close.target = nil
+    holder.submenu = hosted
+    menuBindings["fileMenu"] = hosted
+  }
+
+  private func installViewMenu() {
+    let original = menu("videoMenu")
+    let holder = mainMenu.items.first { $0.submenu === original }!
+    let hosted = NSHostingMenu(rootView: PlayerViewMenuContent())
+    hosted.title = "View"
+    hosted.autoenablesItems = true
+    hosted.item(at: 0)!.keyEquivalentModifierMask = .command
+    let speed = hosted.item(at: 0)!.submenu!
+    speed.autoenablesItems = true
+    let replacements: [(NSMenuItem, String)] = [
+      (speed.item(at: 0)!, "speedUp"), (speed.item(at: 1)!, "speedDown"),
+      (speed.item(at: 2)!, "speedReset"), (hosted.item(at: 1)!, "fileLoop"),
+      (hosted.item(at: 3)!, "hideSubtitles"), (hosted.item(at: 4)!, "toggleHDR"),
+    ]
+    for (replacement, binding) in replacements {
+      replacement.action = nil
+      replacement.target = nil
+      replacement.keyEquivalentModifierMask = []
+      itemBindings[binding] = replacement
+    }
+    item("speedDown").tag = 1
+    item("speedReset").tag = 5
+    item("toggleHDR").action = NSSelectorFromString("menuToggleHDR:")
+    item("toggleHDR").isHidden = true
+    menuBindings["speedMenu"] = speed
+    menuBindings["videoMenu"] = hosted
+    holder.submenu = hosted
+  }
+
+  private func installWindowMenu(target: AnyObject) {
+    let original = menu("windowsMenu")
+    let holder = mainMenu.items.first { $0.submenu === original }!
+    let hosted = NSHostingMenu(rootView: WindowMenuContent(target: target))
+    hosted.title = "Window"
+    hosted.autoenablesItems = true
+    for (index, previous) in original.items.enumerated() {
+      let replacement = hosted.item(at: index)!
+      replacement.action = previous.action
+      replacement.target = previous.target
+      replacement.tag = previous.tag
+      replacement.isHidden = previous.isHidden
+      replacement.allowsKeyEquivalentWhenHidden = previous.allowsKeyEquivalentWhenHidden
+      replacement.keyEquivalent = previous.keyEquivalent
+      replacement.keyEquivalentModifierMask = previous.keyEquivalentModifierMask
+    }
+    itemBindings["alwaysOnTop"] = hosted.item(at: 0)!
+    menuBindings["windowsMenu"] = hosted
+    holder.submenu = hosted
+  }
+
+  private func installChapterMenu() {
+    let chapterItem = item("chapter")
+    let old = chapterItem.submenu!
+    chapterItem.submenu = nil
+    let hosted = NSHostingMenu(rootView: PlaybackListMenuContent(model: chapterModel, action: NSSelectorFromString("menuChapterSwitch:")).monospacedDigit())
+    hosted.title = old.title
+    chapterItem.submenu = hosted
+    menuBindings["chapterMenu"] = hosted
   }
 
   func menu(_ binding: String) -> NSMenu { menuBindings[binding]! }
@@ -175,29 +288,10 @@ final class ApplicationMenus {
 
   private static let mainDefinition: Definition =
     .menu("Main Menu", binding: "mainMenu", items: [
-      .item("yina", modifiers: [], submenu:
-        .menu("yina", binding: "applicationMenu", items: [
-          .item("About yina", modifiers: [], action: "showAboutWindow:", target: .applicationDelegate),
-          .item("Check for Updates...", modifiers: [], action: "checkForUpdates:", target: .updater),
-          .separator(),
-          .item("Preferences…", key: ",", action: "showPreferences:", target: .applicationDelegate),
-          .item("Export Current Settings as Defaults…", binding: "exportManagedDefaults", modifiers: [], action: "exportManagedDefaults:", target: .applicationDelegate, hidden: true),
-          .separator(),
-          .item("Services", modifiers: [], submenu:
-            .menu("Services", binding: "servicesMenu", items: [
-            ])),
-          .separator(),
-          .item("Hide yina", key: "h", action: "hide:"),
-          .item("Hide Others", key: "h", modifiers: [.option, .command], action: "hideOtherApplications:"),
-          .item("Show All", modifiers: [], action: "unhideAllApplications:"),
-          .separator(),
-          .item("Quit yina", key: "q", action: "terminate:"),
-        ])),
+      .item("yina", modifiers: [], submenu: .menu("yina", binding: "applicationMenu", items: [])),
       .item("File", modifiers: [], submenu:
         .menu("File", binding: "fileMenu", items: [
-          .item("Open…", binding: "open", key: "o", action: "openFile:", target: .applicationDelegate),
           .item("Open in New Window…", binding: "openAlternative", key: "o", modifiers: [.option, .command], action: "openFile:", target: .applicationDelegate, tag: 1, alternate: true),
-          .item("Open URL…", binding: "openURL", key: "O", modifiers: [.shift, .command], action: "openURL:", target: .applicationDelegate),
           .item("Open URL in New Window…", binding: "openURLAlternative", key: "O", modifiers: [.shift, .option, .command], action: "openURL:", target: .applicationDelegate, tag: 1, alternate: true),
           .item("Open Recent", modifiers: [], tag: 901, submenu:
             .menu("Open Recent", binding: "recentDocumentsMenu", items: [
@@ -212,7 +306,6 @@ final class ApplicationMenus {
           .item("Delete Current File", binding: "deleteCurrentFile", modifiers: []),
           .item("Save Current Playlist...", binding: "savePlaylist", modifiers: []),
           .separator(),
-          .item("Close", key: "w", action: "performClose:"),
           .item("Other Actions From Key Bindings", modifiers: [], hidden: true, submenu:
             .menu("Other Actions From Key Bindings", binding: "otherKeyBindingsMenu", items: [
             ])),
@@ -250,21 +343,15 @@ final class ApplicationMenus {
           .item("Step Backward 5s", binding: "backward", modifiers: [], tag: 1),
           .item("Previous Frame", binding: "previousFrame", modifiers: [], tag: 1, alternate: true),
           .item("Jump to Beginning", binding: "jumpToBegin", modifiers: []),
-          .item("Jump to…", binding: "jumpTo", key: "j"),
           .separator(),
           .item("Speed:", binding: "speedIndicator", modifiers: [], enabled: false),
-          .item("Speed Up to 2x", binding: "speedUp", modifiers: []),
           .item("Speed Up to 1.1x", binding: "speedUpSlightly", modifiers: [], tag: 2, alternate: true),
-          .item("Speed Down to 0.5x", binding: "speedDown", modifiers: [], tag: 1),
           .item("Speed Down to 0.9x", binding: "speedDownSlightly", modifiers: [], tag: 3, alternate: true),
-          .item("Reset Speed", binding: "speedReset", modifiers: [], tag: 5),
           .separator(),
-          .item("Take a Screenshot", binding: "screenshot", key: "S", modifiers: [.shift, .command]),
           .item("Go to Screenshot Folder", binding: "gotoScreenshotFolder", modifiers: []),
           .item("Advanced Screenshot...", binding: "advancedScreenshot", modifiers: [], hidden: true),
           .separator(),
           .item("A-B Loop", binding: "abLoop", modifiers: []),
-          .item("File Loop", binding: "fileLoop", modifiers: []),
           .separator(),
           .item("Playlist Loop", binding: "playlistLoop", modifiers: []),
           .item("Playlist", binding: "playlist", modifiers: [], submenu:
@@ -286,7 +373,6 @@ final class ApplicationMenus {
         ])),
       .item("Video", modifiers: [], submenu:
         .menu("Video", binding: "videoMenu", items: [
-          .item("HDR", binding: "toggleHDR", modifiers: [], action: "menuToggleHDR:", hidden: true),
           .item("Show Video Panel", binding: "quickSettingsVideo", modifiers: []),
           .item("Show Extensions", binding: "showExtensions", modifiers: []),
           .separator(),
@@ -306,7 +392,6 @@ final class ApplicationMenus {
           .separator(),
           .item("Enter Picture in Picture", binding: "pictureInPicture", modifiers: []),
           .item("Enter Full Screen", binding: "fullScreen", modifiers: []),
-          .item("Float on Top", binding: "alwaysOnTop", modifiers: []),
           .item("Lock Window Aspect Ratio", binding: "lockAspectRatio", modifiers: []),
           .item("Live Text", binding: "liveText", modifiers: []),
           .separator(),
@@ -372,7 +457,6 @@ final class ApplicationMenus {
           .item("Subtitle", modifiers: [], submenu:
             .menu("Subtitle", binding: "subTrackMenu", items: [
             ])),
-          .item("Hide Subtitles", binding: "hideSubtitles", modifiers: []),
           .item("Secondary Subtitle", modifiers: [], submenu:
             .menu("Secondary Subtitle", binding: "secondSubTrackMenu", items: [
             ])),
@@ -415,17 +499,147 @@ final class ApplicationMenus {
           .item("Bring All to Front", modifiers: [], action: "arrangeInFront:"),
         ])),
       .item("Help", modifiers: [], submenu:
-        .menu("Help", binding: "helpMenu", items: [
-          .item("yina Help", key: "?", action: "helpAction:", target: .applicationDelegate),
-          .item("Dump Debug Info", binding: "debugDump", modifiers: [], action: "dumpDebugInfo:", target: .applicationDelegate),
-          .separator(),
-          .item("Release Highlights", modifiers: [], action: "showHighlights:", target: .applicationDelegate),
-          .separator(),
-          .item("GitHub", modifiers: [], action: "githubAction:", target: .applicationDelegate),
-          .item("Website", modifiers: [], action: "websiteAction:", target: .applicationDelegate),
-        ])),
+        .menu("Help", binding: "helpMenu", items: [])),
     ])
+}
 
+/// App commands are SwiftUI content; AppKit owns the attached Services submenu.
+private struct AppMenuContent: View {
+  weak var target: AnyObject?
+  weak var updater: AnyObject?
+
+  var body: some View {
+    Button("About yina") { send("showAboutWindow:", to: target) }
+    Button("Check for Updates...") { send("checkForUpdates:", to: updater) }
+    Divider()
+    Button("Preferences…") { send("showPreferences:", to: target) }.keyboardShortcut(",", modifiers: .command)
+    Button("Export Current Settings as Defaults…") { send("exportManagedDefaults:", to: target) }
+    Divider()
+    Menu("Services") { Button("") {} }
+    Divider()
+    Button("Hide yina") { send("hide:") }.keyboardShortcut("h", modifiers: .command)
+    Button("Hide Others") { send("hideOtherApplications:") }.keyboardShortcut("h", modifiers: [.command, .option])
+    Button("Show All") { send("unhideAllApplications:") }
+    Divider()
+    Button("Quit yina") { send("terminate:") }.keyboardShortcut("q", modifiers: .command)
+  }
+
+  private func send(_ action: String, to target: AnyObject? = nil) {
+    NSApp.sendAction(NSSelectorFromString(action), to: target, from: NSMenuItem())
+  }
+}
+
+/// AppKit supplies the attached dynamic submenus and responder-chain player actions.
+private struct FileMenuContent: View {
+  weak var target: AnyObject?
+
+  var body: some View {
+    Button("Open File…") { send("openFile:") }.keyboardShortcut("o", modifiers: .command)
+    Button("Open URL…") { send("openURL:") }.keyboardShortcut("O", modifiers: [.shift, .command])
+    Menu("Open Recent") { Button("") {} }
+    Divider()
+    Button("Jump to…") { sendToResponder("menuJumpTo:") }.keyboardShortcut("j", modifiers: .command)
+    Button("Screenshot") { sendToResponder("menuSnapshot:") }.keyboardShortcut("S", modifiers: [.shift, .command])
+    Menu("Playlist") { Button("") {} }
+    Menu("Shared Show") { Button("") {} }
+    Menu("Plugins") { Button("") {} }
+    Divider()
+    Button("Close") { sendToResponder("performClose:") }.keyboardShortcut("w", modifiers: .command)
+    Menu("Other Actions From Key Bindings") { Button("") {} }
+  }
+
+  private func send(_ action: String) {
+    NSApp.sendAction(NSSelectorFromString(action), to: target, from: NSMenuItem())
+  }
+
+  private func sendToResponder(_ action: String) {
+    NSApp.sendAction(NSSelectorFromString(action), to: nil, from: NSMenuItem())
+  }
+}
+
+/// Mutable player actions use these SwiftUI menu items as their responder-chain senders.
+private struct PlayerViewMenuContent: View {
+  var body: some View {
+    Menu("Speed") {
+      Button("Speed Up") { send("menuChangeSpeed:") }
+      Button("Speed Down") { send("menuChangeSpeed:", tag: 1) }
+      Button("Normal Speed") { send("menuChangeSpeed:", tag: 5) }
+    }
+    Button("Loop") { send("menuFileLoop:") }
+    Divider()
+    Button("Show Subtitles") { send("menuToggleSubVisibility:") }
+    Button("HDR") { send("menuToggleHDR:") }
+  }
+
+  private func send(_ action: String, tag: Int = 0) {
+    let sender = NSMenuItem()
+    sender.tag = tag
+    NSApp.sendAction(NSSelectorFromString(action), to: nil, from: sender)
+  }
+}
+
+/// AppKit adds the live window list and validates these responder-chain actions.
+private struct WindowMenuContent: View {
+  weak var target: AnyObject?
+
+  var body: some View {
+    Button("Float on Top") { send("menuAlwaysOnTop:") }
+    Divider()
+    Button("Key Bindings…") { send("showKeyBindings:", to: target) }
+    Button("Minimize") { send("performMiniaturize:") }.keyboardShortcut("m", modifiers: .command)
+    Button("Zoom") { send("performZoom:") }
+    Divider()
+    Button("Log Viewer") { send("showLogWindow:", to: target) }.keyboardShortcut("l", modifiers: [.control, .command])
+    Divider()
+    Button("Bring All to Front") { send("arrangeInFront:") }
+  }
+
+  private func send(_ action: String, to target: AnyObject? = nil) {
+    NSApp.sendAction(NSSelectorFromString(action), to: target, from: NSMenuItem())
+  }
+}
+
+struct PlaybackMenuEntry: Identifiable, Equatable {
+  let id: Int
+  let title: String
+  let current: Bool
+}
+
+final class PlaybackMenuList: ObservableObject {
+  @Published private(set) var entries: [PlaybackMenuEntry] = []
+
+  func update(_ newEntries: [PlaybackMenuEntry]) {
+    if entries != newEntries { entries = newEntries }
+  }
+}
+
+private struct PlaybackListMenuContent: View {
+  @ObservedObject var model: PlaybackMenuList
+  let action: Selector
+
+  var body: some View {
+    ForEach(model.entries) { entry in
+      Toggle(entry.title, isOn: Binding(get: { entry.current }, set: { _ in
+        let sender = NSMenuItem()
+        sender.tag = entry.id
+        NSApp.sendAction(action, to: nil, from: sender)
+      }))
+    }
+  }
+}
+
+/// Help keeps the system Help menu boundary while declaring its commands in SwiftUI.
+private struct HelpMenuContent: View {
+  weak var target: AnyObject?
+
+  var body: some View {
+    Button("Dump Debug Info") { send("dumpDebugInfo:") }
+    Button("GitHub") { send("githubAction:") }
+  }
+
+  private func send(_ action: String) {
+    NSApp.sendAction(NSSelectorFromString(action), to: target, from: NSMenuItem())
+  }
 }
 
 /// The Dock is owned by AppKit, while its app-provided actions are SwiftUI menu content.

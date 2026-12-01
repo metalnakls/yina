@@ -2,15 +2,29 @@
 // /tmp/yina-main-menu-smoke other/tests/main-menu-contract.json
 import Cocoa
 
-private final class MenuTarget: NSObject {
+private final class MenuTarget: NSObject, NSApplicationDelegate, NSMenuItemValidation {
   var opens: [Int] = []
   var urlOpens = 0
+  var debugDumps = 0
+  var githubOpens = 0
+  var selectedChapter: Int?
+  var selectedPlaylistIndex: Int?
+  var allowPlayerAction = false
+  var playerActionValue: String?
   var recentURL: URL?
   var settingsOpens = 0
   var keyBindingsOpens = 0
   @objc func showPreferences(_ sender: NSMenuItem) { settingsOpens += 1 }
   @objc func showKeyBindings(_ sender: NSMenuItem) { keyBindingsOpens += 1 }
   @objc func openFile(_ sender: NSMenuItem) { opens.append(sender.tag) }
+  @objc func playerAction(_ sender: NSMenuItem) { playerActionValue = sender.representedObject as? String }
+  func validateMenuItem(_ item: NSMenuItem) -> Bool {
+    item.action == #selector(playerAction(_:)) ? allowPlayerAction : true
+  }
+  @objc func menuPlaylistItem(_ sender: NSMenuItem) { selectedPlaylistIndex = sender.tag }
+  @objc func menuChapterSwitch(_ sender: NSMenuItem) { selectedChapter = sender.tag }
+  @objc func dumpDebugInfo(_ sender: NSMenuItem) { debugDumps += 1 }
+  @objc func githubAction(_ sender: NSMenuItem) { githubOpens += 1 }
   @objc func openURL(_ sender: NSMenuItem) { urlOpens += 1 }
   @objc func openRecent(_ sender: NSMenuItem) { recentURL = sender.representedObject as? URL }
 }
@@ -55,7 +69,9 @@ private struct Contract: Decodable {
       if !entry.separator { precondition(item.isEnabled == entry.enabled, label) }
       precondition(item.keyEquivalentModifierMask == entry.flags.reduce([]) { $0.union(flags[$1]!) }, label)
       // AppKit supplies its own submenu-opening action when a submenu is assigned.
-      if entry.route.first != 1 {
+      let usesSwiftUIDispatch = entry.route.first == 1 || entry.binding == "open" ||
+        entry.binding == "openURL" || ["dumpDebugInfo:", "githubAction:"].contains(entry.action ?? "")
+      if !usesSwiftUIDispatch {
         if item.submenu == nil || entry.action != nil {
           precondition(item.action.map(NSStringFromSelector) == entry.action, label)
         }
@@ -77,6 +93,9 @@ private struct Contract: Decodable {
       precondition(menus.item(binding).menu !== menus.menu("fileMenu"))
       precondition(menus.item(binding).menu !== menus.menu("videoMenu"))
     }
+    menus.menu("helpMenu").performActionForItem(at: 0)
+    menus.menu("helpMenu").performActionForItem(at: 1)
+    precondition(delegate.debugDumps == 1 && delegate.githubOpens == 1, "Help actions did not reach the application delegate")
     menus.dockMenu.performActionForItem(at: 0)
     menus.dockMenu.performActionForItem(at: 1)
     precondition(delegate.opens == [0] && delegate.urlOpens == 1, "Dock actions did not reach the application delegate")
@@ -86,6 +105,10 @@ private struct Contract: Decodable {
     precondition(application.servicesMenu === menus.menu("servicesMenu"))
     precondition(application.windowsMenu === menus.menu("windowsMenu"))
     precondition(application.helpMenu === menus.menu("helpMenu"))
+    let help = menus.menu("helpMenu")
+    help.performActionForItem(at: help.indexOfItem(withTitle: "Dump Debug Info"))
+    help.performActionForItem(at: help.indexOfItem(withTitle: "GitHub"))
+    precondition(delegate.debugDumps == 2 && delegate.githubOpens == 2, "registered Help menu lost its actions")
     for modifiers: NSEvent.ModifierFlags in [[.command]] {
       let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
         timestamp: 0, windowNumber: 0, context: nil, characters: "o", charactersIgnoringModifiers: "o",
@@ -103,6 +126,69 @@ private struct Contract: Decodable {
     precondition(delegate.keyBindingsOpens == 1)
     menus.dockMenu.performActionForItem(at: 0)
     precondition(delegate.opens == [0, 0])
+
+    application.delegate = delegate
+    let appMenu = menus.menu("applicationMenu")
+    let reference = NSMenu()
+    for (title, action) in [("Hide yina", "hide:"), ("Hide Others", "hideOtherApplications:"),
+                            ("Show All", "unhideAllApplications:"), ("Quit yina", "terminate:")] {
+      let expected = NSMenuItem(title: title, action: NSSelectorFromString(action), keyEquivalent: "")
+      reference.addItem(expected)
+    }
+    reference.update()
+    appMenu.update()
+    for expected in reference.items {
+      let actual = appMenu.item(withTitle: expected.title)!
+      precondition(actual.action == expected.action && actual.isEnabled == expected.isEnabled,
+                   "hosted application action did not match native validation: \(expected.title)")
+    }
+    let speed = menus.item("speedUp")
+    speed.action = #selector(MenuTarget.playerAction(_:))
+    speed.target = delegate
+    speed.representedObject = "remapped"
+    speed.keyEquivalent = "k"
+    speed.keyEquivalentModifierMask = [.option, .command]
+    menus.menu("speedMenu").update()
+    precondition(!speed.isEnabled, "player command ignored disabled validation")
+    delegate.allowPlayerAction = true
+    menus.menu("speedMenu").update()
+    precondition(speed.isEnabled && speed.keyEquivalent == "k" && speed.keyEquivalentModifierMask == [.option, .command],
+                 "player validation or remapped shortcut was lost")
+    menus.menu("speedMenu").performActionForItem(at: 0)
+    precondition(delegate.playerActionValue == "remapped", "player action did not receive its represented value")
+
+    let fixtureWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100),
+                                 styleMask: .titled, backing: .buffered, defer: false)
+    application.addWindowsItem(fixtureWindow, title: "Synthetic Window", filename: false)
+    precondition(menus.menu("windowsMenu").items.contains { $0.title == "Synthetic Window" },
+                 "system window entry was not added")
+    application.removeWindowsItem(fixtureWindow)
+    precondition(!menus.menu("windowsMenu").items.contains { $0.title == "Synthetic Window" },
+                 "system window entry was not removed")
+
+    menus.playlistModel.update([PlaybackMenuEntry(id: 0, title: "First.mkv", current: true),
+                                   PlaybackMenuEntry(id: 1, title: "Second.mkv", current: false)])
+    let playlist = menus.menu("playlistMenu")
+    let playlistDeadline = Date().addingTimeInterval(2)
+    while playlist.numberOfItems != 2 && Date() < playlistDeadline {
+      RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    }
+    precondition(playlist.items.map(\.title) == ["First.mkv", "Second.mkv"], "playlist entries did not update")
+    precondition(playlist.items.map(\.state) == [.on, .off], "current playlist item mark was lost")
+    playlist.performActionForItem(at: 1)
+    precondition(delegate.selectedPlaylistIndex == 1, "playlist action lost its index")
+
+    menus.chapterModel.update([PlaybackMenuEntry(id: 0, title: "00:00 – One", current: true),
+                                  PlaybackMenuEntry(id: 1, title: "01:00 – Two", current: false)])
+    let chapter = menus.menu("chapterMenu")
+    let chapterDeadline = Date().addingTimeInterval(2)
+    while chapter.numberOfItems != 2 && Date() < chapterDeadline {
+      RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    }
+    precondition(chapter.items.map(\.title) == ["00:00 – One", "01:00 – Two"], "chapter entries did not update")
+    precondition(chapter.items.map(\.state) == [.on, .off], "current chapter mark was lost")
+    chapter.performActionForItem(at: 1)
+    precondition(delegate.selectedChapter == 1, "chapter action lost its index")
 
     // Exercise native-list adaptation without reading or modifying the user's recent documents.
     var urls = [URL(fileURLWithPath: "/tmp/first/movie.mkv"), URL(fileURLWithPath: "/tmp/second/movie.mkv")]
@@ -130,6 +216,6 @@ private struct Contract: Decodable {
     precondition(delegate.recentURL == urls[1])
     recent.performActionForItem(at: 3)
     precondition(clears == 1 && recent.numberOfItems == 1 && !recent.items[0].isEnabled)
-    print("PASS: All \(contract.count) expected menu entries, targets, shortcuts, bindings, system menus, Dock actions, and recents.")
+    print("PASS: \(contract.count) menu entries, shortcuts, bindings, system menus, SwiftUI actions and recents.")
   }
 }

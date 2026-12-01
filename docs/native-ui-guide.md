@@ -24,6 +24,8 @@ Holding Command while launching YINA or reopening it with no visible windows ope
 
 The Settings command opens Quick Settings. The legacy settings host is scoped to the Key Bindings and Plugins windows.
 
+`ApplicationMenus` hosts the SwiftUI menu bar and Dock content. `MenuController` owns player command bindings and projects the playlist and chapter state. AppKit owns Services, recent documents, plugin adapters and the Window menu integration. Verify with `other/tests/main-menu-smoke.swift`.
+
 File → Playlist exposes the playback queue. The Chapters menu appears when chapters are available. File → Shared Show owns watch-together actions and Glass episode requests. Verify these actions with `other/tests/shared-show-menu-smoke.py`.
 
 History uses a SwiftUI table in `HistoryWindowController`. Its grouped rows and selection actions are covered by `other/tests/history-table-smoke.py`.
