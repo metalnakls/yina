@@ -1,4 +1,5 @@
 import Cocoa
+import SwiftUI
 
 /// Owns the former main nib's menu tree. Dynamic playback menus remain in MenuController.
 final class ApplicationMenus {
@@ -53,7 +54,7 @@ final class ApplicationMenus {
 #if DEBUG
     itemBindings["exportManagedDefaults"]?.isHidden = false
 #endif
-    dockMenu = build(Self.dockDefinition)
+    dockMenu = NSHostingMenu(rootView: DockMenuContent(target: applicationDelegate))
     // Menu items retain neither their targets nor their delegates.
     targets.removeAll()
   }
@@ -425,11 +426,20 @@ final class ApplicationMenus {
         ])),
     ])
 
-  private static let dockDefinition: Definition =
-    .menu("", binding: "dockMenu", items: [
-      .item("Open...", modifiers: [], action: "openFile:", target: .applicationDelegate),
-      .item("Open URL…", modifiers: [], action: "openURL:", target: .applicationDelegate),
-    ])
+}
+
+/// The Dock is owned by AppKit, while its app-provided actions are SwiftUI menu content.
+private struct DockMenuContent: View {
+  weak var target: AnyObject?
+
+  var body: some View {
+    Button("Open...") { send("openFile:") }
+    Button("Open URL…") { send("openURL:") }
+  }
+
+  private func send(_ action: String) {
+    NSApp.sendAction(NSSelectorFromString(action), to: target, from: NSMenuItem())
+  }
 }
 
 /// Uses public document-controller APIs; the native recent-list storage remains authoritative.

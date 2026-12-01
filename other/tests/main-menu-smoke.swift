@@ -4,12 +4,14 @@ import Cocoa
 
 private final class MenuTarget: NSObject {
   var opens: [Int] = []
+  var urlOpens = 0
   var recentURL: URL?
   var settingsOpens = 0
   var keyBindingsOpens = 0
   @objc func showPreferences(_ sender: NSMenuItem) { settingsOpens += 1 }
   @objc func showKeyBindings(_ sender: NSMenuItem) { keyBindingsOpens += 1 }
   @objc func openFile(_ sender: NSMenuItem) { opens.append(sender.tag) }
+  @objc func openURL(_ sender: NSMenuItem) { urlOpens += 1 }
   @objc func openRecent(_ sender: NSMenuItem) { recentURL = sender.representedObject as? URL }
 }
 private struct Contract: Decodable {
@@ -53,14 +55,16 @@ private struct Contract: Decodable {
       if !entry.separator { precondition(item.isEnabled == entry.enabled, label) }
       precondition(item.keyEquivalentModifierMask == entry.flags.reduce([]) { $0.union(flags[$1]!) }, label)
       // AppKit supplies its own submenu-opening action when a submenu is assigned.
-      if item.submenu == nil || entry.action != nil {
-        precondition(item.action.map(NSStringFromSelector) == entry.action, label)
-      }
-      switch entry.target {
-      case "applicationDelegate": precondition(item.target === delegate, label)
-      case "updater": precondition(item.target === updater, label)
-      case "fontManager": precondition(item.target === fonts, label)
-      default: if item.submenu == nil { precondition(item.target == nil, label) }
+      if entry.route.first != 1 {
+        if item.submenu == nil || entry.action != nil {
+          precondition(item.action.map(NSStringFromSelector) == entry.action, label)
+        }
+        switch entry.target {
+        case "applicationDelegate": precondition(item.target === delegate, label)
+        case "updater": precondition(item.target === updater, label)
+        case "fontManager": precondition(item.target === fonts, label)
+        default: if item.submenu == nil { precondition(item.target == nil, label) }
+        }
       }
       if let binding = entry.binding { precondition(menus.item(binding) === item, label) }
     }
@@ -73,6 +77,10 @@ private struct Contract: Decodable {
       precondition(menus.item(binding).menu !== menus.menu("fileMenu"))
       precondition(menus.item(binding).menu !== menus.menu("videoMenu"))
     }
+    menus.dockMenu.performActionForItem(at: 0)
+    menus.dockMenu.performActionForItem(at: 1)
+    precondition(delegate.opens == [0] && delegate.urlOpens == 1, "Dock actions did not reach the application delegate")
+    delegate.opens.removeAll()
     menus.install(in: application)
     precondition(application.mainMenu === menus.mainMenu)
     precondition(application.servicesMenu === menus.menu("servicesMenu"))
