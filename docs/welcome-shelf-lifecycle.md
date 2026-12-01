@@ -19,3 +19,5 @@ Opening the welcome window restores its snapshot. A single recents scan follows 
 The shelf restores previews independently of the history scan. It accepts timeline previews only when they have enough pixels for the 240 × 128 point card at 2× scale. Dedicated 960-pixel frames are retained even for unusually wide source material. A sharp cached frame stays visible while a more current frame is generated; timeline thumbnails that are too small do not replace it. Matching decodes survive history refreshes. The controller discards stale disk and decode results, and clears a reused card when its episode changes. The replacement crossfades over two seconds. Reduce Motion and Disable Animations skip the crossfade.
 
 `python3 other/tests/welcome-artwork-quality-smoke.py` checks synthetic images through the production artwork conversion and pixel dimensions. It does not inspect a live shelf or its edge effect.
+
+The shelf blurs its two edge strips using backdrop views. The central cards and their native text fields render outside those strips at the window’s backing resolution.

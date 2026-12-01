@@ -821,11 +821,42 @@ private final class ShowFolderShelfItemView: NSView {
   }
 }
 
+/// Blur the backdrop at a viewport edge without filtering the scrolling text.
+private final class ShowFolderShelfEdge: NSView {
+  private let ramp = CAGradientLayer()
+
+  init(leading: Bool) {
+    super.init(frame: .zero)
+    wantsLayer = true
+    if let blur = CIFilter(name: "CIGaussianBlur", parameters: [kCIInputRadiusKey: 9]) {
+      backgroundFilters = [blur]
+    }
+    ramp.startPoint = CGPoint(x: leading ? 0 : 1, y: 0.5)
+    ramp.endPoint = CGPoint(x: leading ? 1 : 0, y: 0.5)
+    ramp.colors = [NSColor.black.cgColor, NSColor.clear.cgColor]
+    layer?.mask = ramp
+    setAccessibilityElement(false)
+  }
+
+  override func layout() {
+    super.layout()
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    ramp.frame = bounds
+    CATransaction.commit()
+  }
+
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+}
+
 final class ShowFolderShelfView: NSView {
   static let height: CGFloat = ShowFolderCardView.size.height + 48
   static let cardSlotWidth = ShowFolderShelfItemView.width
   static let preferredWidth: CGFloat = 600
   private let edgeFade = CAGradientLayer()
+  private let leadingBlur = ShowFolderShelfEdge(leading: true)
+  private let trailingBlur = ShowFolderShelfEdge(leading: false)
   private var maskedSize = CGSize.zero
 
   private let scrollView = NSScrollView()
@@ -883,6 +914,8 @@ final class ShowFolderShelfView: NSView {
     glassContainer.contentView = stackView
     scrollView.documentView = glassContainer
     addSubview(scrollView)
+    addSubview(leadingBlur)
+    addSubview(trailingBlur)
 
     NSLayoutConstraint.activate([
       scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -911,15 +944,8 @@ final class ShowFolderShelfView: NSView {
       edgeFade.frame = bounds
       edgeFade.locations = [0, NSNumber(value: Double(band / bounds.width)), NSNumber(value: Double(1 - band / bounds.width)), 1]
       CATransaction.commit()
-      func edgeRamp(from x: CGFloat, to end: CGFloat) -> CIImage {
-        CIFilter(name: "CILinearGradient", parameters: ["inputPoint0": CIVector(x: x, y: 0),
-          "inputPoint1": CIVector(x: end, y: 0), "inputColor0": CIColor.white, "inputColor1": CIColor.black])!.outputImage!
-      }
-      let mask = edgeRamp(from: 0, to: band).applyingFilter("CIMaximumCompositing",
-        parameters: [kCIInputBackgroundImageKey: edgeRamp(from: bounds.width, to: bounds.width - band)]).cropped(to: bounds)
-      if let blur = CIFilter(name: "CIMaskedVariableBlur", parameters: ["inputMask": mask, kCIInputRadiusKey: 9]) {
-        scrollView.contentFilters = [blur]
-      }
+      leadingBlur.frame = CGRect(x: bounds.minX, y: bounds.minY, width: band, height: bounds.height)
+      trailingBlur.frame = CGRect(x: bounds.maxX - band, y: bounds.minY, width: band, height: bounds.height)
     }
     let contentWidth = CGFloat(items.count) * Self.cardSlotWidth
     let edgeSpace = contentWidth <= bounds.width
