@@ -26,6 +26,8 @@ File → Playlist hosts the SwiftUI playlist and episode lists in `SidebarPlayli
 
 History uses a SwiftUI table in `HistoryWindowController`. Its grouped rows and selection actions are covered by `other/tests/history-table-smoke.py`.
 
+Control–Command–L opens the SwiftUI Log table in `LogWindowController`. The controller flushes logs while visible. Native scroll notifications track whether to follow new entries.
+
 ## Implementation steps
 
 1. **Record the current behavior.** Identify the system controls, window chrome,
