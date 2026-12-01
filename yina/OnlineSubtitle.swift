@@ -250,7 +250,7 @@ class OnlineSubtitle: NSObject {
     }.done {
       callback($0)
     }.catch { err in
-      let osdMessage: OSDMessage
+      let statusMessage: SubtitleSearchMessage
       let prefix = "Failed to obtain subtitles for \(url) from \(provider.name). "
       switch err {
       case CommonError.noResult:
@@ -259,38 +259,38 @@ class OnlineSubtitle: NSObject {
         callback([])
         return
       case CommonError.cannotConnect(let cause):
-        osdMessage = .cannotConnect
+        statusMessage = .cannotConnect
         log("\(prefix)\(cause.localizedDescription)", level: .error)
       case CommonError.networkError(let cause):
         let error = cause ?? err
-        osdMessage = osdMessageForDetailedError(error, fallback: .networkError, providerName: provider.name)
+        statusMessage = subtitleMessageForDetailedError(error, fallback: .networkError, providerName: provider.name)
         log("\(prefix)\(error.localizedDescription)", level: .error)
       case CommonError.timedOut(let cause):
-        osdMessage = .timedOut
+        statusMessage = .timedOut
         log("\(prefix)\(cause.localizedDescription)", level: .error)
       case OpenSubClient.Error.errorResponse(let response):
-        osdMessage = osdMessageForOpenSubErrorResponse(response, fallback: .networkError, providerName: provider.name)
+        statusMessage = subtitleMessageForOpenSubErrorResponse(response, fallback: .networkError, providerName: provider.name)
         log("\(prefix)\(response.message)", level: .error)
       case Shooter.Error.cannotReadFile(let cause),
            OpenSub.Error.cannotReadFile(let cause):
-        osdMessage = .fileError
+        statusMessage = .fileError
         log("\(prefix)Cannot get file handle. \(cause)", level: .error)
       case Shooter.Error.fileTooSmall(let minimumFileSize),
            OpenSub.Error.fileTooSmall(let minimumFileSize):
-        osdMessage = .fileError
+        statusMessage = .fileError
         log("\(prefix)File is too small. Minimum file size supported by the site is \(minimumFileSize)",
             level: .error)
       case OpenSub.Error.emptyFile(let reason):
-        osdMessage = .fileError
+        statusMessage = .fileError
         log("\(prefix)Invalid file, \(reason)", level: .error)
       case OpenSub.Error.loginFailed(let reason):
-        osdMessage = .cannotLogin
+        statusMessage = .cannotLogin
         log("\(prefix)Login failed, \(reason)", level: .error)
       case JSPluginSub.Error.pluginError(let message):
-        osdMessage = .customWithDetail(message, provider.name)
+        statusMessage = .customWithDetail(message, provider.name)
         log("\(prefix)\(message)", level: .error)
       case CommonError.canceled:
-        osdMessage = .canceled
+        statusMessage = .canceled
         // Not an error.
         log("User canceled download of subtitles")
       case CommonError.dismissed:
@@ -300,17 +300,17 @@ class OnlineSubtitle: NSObject {
         player.hideOnlineSubtitleWindow()
         return
       default:
-        osdMessage = .networkError
+        statusMessage = .networkError
         log("\(prefix)\(err.localizedDescription)", level: .error)
       }
-      player.showOnlineSubtitleMessage(osdMessage)
+      player.showOnlineSubtitleMessage(statusMessage)
       player.isSearchingOnlineSubtitle = false
     }
   }
 
-  private static func osdMessageForOpenSubErrorResponse(_ response: OpenSubClient.ErrorResponse,
-                                                        fallback: OSDMessage,
-                                                        providerName: String) -> OSDMessage {
+  private static func subtitleMessageForOpenSubErrorResponse(_ response: OpenSubClient.ErrorResponse,
+                                                        fallback: SubtitleSearchMessage,
+                                                        providerName: String) -> SubtitleSearchMessage {
     guard providerName == Providers.openSub.name, response.remaining == -1 else { return fallback }
     let resetTime = response.resetTimeUtc.map {
       DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short)
@@ -318,12 +318,12 @@ class OnlineSubtitle: NSObject {
     return .onlineSubQuotaExceeded(resetTime)
   }
 
-  private static func osdMessageForDetailedError(_ error: Swift.Error,
-                                                 fallback: OSDMessage,
-                                                 providerName: String) -> OSDMessage {
+  private static func subtitleMessageForDetailedError(_ error: Swift.Error,
+                                                 fallback: SubtitleSearchMessage,
+                                                 providerName: String) -> SubtitleSearchMessage {
     switch error {
     case OpenSubClient.Error.errorResponse(let response):
-      return osdMessageForOpenSubErrorResponse(response, fallback: fallback, providerName: providerName)
+      return subtitleMessageForOpenSubErrorResponse(response, fallback: fallback, providerName: providerName)
     default:
       return fallback
     }

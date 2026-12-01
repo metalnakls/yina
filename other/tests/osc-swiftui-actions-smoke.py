@@ -37,8 +37,6 @@ struct VideoTime {
   init(_ value: Double) { self.value = value }
   var stringRepresentation: String { String(value) }
 }
-enum Status { case aSet, bSet }
-enum Message { case abLoopUpdate(Status, String) }
 final class Info {
   enum State { case loading, ready; var active: Bool { self == .ready } }
   var state: State = .ready
@@ -50,10 +48,8 @@ final class Player {
   var holds: [Bool] = []
   var abLoopA = 0.0
   var abLoopB = 0.0
-  var messages: [Message] = []
   func seek(percent: Double, forceExact: Bool) { seeks.append((percent, forceExact)) }
   func setScrubbing(_ hold: Hold, active: Bool) { holds.append(active) }
-  func sendOSD(_ message: Message) { messages.append(message) }
 }
 final class LiveText { var cleared = 0; func clearAnalysis() { cleared += 1 } }
 final class Harness {
@@ -87,7 +83,7 @@ final class Harness {
     precondition(h.player.seeks.count == 1, "Loading must reject a seek")
     actions.moveLoop(true, 20)
     actions.moveLoop(false, 60)
-    precondition(h.player.abLoopA == 40 && h.player.abLoopB == 120 && h.player.messages.count == 2)
+    precondition(h.player.abLoopA == 40 && h.player.abLoopB == 120)
     precondition(h.oscTimeline.loopA == 20 && h.oscTimeline.loopB == 60)
     actions.toggleTime()
     precondition(Preference.remaining && h.timeUpdates == 1)

@@ -193,12 +193,10 @@ class InteractiveModeController: NSObject {
       }
       // else, set the filter
       let filter = MPVFilter.crop(w: self.cropw, h: self.croph, x: self.cropx, y: self.cropy)
-      let cropDescription = self.readableCropString
       player.setCrop(fromFilter: filter) { success in
         guard success else { Utility.showAlert("filter.incorrect"); return }
         // Custom crop has no corresponding menu entry.
         player.info.unsureCrop = ""
-        player.sendOSD(.crop(cropDescription))
       }
     }
   }

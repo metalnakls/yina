@@ -96,7 +96,6 @@ extension MainMenuActionHandler {
 
   @objc func menuStop(_ sender: NSMenuItem) {
     // FIXME: handle stop
-    player.sendOSD(.stop)
     player.stop()
   }
 
@@ -171,13 +170,12 @@ extension MainMenuActionHandler {
 
   @objc func menuChapterSwitch(_ sender: NSMenuItem) {
     let index = sender.tag
-    guard let chapter = player.playChapter(index) else {
+    guard player.playChapter(index) != nil else {
       Logger.log("Cannot switch to chapter \(index) because it was not found! Will ignore request and reload chapters instead",
                  subsystem: player.subsystem)
       player.getChapters()
       return
     }
-    player.sendOSD(.chapter(chapter.title))
   }
 
   @objc func menuChangeTrack(_ sender: NSMenuItem) {
@@ -237,7 +235,6 @@ extension MainMenuActionHandler {
   @objc func menuChangeAspect(_ sender: NSMenuItem) {
     if let aspectStr = sender.representedObject as? String {
       player.setVideoAspect(aspectStr)
-      player.sendOSD(.aspect(aspectStr))
     } else {
       Logger.log("Unknown aspect in menuChangeAspect(): \(sender.representedObject.debugDescription)", level: .error)
     }
@@ -473,7 +470,6 @@ extension MainMenuActionHandler {
           }
           try FileManager.default.copyItem(at: subURL, to: destURL)
           Logger.log("Saved downloaded subtitle to \(destURL.path)")
-          self.player.sendOSD(.savedSub)
       } catch let error as NSError {
         Utility.showAlert("error_saving_file", arguments: ["subtitle", error.localizedDescription])
       }

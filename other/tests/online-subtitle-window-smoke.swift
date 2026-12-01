@@ -1,23 +1,9 @@
-// Compile with yina/SubChooseViewController.swift; run sandboxed without display access.
+// Compile with yina/SubtitleSearchMessage.swift and yina/SubChooseViewController.swift; run sandboxed without display access.
 import AppKit
 class PlayerCore { func hideOnlineSubtitleWindow() {} }
 class OnlineSubtitle {
   func getDescription() -> (name: String, left: String, right: String) { ("Fixture subtitle", "English", "S05E05") }
 }
-enum OSDType { case normal, withText(String) }
-enum OSDMessage {
-  case startFindingSub(String), downloadingSub(Int, String), foundSub(Int), networkError
-  func titleAndType() -> (String, OSDType) {
-    switch self {
-    case .startFindingSub: return ("Searching for subtitles…", .normal)
-    case .downloadingSub: return ("Downloading subtitles…", .normal)
-    case .foundSub(let count): return ("Found \(count) subtitles", .normal)
-    case .networkError: return ("Network error", .normal)
-    }
-  }
-}
-
-import AppKit
 @main struct SubtitleWindowSmoke {
   static func main() {
     _ = NSApplication.shared

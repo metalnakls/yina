@@ -173,19 +173,19 @@ final class OnlineSubtitleWindowController: NSWindowController, NSWindowDelegate
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-  func present(_ message: OSDMessage, accessoryView: NSView?, chooser: SubChooseViewController?) {
+  func present(_ message: SubtitleSearchMessage, accessoryView: NSView?, chooser: SubChooseViewController?) {
     self.chooser = chooser
     guard let window else { return }
     if let accessoryView {
       window.contentView = accessoryView
     } else {
-      let (title, type) = message.titleAndType()
+      let (title, detail) = message.text
       let label = NSTextField(wrappingLabelWithString: title)
       label.alignment = .center
       let stack = NSStackView(views: [label])
       stack.orientation = .vertical
       stack.alignment = .centerX
-      if case .withText(let detail) = type {
+      if let detail {
         let detailLabel = NSTextField(wrappingLabelWithString: detail)
         detailLabel.textColor = .secondaryLabelColor
         detailLabel.alignment = .center

@@ -91,7 +91,7 @@
 "alert.eq.rename.title" = "Rename Current Profile";
 "alert.eq.rename.message" = "Please enter a new profile name.";
 
-// OSDMessage.swift
+// SubtitleSearchMessage.swift
 "osd.pause" = "Pause";
 "osd.resume" = "Resume";
 "osd.volume" = "Volume: %@";

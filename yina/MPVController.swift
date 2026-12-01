@@ -1404,10 +1404,7 @@ class MPVController: NSObject {
       engineMedia = identity
       guard let path = getString(MPVProperty.path) else { break }
       DispatchQueue.main.async { [self] in
-        guard player.fileStarted(path: path, identity: identity) else { return }
-        let url = player.info.currentURL
-        let message = player.info.isNetworkResource ? url?.absoluteString : url?.lastPathComponent
-        player.sendOSD(.fileStart(message ?? "-"))
+        _ = player.fileStarted(path: path, identity: identity)
       }
 
     case MPV_EVENT_FILE_LOADED:
@@ -1427,10 +1424,6 @@ class MPVController: NSObject {
           recordedSeekStartTime = CACurrentMediaTime()
         }
         player.syncUI(.time)
-        let current = player.info.videoPosition?.stringRepresentation ?? Constants.String.videoTimePlaceholder
-        let total = player.info.videoDuration?.stringRepresentation ?? Constants.String.videoTimePlaceholder
-        let percentage = (player.info.videoPosition / player.info.videoDuration) ?? 1
-        player.sendOSD(.seek(current, total, percentage))
       }
 
     case MPV_EVENT_PLAYBACK_RESTART:
@@ -1650,7 +1643,6 @@ class MPVController: NSObject {
         // this property will fire a change event at file start
         if player.info.deinterlace != data {
           player.info.deinterlace = data
-          player.sendOSD(.deinterlace(data))
         }
         player.postNotification(.yinaDeinterlaceChanged)
       }
@@ -1660,7 +1652,6 @@ class MPVController: NSObject {
       DispatchQueue.main.async { [self] in
         if player.info.hwdec != data {
           player.info.hwdec = data
-          player.sendOSD(.hwdec(player.info.hwdecEnabled))
         }
         player.postNotification(.yinaHwdecChanged)
       }
@@ -1681,7 +1672,6 @@ class MPVController: NSObject {
       DispatchQueue.main.async { [self] in
         player.info.isMuted = data
         player.syncUI(.volume)
-        player.sendOSD(data ? OSDMessage.mute : OSDMessage.unMute)
       }
 
     case MPVOption.Audio.volume:
@@ -1704,7 +1694,6 @@ class MPVController: NSObject {
         }
         player.info.volume = data
         player.syncUI(.volume)
-        player.sendOSD(.volume(data))
       }
 
     case MPVOption.Audio.audioDelay:
@@ -1714,7 +1703,6 @@ class MPVController: NSObject {
       }
       DispatchQueue.main.async { [self] in
         player.info.audioDelay = data
-        player.sendOSD(.audioDelay(data))
         player.postNotification(.yinaAudioDelayChanged)
       }
 
@@ -1775,7 +1763,6 @@ class MPVController: NSObject {
       let intData = Int(data)
       DispatchQueue.main.async { [self] in
         player.info.contrast = intData
-        player.sendOSD(.contrast(intData))
         player.postNotification(.yinaVideoEqualizerChanged)
       }
 
@@ -1787,7 +1774,6 @@ class MPVController: NSObject {
       let intData = Int(data)
       DispatchQueue.main.async { [self] in
         player.info.hue = intData
-        player.sendOSD(.hue(intData))
         player.postNotification(.yinaVideoEqualizerChanged)
       }
 
@@ -1799,7 +1785,6 @@ class MPVController: NSObject {
       let intData = Int(data)
       DispatchQueue.main.async { [self] in
         player.info.brightness = intData
-        player.sendOSD(.brightness(intData))
         player.postNotification(.yinaVideoEqualizerChanged)
       }
 
@@ -1811,7 +1796,6 @@ class MPVController: NSObject {
       let intData = Int(data)
       DispatchQueue.main.async { [self] in
         player.info.gamma = intData
-        player.sendOSD(.gamma(intData))
         player.postNotification(.yinaVideoEqualizerChanged)
       }
 
@@ -1823,7 +1807,6 @@ class MPVController: NSObject {
       let intData = Int(data)
       DispatchQueue.main.async { [self] in
         player.info.saturation = intData
-        player.sendOSD(.saturation(intData))
         player.postNotification(.yinaVideoEqualizerChanged)
       }
 

@@ -195,9 +195,8 @@ extension PlayerCore {
         let filter = MPVFilter(lavfiName: "lut3d", label: "iina_quickl3d", paramDict: [
           "file": paths[0], "interp": "nearest"
         ])
-        addFilter(filter.stringFormat, to: MPVProperty.vf) { [weak self] success in
-          if success { self?.sendOSD(.addFilter("3D LUT")) }
-          else { Utility.showAlert("filter.incorrect") }
+        addFilter(filter.stringFormat, to: MPVProperty.vf) { success in
+          if !success { Utility.showAlert("filter.incorrect") }
         }
         return true
       }
@@ -210,8 +209,6 @@ extension PlayerCore {
           for url in urls where Utility.supportedFileExt[.sub]!.contains(url.pathExtension.lowercased()) {
             self.loadExternalSubFile(url)
           }
-        } else if let loadedFileCount, loadedFileCount > 1 {
-          self.sendOSD(.addToPlaylist(loadedFileCount))
         }
       }
       if useGlobalOpenRouting {

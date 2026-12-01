@@ -13,7 +13,6 @@ import WebKit
 
 fileprivate let InteractiveModeBottomViewHeight: CGFloat = 60
 
-fileprivate let OSDAnimationDuration = 0.5
 fileprivate let CropAnimationDuration = 0.2
 
 fileprivate extension NSStackView.VisibilityPriority {
@@ -88,7 +87,6 @@ class MainWindowController: PlayerWindowController {
 
   /** For auto hiding UI after a timeout. */
   var hideControlTimer: Timer?
-  var hideOSDTimer: Timer?
 
   /** For blacking out other screens. */
   var screens: [NSScreen] = []
@@ -132,7 +130,6 @@ class MainWindowController: PlayerWindowController {
   private var oscEDREnabled = false
   private var oscEDRHeadroom: CGFloat = 1
 
-  var osdView: OSDView!
   var additionalInfoView: AdditionalInfoView!
   var bufferIndicatorView: BufferIndicatorView!
   var timePreviewView: TimePreviewView!
@@ -233,9 +230,6 @@ class MainWindowController: PlayerWindowController {
   /** For force touch action */
   var isCurrentPressInSecondStage = false
 
-  /** Whether current osd needs user interaction to be dismissed */
-  var isShowingPersistentOSD = false
-  var osdContext: Any?
 
   /** Activated during interactive mode to prevent video view from being compressed */
   var aspectRatioConstraintForInteractiveMode: NSLayoutConstraint?
@@ -316,9 +310,7 @@ class MainWindowController: PlayerWindowController {
   /// Animation state of he hide/show part
   typealias UIAnimationState = FadeableViewController.Phase
   var animationState: UIAnimationState { fadeableViews.phase }
-  var osdAnimationState: UIAnimationState = .hidden
 
-  private var osdLastMessage: OSDMessage? = nil
 
   enum PIPStatus {
     case notInPIP
@@ -424,7 +416,7 @@ class MainWindowController: PlayerWindowController {
       setWindowToolbar()
       fadeableViews.update()
     case PK.useLiquidGlassOSD.rawValue:
-      [timePreviewView, osdView, additionalInfoView, bufferIndicatorView].forEach {
+      [timePreviewView, additionalInfoView, bufferIndicatorView].forEach {
         $0?.setStyle(Preference.liquidGlass(.osd) ? .liquidGlass : .visualEffect)
       }
     case PK.enableLiveText.rawValue:
@@ -612,8 +604,6 @@ class MainWindowController: PlayerWindowController {
     cv.addSubview(oscBottomView)
     oscFloatingView = OSCFloatingView(mainWindow: self)
     cv.addSubview(oscFloatingView)
-    osdView = OSDView(mainWindow: self)
-    cv.addSubview(osdView)
     additionalInfoView = AdditionalInfoView(mainWindow: self)
     cv.addSubview(additionalInfoView)
     bufferIndicatorView = BufferIndicatorView(mainWindow: self)
@@ -748,12 +738,6 @@ class MainWindowController: PlayerWindowController {
     oscTransportView.spacing = 0
     oscTransportView.detachesHiddenViews = false
 
-    // osd
-
-    osdView.padding(.trailing(greaterThan: 8), .bottom(greaterThan: 8))
-      .spacing(.top(8), to: titleBarView)
-      .spacing(.leading(8), to: sidebars.leadingSidebar.view)
-
     // additional info view
 
     additionalInfoView.padding(.leading(greaterThan: 8), .bottom(greaterThan: 8))
@@ -766,7 +750,7 @@ class MainWindowController: PlayerWindowController {
     bufferIndicatorView.center()
     bufferIndicatorView.update()
 
-    [timePreviewView, osdView, additionalInfoView, bufferIndicatorView].forEach {
+    [timePreviewView, additionalInfoView, bufferIndicatorView].forEach {
       $0?.setStyle(Preference.liquidGlass(.osd) ? .liquidGlass : .visualEffect)
     }
 
@@ -854,7 +838,6 @@ class MainWindowController: PlayerWindowController {
     }
     pipOverlayView.appearance = NSAppearance(named: .darkAqua)
     // hide other views
-    osdView.isHidden = true
     oscSpeedLabelLeft.isHidden = true
     oscSpeedLabelRight.isHidden = true
     pipOverlayView.isHidden = true
@@ -936,13 +919,11 @@ class MainWindowController: PlayerWindowController {
       guard let self else { return }
       let seconds = self.percentToSeconds(self.playSlider.abLoopA.doubleValue)
       self.player.abLoopA = seconds
-      self.player.sendOSD(.abLoopUpdate(.aSet, VideoTime(seconds).stringRepresentation))
     }
     addObserver(to: .default, forName: .yinaPlaySliderLoopKnobChanged, object: playSlider.abLoopB) { [weak self] _ in
       guard let self else { return }
       let seconds = self.percentToSeconds(self.playSlider.abLoopB.doubleValue)
       self.player.abLoopB = seconds
-      self.player.sendOSD(.abLoopUpdate(.bSet, VideoTime(seconds).stringRepresentation))
     }
 
     // Observers for toolbar buttons
@@ -1109,7 +1090,7 @@ class MainWindowController: PlayerWindowController {
 
     // Every playback overlay shares the same HDR/display decision, including
     // the pause OSD and panels that are revealed after playback has paused.
-    [timePreviewView, osdView, additionalInfoView, bufferIndicatorView].forEach {
+    [timePreviewView, additionalInfoView, bufferIndicatorView].forEach {
       $0?.setContentExtendedDynamicRange(enabled, headroom: headroom)
     }
     sidebars.sideBars.forEach {
@@ -1293,7 +1274,6 @@ class MainWindowController: PlayerWindowController {
           let seconds = self.percentToSeconds(percent)
           if isA { self.oscTimeline.loopA = percent; self.player.abLoopA = seconds }
           else { self.oscTimeline.loopB = percent; self.player.abLoopB = seconds }
-          self.player.sendOSD(.abLoopUpdate(isA ? .aSet : .bSet, VideoTime(seconds).stringRepresentation))
         },
         hover: { [weak self] point, frame in self?.swiftUITimelineHover(point, frame: frame) },
         setPrecision: { DurationDisplayTextField.setDisplayPrecision($0) })
@@ -1339,7 +1319,6 @@ class MainWindowController: PlayerWindowController {
       toggleMute: { [weak self] in
         guard let self else { return }
         self.player.toggleMute()
-        self.player.sendOSD(self.player.info.isMuted ? .mute : .unMute)
       },
       setVolume: { [weak self] value in
         guard let self else { return }
@@ -1463,35 +1442,7 @@ class MainWindowController: PlayerWindowController {
       PlaybackSettingsWindowController.dismiss(for: player)
       return
     }
-    if isShowingPersistentOSD {
-      let keyCode = KeyCodeHelper.mpvKeyCode(from: event)
-      let normalizedKeyCode = KeyCodeHelper.normalizeMpv(keyCode)
-
-      if normalizedKeyCode == "ESC", osdView.performKeyEquivalent(with: event) {
-        log("ESC key was handled by OSD", level: .verbose)
-        return
-      }
-    }
-
     super.keyDown(with: event)
-  }
-
-  @discardableResult
-  override func handleKeyBinding(_ keyBinding: KeyMapping) -> Bool {
-    let success = super.handleKeyBinding(keyBinding)
-    if success && keyBinding.action.first! == MPVCommand.screenshot.rawValue {
-      player.sendOSD(.screenshot)
-    }
-
-    if !keyBinding.isYINACommand {
-      switch keyBinding.action.first! {
-      case MPVCommand.showProgress.rawValue:
-        player.sendOSD(.showTime(player.info.progress))
-      default: ()
-      }
-    }
-
-    return success
   }
 
   override func pressureChange(with event: NSEvent) {
@@ -1842,7 +1793,6 @@ class MainWindowController: PlayerWindowController {
     super.retireWindow()
     NotificationCenter.default.removeObserver(self)
     destroyTimer()
-    hideOSDTimer?.invalidate()
     pipTransitionTrace?.finish()
     pipController?.delegate = nil
     if let pipVideo, let pipController, pipTransition.hasSession {
@@ -2461,47 +2411,12 @@ class MainWindowController: PlayerWindowController {
     fadeableViews.update()
   }
 
-  // MARK: - UI: OSD
-
-  /// Show a message in the on screen display.
-  /// - Parameters:
-  ///   - message: The `OSDMessage` to display.
-  ///   - autoHide: If `true` (the default) the message will be hidden after a timeout.
-  ///   - forcedTimeout: Timeout after which the message will be hidden (overrides user configured timeout).
-  ///   - accessoryView: Custom view to display (if not supplied normal OSD views are used).
-  ///   - context: Additional information associated with the message.
-  /// - Attention: Do not call `displayOSD` directly, call `PlayerCore.sendOSD` instead.
-  /// - Important: As per Apple's [Internationalization and Localization Guide](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPInternational/SupportingRight-To-LeftLanguages/SupportingRight-To-LeftLanguages.html)
-  ///     timeline indicators should not flip in a right-to-left language. Thus OSD messages referencing a position within the video
-  ///     must always use a left to right layout.
-  func displayOSD(_ message: OSDMessage, autoHide: Bool = true, forcedTimeout: Float? = nil, accessoryView: NSView? = nil, context: Any? = nil) {
-    // Playback feedback lives in controls; application OSD is retired.
-  }
-
-  func hideOSD() {
-    NSAnimationContext.runAnimationGroup({ (context) in
-      self.osdAnimationState = .willHide
-      context.duration = OSDAnimationDuration
-      osdView.animator().alphaValue = 0
-    }) {
-      if self.osdAnimationState == .willHide {
-        self.osdAnimationState = .hidden
-        self.osdView.isHidden = true
-        self.osdView.removeAccessoryView()
-      }
-    }
-    isShowingPersistentOSD = false
-    osdContext = nil
-    player.refreshSyncUITimer()
-  }
-
   // MARK: - UI: Interactive mode
 
   /// This will either show & position, or hide, as appropriate, `thumbnailPeekView` and/or `timePreviewView`.
   private func refreshSeekTimeAndThumbnail(from event: NSEvent) {
-    let isCoveredByOSD = !osdView.isHidden && event.inAnyOf([osdView])
     let isCoveredBySidebar = sidebars.isEventCoveringVisibleSidebar(event)
-    if isMouseInSlider, !isCoveredByOSD, !isCoveredBySidebar {
+    if isMouseInSlider, !isCoveredBySidebar {
       updateTimePreviewAndThumbnail(event.locationInWindow)
     } else {
       thumbnailPeekView.isHidden = true
@@ -2940,32 +2855,13 @@ class MainWindowController: PlayerWindowController {
   // MARK: - Sync UI with playback
 
   func isUITimerNeeded() -> Bool {
-    let isShowingFadeableViews = animationState == .shown || animationState == .willShow
-    let isShowingOSD = osdAnimationState == .shown || osdAnimationState == .willShow
-    return isShowingFadeableViews || isShowingOSD
+    animationState == .shown || animationState == .willShow
   }
 
   override func updatePlayTime(withDuration duration: Bool, andProgressBar: Bool) {
     super.updatePlayTime(withDuration: duration, andProgressBar: andProgressBar)
     syncPIPPlaybackState()
 
-    if osdAnimationState == .shown, let osdLastMessage = self.osdLastMessage {
-      let message: OSDMessage
-      switch osdLastMessage {
-      case .pause, .resume, .showTime(_):
-        message = osdLastMessage
-      case .seek(_, _, _):
-        let current = player.info.videoPosition?.stringRepresentation ?? Constants.String.videoTimePlaceholder
-        let total = player.info.videoDuration?.stringRepresentation ?? Constants.String.videoTimePlaceholder
-        let percentage = (player.info.videoPosition / player.info.videoDuration) ?? 1
-        message = .seek(current, total, percentage)
-      default:
-        return
-      }
-
-      self.osdLastMessage = message
-      osdView.updateViews(fromMessage: message, player: player)
-    }
   }
 
   func updatePlaybackAccessories(paused: Bool) {
@@ -3031,11 +2927,6 @@ class MainWindowController: PlayerWindowController {
         isFastforwarding = false
       }
     }
-  }
-
-  @IBAction override func muteButtonAction(_ sender: NSButton) {
-    super.muteButtonAction(sender)
-    player.sendOSD(player.info.isMuted ? .mute : .unMute)
   }
 
   /// User has triggered the left button in the OSC.

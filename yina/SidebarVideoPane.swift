@@ -320,12 +320,10 @@ fileprivate class AspectRatioView: HorizontalScrollViewWithIndicator {
       if value != "" {
         segmentControl.setSelected(false, forSegment: segmentControl.selectedSegment)
         player.setVideoAspect(value)
-        player.sendOSD(.aspect(value))
       }
     } else if let segment = sender as? NSSegmentedControl {
       let aspect = AppData.aspectsInPanel[segment.selectedSegment]
       player.setVideoAspect(aspect)
-      player.sendOSD(.aspect(aspect))
     }
   }
 }
@@ -384,7 +382,6 @@ fileprivate class CropView: HorizontalScrollViewWithIndicator {
     } else {
       let cropStr = AppData.cropsInPanel[segmentControl.selectedSegment]
       player.setCrop(fromString: cropStr)
-      player.sendOSD(.crop(cropStr))
     }
   }
 }
@@ -432,7 +429,6 @@ fileprivate class RotationView: NSView {
   @objc private func rotationAction(_ sender: AnyObject) {
     let value = AppData.rotations[segmentControl.selectedSegment]
     player.setVideoRotate(value)
-    player.sendOSD(.rotate(value))
   }
 }
 

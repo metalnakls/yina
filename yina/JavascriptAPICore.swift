@@ -58,12 +58,8 @@ class JavascriptAPICore: JavascriptAPI, JavascriptAPICoreExportable {
     }
   }
 
-  func osd(_ message: String) {
-    whenPermitted(to: .showOSD) {
-      player!.sendOSD(.customWithDetail(message, "From plugin \(pluginInstance.plugin.name)"),
-                      autoHide: true, accessoryView: nil, external: true)
-    }
-  }
+  // Retained for plugins written against the original scripting API.
+  func osd(_ message: String) {}
 
   func pause() {
     player!.pause()

@@ -478,7 +478,7 @@ class PlayerCore: NSObject {
   var isSearchingOnlineSubtitle = false
   private lazy var onlineSubtitleWindow = OnlineSubtitleWindowController()
 
-  func showOnlineSubtitleMessage(_ message: OSDMessage, accessoryView: NSView? = nil,
+  func showOnlineSubtitleMessage(_ message: SubtitleSearchMessage, accessoryView: NSView? = nil,
                                 chooser: SubChooseViewController? = nil) {
     DispatchQueue.main.async { [self] in
       onlineSubtitleWindow.present(message, accessoryView: accessoryView,
@@ -1813,34 +1813,12 @@ class PlayerCore: NSObject {
 
   private func processScreenshot(in imageFolder: String, saveToFile: Bool, saveToClipboard: Bool) {
     guard let lastScreenshotURL = Utility.getLatestScreenshot(from: imageFolder) else { return }
-    guard let image = createImage(lastScreenshotURL) else {
-      self.sendOSD(.screenshot)
-      if !saveToFile {
-        try? FileManager.default.removeItem(at: lastScreenshotURL)
-      }
-      return
-    }
-    if saveToClipboard {
+    if saveToClipboard, let image = createImage(lastScreenshotURL) {
       NSPasteboard.general.clearContents()
       NSPasteboard.general.writeObjects([image])
     }
-    guard Preference.bool(for: .screenshotShowPreview) else {
-      self.sendOSD(.screenshot)
-      if !saveToFile {
-        try? FileManager.default.removeItem(at: lastScreenshotURL)
-      }
-      return
-    }
-
-    DispatchQueue.main.async {
-      let osdView = ScreenshotOSDView()
-      osdView.setImage(image,
-                       size: image.size.shrink(toSize: NSSize(width: 300, height: 200)),
-                       fileURL: saveToFile ? lastScreenshotURL : nil)
-      self.sendOSD(.screenshot, forcedTimeout: 5, accessoryView: osdView.view, context: osdView)
-      if !saveToFile {
-        try? FileManager.default.removeItem(at: lastScreenshotURL)
-      }
+    if !saveToFile {
+      try? FileManager.default.removeItem(at: lastScreenshotURL)
     }
   }
 
@@ -1864,7 +1842,6 @@ class PlayerCore: NSObject {
         self.abLoopAValue = Self.optionDouble(values[MPVOption.PlaybackControl.abLoopA])
         self.abLoopBValue = Self.optionDouble(values[MPVOption.PlaybackControl.abLoopB])
         self.syncAbLoop()
-        self.sendOSD(.abLoop(self.info.abLoopStatus))
       }
     }
   }
@@ -1934,11 +1911,6 @@ class PlayerCore: NSObject {
   func loopModesChanged(_ name: String, value: String?) {
     if name == MPVOption.PlaybackControl.loopFile { loopFileStatus = value }
     else { loopPlaylistStatus = value }
-    switch getLoopMode() {
-    case .file: sendOSD(.fileLoop)
-    case .playlist: sendOSD(.playlistLoop)
-    case .off: sendOSD(.noLoop)
-    }
     postNotification(.yinaLoopStatusChanged)
   }
 
@@ -1974,15 +1946,9 @@ class PlayerCore: NSObject {
     let isLocked = Preference.bool(for: .lockVolumeAt100)
     let constrainedVolume = isLocked ? 100 : volume.clamped(to: Self.minimumVolume...Self.maximumVolume)
     guard !isLocked || info.volume != constrainedVolume else { return }
-    let shouldSendConstrainedVolumeOSD =
-      !isLocked && volume != constrainedVolume && info.volume == constrainedVolume
     info.volume = constrainedVolume
     mpv.setAsync(MPVOption.Audio.volume, .double(constrainedVolume), coalescing: true)
     Preference.set(constrainedVolume, for: .softVolume)
-    if shouldSendConstrainedVolumeOSD {
-      // mpv won't send MPV_EVENT_PROPERTY_CHANGE if the volume is unchanged.
-      sendOSD(.volume(constrainedVolume))
-    }
   }
 
   func setTrack(_ index: Int, forType: MPVTrack.TrackType, automatic: Bool = false) {
@@ -3425,7 +3391,6 @@ class PlayerCore: NSObject {
     mainWindow?.muteButton.isHidden = (info.aid == 0)
     mainWindow?.volumeSlider.isHidden = (info.aid == 0)
     postNotification(.yinaAIDChanged)
-    sendOSD(.track(info.currentTrack(.audio) ?? .noneAudioTrack))
   }
 
   /// The mpv [audio-device-list](https://mpv.io/manual/stable/#command-interface-audio-device-list)
@@ -3538,7 +3503,6 @@ class PlayerCore: NSObject {
 
   private func handlePlaybackPauseChange(_ paused: Bool) {
     guard mainWindow.loaded else { return }
-    sendOSD(paused ? .pause : .resume)
     refreshSyncUITimer()
     if paused && !info.isSeeking {
       mainWindow.videoView.displayIdle()
@@ -3615,12 +3579,10 @@ class PlayerCore: NSObject {
     guard observation.accepted else { return }
     if let request = observation.save { saveSubtitleTiming(delay, request: request) }
     info.secondarySubDelay = delay
-    sendOSD(.secondSubDelay(delay))
     postNotification(.yinaSubDelayChanged)
   }
 
   func secondarySubPosChanged(_ position: Double) {
-    sendOSD(.secondSubPos(position))
     postNotification(.yinaSubPositionChanged)
   }
 
@@ -3638,7 +3600,6 @@ class PlayerCore: NSObject {
     info.secondSid = selectedID
     restoreSubtitleTiming(forPrimary: false)
     postNotification(.yinaSIDChanged)
-    sendOSD(.track(info.currentTrack(.secondSub) ?? .noneSubTrack))
     if isInMiniPlayer {
       miniPlayer.refreshArtworkVisibility()
     }
@@ -3647,7 +3608,6 @@ class PlayerCore: NSObject {
   func secondSubVisibilityChanged(_ visible: Bool) {
     guard info.isSecondSubVisible != visible else { return }
     info.isSecondSubVisible = visible
-    sendOSD(visible ? .secondSubVisible : .secondSubHidden)
     postNotification(.yinaSubVisibilityChanged)
     if isInMiniPlayer {
       miniPlayer.refreshArtworkVisibility()
@@ -3671,7 +3631,6 @@ class PlayerCore: NSObject {
     }
     restoreSubtitleTiming(forPrimary: true)
     postNotification(.yinaSIDChanged)
-    sendOSD(.track(info.currentTrack(.sub) ?? .noneSubTrack))
     if isInMiniPlayer {
       miniPlayer.refreshArtworkVisibility()
     }
@@ -3684,9 +3643,6 @@ class PlayerCore: NSObject {
   func subScaleChanged(_ scale: Double) {
     guard scale.isFinite, scale > 0 else { return }
     info.subScale = scale
-    let displayValue = scale >= 1 ? scale : -1 / scale
-    let truncated = round(displayValue * 100) / 100
-    sendOSD(.subScale(truncated))
     postNotification(.yinaSubScaleChanged)
   }
 
@@ -3694,7 +3650,6 @@ class PlayerCore: NSObject {
     guard info.state.active else { return }
     info.playSpeed = speed
     if let correction = sharedShowCorrectionRate, abs(speed - correction) < 0.0005 { return }
-    sendOSD(.speed(speed))
     mainWindow.updateSpeedLabel(speed: speed)
     postNotification(.yinaSpeedChanged)
     NowPlayingInfoManager.shared.updateInfo()
@@ -3705,19 +3660,16 @@ class PlayerCore: NSObject {
     guard observation.accepted else { return }
     if let request = observation.save { saveSubtitleTiming(delay, request: request) }
     info.subDelay = delay
-    sendOSD(.subDelay(delay))
     postNotification(.yinaSubDelayChanged)
   }
 
   func subPosChanged(_ position: Double) {
-    sendOSD(.subPos(position))
     postNotification(.yinaSubPositionChanged)
   }
 
   func subVisibilityChanged(_ visible: Bool) {
     guard info.isSubVisible != visible else { return }
     info.isSubVisible = visible
-    sendOSD(visible ? .subVisible : .subHidden)
     postNotification(.yinaSubVisibilityChanged)
     if isInMiniPlayer {
       miniPlayer.refreshArtworkVisibility()
@@ -3799,7 +3751,6 @@ class PlayerCore: NSObject {
     guard info.state.active else { return }
     info.vid = selectedID
     postNotification(.yinaVIDChanged)
-    sendOSD(.track(info.currentTrack(.video) ?? .noneVideoTrack))
     if isInMiniPlayer {
       miniPlayer.refreshArtworkVisibility()
       miniPlayer.handleVideoSizeChange()
@@ -4370,16 +4321,6 @@ class PlayerCore: NSObject {
       self.info.cacheTime = Int(values[MPVProperty.demuxerCacheTime] as? Int64 ?? 0)
       self.info.bufferingState = Int(values[MPVProperty.cacheBufferingState] as? Int64 ?? 0)
       self.mainWindow.bufferIndicatorView.updateNetworkState()
-    }
-  }
-
-  func sendOSD(_ osd: OSDMessage, autoHide: Bool = true, forcedTimeout: Float? = nil, accessoryView: NSView? = nil, context: Any? = nil, external: Bool = false) {
-    // Playback feedback lives in the controls; application OSD is retired.
-  }
-
-  func hideOSD() {
-    DispatchQueue.main.async {
-      self.mainWindow.hideOSD()
     }
   }
 
