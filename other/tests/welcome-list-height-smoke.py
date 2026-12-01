@@ -50,33 +50,38 @@ print("PASS: full remaining content, cap, minimum, bottom inset, and rubberband 
   precondition(!model.updateRooms([room(position: 1)]))
   precondition(model.updateRooms([room(position: 1, paused: true)]))
   precondition(model.updateRooms([]))
-  model.topInset = 56
   let host = NSHostingView(rootView: WelcomeRecentsView(model: model))
   let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 208),
-                        styleMask: [.borderless], backing: .buffered, defer: false)
+                        styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+  host.safeAreaRegions = []
+  window.titlebarAppearsTransparent = true
   window.contentView = host
   func table(in view: NSView) -> NSTableView? {
     if let table = view as? NSTableView { return table }
     return view.subviews.lazy.compactMap { table(in: $0) }.first
   }
-  for count in [0, 4, 20] {
+  for (count, inset) in [(0, 0), (4, 0), (4, 32), (20, 32)] {
+    model.topInset = CGFloat(inset)
+    let headerRows = inset == 0 ? 0 : 1
     model.items = (0..<count).map {
       WelcomeRecentItem(id: String($0), title: "Recent " + String($0),
                         icon: NSImage(size: .init(width: 16, height: 16)), available: true)
     }
     host.layoutSubtreeIfNeeded()
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-    guard let list = table(in: host), list.numberOfRows == count + 1 else {
+    guard let list = table(in: host), list.numberOfRows == count + headerRows else {
       fatalError("Recent-list fixture did not render the expected rows")
     }
-    precondition(list.rect(ofRow: 0).height == 56, "Header bounds: \(list.rect(ofRow: 0))")
+    if headerRows == 1 { precondition(list.rect(ofRow: 0).height == CGFloat(inset)) }
     if count == 4 {
-      for row in 1...4 { precondition(list.rect(ofRow: row).height == 34, "Recent row bounds: \(list.rect(ofRow: row))") }
+      for index in 0..<count { precondition(list.rect(ofRow: index + headerRows).height == 34) }
     }
     if count == 20 {
       let scroll = list.enclosingScrollView!
-      let first = list.rect(ofRow: 1)
-      precondition(first.minY - scroll.documentVisibleRect.minY >= 56, "Initial row: \(first), viewport: \(scroll.documentVisibleRect)")
+      let first = list.rect(ofRow: headerRows)
+      let gapBelowCard = first.minY - scroll.documentVisibleRect.minY - CGFloat(inset)
+      precondition(gapBelowCard >= 0 && gapBelowCard < 24, "Extra space below covers: \(gapBelowCard)")
+      print("First row starts \(gapBelowCard) points below the visible card")
       list.scrollRowToVisible(15)
       precondition(first.maxY < scroll.documentVisibleRect.minY)
     }

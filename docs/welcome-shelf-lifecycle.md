@@ -22,4 +22,4 @@ The shelf restores previews independently of the history scan. It accepts timeli
 
 The shelf blurs its two edge strips using backdrop views. The central cards and their native text fields render outside those strips at the window’s backing resolution.
 
-A nonselectable header inside the recent list reserves the shelf overlap before the first row. Scrolling carries the header away and lets rows move behind the covers. The shelf forwards mouse-down events in the exposed gaps to the parent window’s native drag operation. Cards receive their own clicks and the scroll view continues handling wheel events.
+A nonselectable header inside the recent list reserves the visible card overlap before the first row. The transparent shadow margin of the shelf window adds no list spacing. With no cards the list omits the header. Scrolling carries the header away and lets rows move behind the covers. The shelf forwards mouse-down events in the exposed gaps to the parent window’s native drag operation. Cards receive their own clicks and the scroll view continues handling wheel events.

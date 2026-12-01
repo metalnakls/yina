@@ -866,7 +866,8 @@ final class ShowFolderShelfWindow: NSWindow {
 
 final class ShowFolderShelfView: NSView {
   static let height: CGFloat = ShowFolderCardView.size.height + 48
-  static let windowOverlap = height / 2 - ShowFolderCardView.size.height / 4
+  static let cardOverlap = ShowFolderCardView.size.height / 4
+  static let windowOverlap = height / 2 - cardOverlap
   static let cardSlotWidth = ShowFolderShelfItemView.width
   static let preferredWidth: CGFloat = 600
   private let edgeFade = CAGradientLayer()

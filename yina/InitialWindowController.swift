@@ -18,7 +18,6 @@ class InitialWindowController: NSWindowController {
   private static let maximumRecentWindowHeight: CGFloat = 560
   private static let minimumVisibleRecentRows = 4
   private static let recentListBottomInset: CGFloat = 16
-  private static let recentListTopInset: CGFloat = 32
 
   private struct RecentDocument {
     let url: URL
@@ -296,7 +295,7 @@ class InitialWindowController: NSWindowController {
     mainView.addSubview(recentListHost)
 
     let rowHeight = CGFloat(32 + 2)
-    let initialHeight = Self.recentListTopInset +
+    let initialHeight = recentTopInset +
       rowHeight * CGFloat(Self.minimumVisibleRecentRows) + Self.recentListBottomInset
     let heightConstraint = mainView.heightAnchor.constraint(equalToConstant: initialHeight)
     mainViewHeightConstraint = heightConstraint
@@ -912,7 +911,7 @@ class InitialWindowController: NSWindowController {
   }
 
   private var recentTopInset: CGFloat {
-    showFolders.isEmpty ? Self.recentListTopInset : ShowFolderShelfView.windowOverlap
+    showFolders.isEmpty ? 0 : ShowFolderShelfView.cardOverlap
   }
 
   private var recentMinimumHeight: CGFloat {
@@ -936,7 +935,7 @@ class InitialWindowController: NSWindowController {
     }
     if recentListModel.topInset != recentTopInset { recentListModel.topInset = recentTopInset }
     cardEdgeAccessory.view.setFrameSize(NSSize(width: cardEdgeAccessory.view.frame.width,
-                                               height: showFolders.isEmpty ? 0 : ShowFolderCardView.size.height / 4))
+                                               height: recentTopInset))
     cardEdgeAccessory.isHidden = showFolders.isEmpty
     window?.contentMinSize = NSSize(width: Self.recentListWidth, height: recentMinimumHeight)
     window?.contentMaxSize = NSSize(width: Self.recentListWidth, height: Self.maximumRecentWindowHeight)
@@ -1207,7 +1206,7 @@ private final class WelcomeRecentsModel: ObservableObject {
   @Published var joinStatus: String?
   @Published var selection: String? { didSet { selectionChanged?(selection) } }
   @Published var revealID: String?
-  @Published var topInset: CGFloat = 32
+  @Published var topInset: CGFloat = 0
   @Published var resetID = 0
   var open: ((String) -> Void)?
   var dismiss: ((String) -> Void)?
@@ -1221,15 +1220,17 @@ private struct WelcomeRecentsView: View {
   var body: some View {
     ScrollViewReader { scroll in
       List(selection: $model.selection) {
-        Color.clear
-          .frame(height: model.topInset)
-          .contentShape(Rectangle())
-          .gesture(WindowDragGesture())
-          .selectionDisabled()
-          .accessibilityHidden(true)
-          .listRowInsets(EdgeInsets())
-          .listRowSeparator(.hidden)
-          .listRowBackground(Color.clear)
+        if model.topInset > 0 {
+          Color.clear
+            .frame(height: model.topInset)
+            .contentShape(Rectangle())
+            .gesture(WindowDragGesture())
+            .selectionDisabled()
+            .accessibilityHidden(true)
+            .listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+        }
         if !model.watchingRooms.isEmpty || model.joinStatus != nil {
           Section {
             ForEach(model.watchingRooms, id: \.id) { room in
