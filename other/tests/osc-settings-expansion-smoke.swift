@@ -36,14 +36,20 @@ import SwiftUI
     let cards = OSCSettingsHost { expanded in
       PlaybackSettingsCards(model: model, expanded: expanded, isPlaying: { false })
     }
-    func gainButton(in view: NSView) -> NSButton? {
-      if let button = view as? NSButton, button.accessibilityIdentifier() == "PlaybackAutoGain" { return button }
-      for child in view.subviews { if let button = gainButton(in: child) { return button } }
-      return nil
+    func trackScrolls(in view: NSView) -> [NSScrollView] {
+      var result: [NSScrollView] = []
+      if let scroll = view as? NSScrollView, scroll.horizontalScrollElasticity == .none,
+         !scroll.usesPredominantAxisScrolling { result.append(scroll) }
+      for child in view.subviews { result.append(contentsOf: trackScrolls(in: child)) }
+      return result
     }
     set(cards, duration: 1)
-    guard let gain = gainButton(in: cards.view) else { fatalError("Cold mount omitted the audio card") }
-    func position() -> CGFloat { gain.convert(gain.bounds, to: root).midX }
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    root.layoutSubtreeIfNeeded()
+    guard let audio = trackScrolls(in: cards.view).min(by: {
+      $0.convert($0.bounds, to: root).midX < $1.convert($1.bounds, to: root).midX
+    }) else { fatalError("Cold mount omitted the audio card") }
+    func position() -> CGFloat { audio.convert(audio.bounds, to: root).midX }
     let initial = position()
     var samples = [(TimeInterval, CGFloat)]()
     let started = Date()

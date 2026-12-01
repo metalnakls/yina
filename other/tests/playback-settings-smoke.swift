@@ -4,6 +4,27 @@ import SwiftUI
 
 @Observable private final class TestTransport { var playing = false }
 
+@MainActor private final class GainPress {
+  var perform: (() -> Void)?
+  var enabled: Bool?
+}
+private struct GainActionProbe: PrimitiveButtonStyle {
+  let press: GainPress
+  func makeBody(configuration: Configuration) -> some View {
+    GainActionProbeBody(configuration: configuration, press: press)
+  }
+}
+private struct GainActionProbeBody: View {
+  @Environment(\.isEnabled) private var isEnabled
+  let configuration: PrimitiveButtonStyleConfiguration
+  let press: GainPress
+  var body: some View {
+    press.enabled = isEnabled
+    press.perform = configuration.trigger
+    return configuration.label.frame(width: 48, height: 48)
+  }
+}
+
 @main
 struct PlaybackSettingsSmoke {
   @MainActor static func main() throws {
@@ -212,22 +233,46 @@ struct PlaybackSettingsSmoke {
       $0.horizontalScrollElasticity == .none && !$0.usesPredominantAxisScrolling
     }
     precondition(trackScrolls.count >= 3, "All three track cards must accept diagonal input")
-    guard let gain = allSubviews(cardHost).compactMap({ $0 as? NSButton }).first(where: {
-      $0.accessibilityIdentifier() == "PlaybackAutoGain"
-    }) else { fatalError("Missing Audio card gain button") }
-    precondition(gain.image != nil && gain.bounds.width > 0 && gain.isEnabled)
-    var requestedGain = false
-    model.perform = { if case .toggleAutoGain = $0 { requestedGain = true } }
-    gain.performClick(nil)
-    precondition(requestedGain, "Audio card did not dispatch Auto Gain")
-    state.autoGain = .measuring(42)
-    model.receive(state)
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-    precondition(gain.title == "42%")
-    state.autoGain = .applied(5.76)
-    model.receive(state)
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-    precondition(gain.title == "+5.8 dB")
+    // The production control is a SwiftUI Button. Render each state in the
+    // same small font as its former native control, without opening a window.
+    for (gainState, expected) in [(PlaybackAutoGainState.off, "Auto Gain"),
+                                  (.measuring(42), "Measuring loudness: 42%"),
+                                  (.applied(5.76), "Auto Gain +5.8 dB"),
+                                  (.unavailable, "Gain measurement unavailable")] {
+      precondition(gainState.label == expected)
+      let gain = AutoGainButton(state: gainState, enabled: true, tint: .white, action: {}).buttonStyle(.plain)
+      guard let image = ImageRenderer(content: gain).cgImage else { fatalError("Auto Gain did not render") }
+      precondition(image.width > 0 && image.height > 0)
+      let old = NSButton(title: "", target: nil, action: nil)
+      old.isBordered = false
+      old.controlSize = .small
+      switch gainState {
+      case .off: old.image = NSImage(systemSymbolName: "speaker.wave.3", accessibilityDescription: nil); old.imagePosition = .imageOnly
+      case .unavailable: old.image = NSImage(systemSymbolName: "exclamationmark.circle", accessibilityDescription: nil); old.imagePosition = .imageOnly
+      case .measuring(let percent): old.title = "\(percent)%"; old.imagePosition = .noImage
+      case .applied(let value): old.title = String(format: "+%.1f dB", value); old.imagePosition = .noImage
+      }
+      let size = NSHostingView(rootView: gain).fittingSize
+      precondition(abs(size.width - old.fittingSize.width) <= 0.5 && abs(size.height - old.fittingSize.height) <= 0.5,
+                   "Auto Gain changed size for \(expected): \(size) vs \(old.fittingSize)")
+    }
+    let press = GainPress()
+    var gainActions = 0
+    model.perform = { if case .toggleAutoGain = $0 { gainActions += 1 } }
+    let actionView = AutoGainButton(state: .off, enabled: true, tint: .white) {
+      model.perform(.toggleAutoGain)
+    }.buttonStyle(GainActionProbe(press: press))
+    let actionHost = NSHostingView(rootView: actionView)
+    precondition(actionHost.fittingSize.width > 0 && press.perform != nil)
+    press.perform?()
+    precondition(gainActions == 1 && press.enabled == true, "Auto Gain must dispatch exactly once")
+    let disabledPress = GainPress()
+    let disabledView = AutoGainButton(state: .off, enabled: false, tint: .white) {
+      model.perform(.toggleAutoGain)
+    }.buttonStyle(GainActionProbe(press: disabledPress))
+    let disabledHost = NSHostingView(rootView: disabledView)
+    precondition(disabledHost.fittingSize.width > 0 && disabledPress.enabled == false)
+    precondition(gainActions == 1, "Disabled Auto Gain must not dispatch on render")
     precondition(trackScrolls.allSatisfy { $0.enclosingScrollView == nil }, "The settings grid must not scroll")
     for height in [405.0, 330, 540] {
       cardHost.setFrameSize(NSSize(width: 900, height: height))

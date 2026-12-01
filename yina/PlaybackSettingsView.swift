@@ -793,9 +793,10 @@ struct PlaybackSettingsCards: View {
           Text(title)
           Spacer()
           if kind == .audio {
-            AutoGainButton(state: model.snapshot.autoGain, enabled: model.snapshot.audioID > 0, tint: NSColor(foreground)) {
+            AutoGainButton(state: model.snapshot.autoGain, enabled: model.snapshot.audioID > 0, tint: foreground) {
               model.perform(.toggleAutoGain)
             }
+            .buttonStyle(.plain)
             .fixedSize()
           } else if kind == .subtitles {
             HStack(spacing: 2) {
@@ -970,48 +971,31 @@ struct PlaybackSettingsCards: View {
   }
 }
 
-private struct AutoGainButton: NSViewRepresentable {
+struct AutoGainButton: View {
   let state: PlaybackAutoGainState
   let enabled: Bool
-  let tint: NSColor
+  let tint: Color
   let action: () -> Void
 
-  final class Coordinator: NSObject {
-    var action: () -> Void
-    init(_ action: @escaping () -> Void) { self.action = action }
-    @objc func press() { action() }
-  }
-
-  func makeCoordinator() -> Coordinator { Coordinator(action) }
-
-  func makeNSView(context: Context) -> NSButton {
-    let button = NSButton(title: "", target: context.coordinator, action: #selector(Coordinator.press))
-    button.isBordered = false
-    button.controlSize = .small
-    button.setAccessibilityIdentifier("PlaybackAutoGain")
-    return button
-  }
-
-  func updateNSView(_ button: NSButton, context: Context) {
-    context.coordinator.action = action
-    let symbol: String?
-    switch state {
-    case .off: symbol = "speaker.wave.3"
-    case .measuring: symbol = nil
-    case .applied: symbol = nil
-    case .unavailable: symbol = "exclamationmark.circle"
+  var body: some View {
+    Button(action: action) {
+      switch state {
+      case .off:
+        Image(systemName: "speaker.wave.3")
+      case .measuring(let percent):
+        Text("\(percent)%").padding(.horizontal, 2)
+      case .applied(let gain):
+        Text(String(format: "+%.1f dB", gain)).padding(.horizontal, 2)
+      case .unavailable:
+        Image(systemName: "exclamationmark.circle")
+      }
     }
-    button.image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
-    switch state {
-    case .applied(let gain): button.title = String(format: "+%.1f dB", gain)
-    case .measuring(let percent): button.title = "\(percent)%"
-    default: button.title = ""
-    }
-    button.imagePosition = symbol == nil ? .noImage : .imageOnly
-    button.contentTintColor = tint
-    button.isEnabled = enabled
-    button.toolTip = state.label
-    button.setAccessibilityLabel(state.label)
+    .font(.system(size: NSFont.systemFontSize(for: .small)))
+    .foregroundStyle(tint)
+    .disabled(!enabled)
+    .help(state.label)
+    .accessibilityLabel(state.label)
+    .accessibilityIdentifier("PlaybackAutoGain")
   }
 }
 
