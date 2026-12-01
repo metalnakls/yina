@@ -311,7 +311,6 @@ final class ApplicationMenus {
           .item("Lock Window Aspect Ratio", binding: "lockAspectRatio", modifiers: []),
           .item("Live Text", binding: "liveText", modifiers: []),
           .separator(),
-          .item("Enter Music Mode", binding: "miniPlayer", modifiers: []),
           .separator(),
           .item("Aspect Ratio", modifiers: [], submenu:
             .menu("", binding: "aspectMenu", items: [

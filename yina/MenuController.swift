@@ -196,7 +196,6 @@ class MenuController: NSObject, NSMenuDelegate {
   var pluginMenu: NSMenu!
   var pluginMenuItem: NSMenuItem!
   // Window
-  var miniPlayer: NSMenuItem!
   var debugDump: NSMenuItem!
 
   /// If `true` then all menu items are disabled.
@@ -260,7 +259,6 @@ class MenuController: NSObject, NSMenuDelegate {
     loadExternalAudio = menus.item("loadExternalAudio")
     loadExternalSub = menus.item("loadExternalSub")
     lockAspectRatio = menus.item("lockAspectRatio")
-    miniPlayer = menus.item("miniPlayer")
     mirror = menus.item("mirror")
     mute = menus.item("mute")
     newWindow = menus.item("newWindow")
@@ -537,7 +535,6 @@ class MenuController: NSObject, NSMenuDelegate {
 
     // Window
 
-    miniPlayer.action = #selector(MainWindowController.menuSwitchToMiniPlayer(_:))
 
     debugDump.isAlternate = false
     debugDump.keyEquivalentModifierMask = []
@@ -638,7 +635,7 @@ class MenuController: NSObject, NSMenuDelegate {
 
   private func updatePlaybackMenu() {
     let player = PlayerCore.active
-    let playlistPanelVisible = player.isInMiniPlayer ? player.miniPlayer.isPlaylistVisible : player.mainWindow.sidebars.isShowing(.playlist)
+    let playlistPanelVisible = player.mainWindow.sidebars.isShowing(.playlist)
     let isDisplayingPlaylist = playlistPanelVisible && player.mainWindow.sidebars.playlistView.currentTab == .playlist
     playlistPanel?.title = isDisplayingPlaylist ? Constants.String.hidePlaylistPanel : Constants.String.playlistPanel
     let isDisplayingChapters = playlistPanelVisible && player.mainWindow.sidebars.playlistView.currentTab == .chapters
@@ -662,7 +659,7 @@ class MenuController: NSObject, NSMenuDelegate {
     showExtensions?.state = Preference.bool(for: .showExtensions) ? .on : .off
     let isInFullScreen = player.mainWindow.fsState.isFullscreen
     let isInPIP = player.mainWindow.pipStatus == .inPIP
-    let isOntop = player.isInMiniPlayer ? player.miniPlayer.isOntop : player.mainWindow.isOntop
+    let isOntop = player.mainWindow.isOntop
     let isDelogo = player.info.delogoFilter != nil
     alwaysOnTop.state = isOntop ? .on : .off
     lockAspectRatio.state = .on
@@ -671,7 +668,6 @@ class MenuController: NSObject, NSMenuDelegate {
     deinterlace.state = player.info.deinterlace ? .on : .off
     fullScreen.title = isInFullScreen ? Constants.String.exitFullScreen : Constants.String.fullScreen
     pictureInPicture?.title = isInPIP ? Constants.String.exitPIP : Constants.String.pip
-    miniPlayer.title = player.isInMiniPlayer ? Constants.String.exitMiniPlayer : Constants.String.miniPlayer
     delogo.state = isDelogo ? .on : .off
   }
 
@@ -1022,7 +1018,6 @@ class MenuController: NSObject, NSMenuDelegate {
       (biggerSize, true, [YINACommand.biggerWindow.rawValue], false, nil, nil),
       (smallerSize, true, [YINACommand.smallerWindow.rawValue], false, nil, nil),
       (fitToScreen, true, [YINACommand.fitToScreen.rawValue], false, nil, nil),
-      (miniPlayer, true, [YINACommand.toggleMusicMode.rawValue], false, nil, nil),
       (liveText, true, [YINACommand.liveText.rawValue], false, nil, nil),
       (pictureInPicture, true, [YINACommand.togglePIP.rawValue], false, nil, nil),
       (cycleVideoTracks, false, ["cycle", "video"], false, nil, nil),

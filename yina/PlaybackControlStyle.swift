@@ -49,7 +49,6 @@ enum PlaybackControlStyle {
 
   static let floatingArrowSide: CGFloat = 32
   static let oscButtonSide: CGFloat = 24
-  static let miniPlayerButtonSide: CGFloat = 28
 
   static func foreground(headroom: CGFloat) -> NSColor {
     OSCExtendedDynamicRange.color(.white, headroom: headroom)

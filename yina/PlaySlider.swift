@@ -68,14 +68,13 @@ extension NSSlider {
 
 /// Native seek slider with chapter marks and independent A–B loop handles.
 final class PlaySlider: NSSlider {
-  private enum Placement { case floating, docked, miniPlayer }
+  private enum Placement { case floating, docked }
   private enum Tracking { case idle, pressed }
-  private var placement = Placement.miniPlayer
+  private var placement = Placement.floating
   private var tracking = Tracking.idle
   private weak var scrubbingPlayer: PlayerCore?
   var isTrackingPlaybackThumb: Bool { tracking != .idle }
 
-  private var originalTrackFillColor: NSColor?
   private var chapterMarks: SliderChapterMarks!
   var abLoopA: PlaySliderLoopKnob { abLoopAKnob }
   var abLoopB: PlaySliderLoopKnob { abLoopBKnob }
@@ -97,7 +96,6 @@ final class PlaySlider: NSSlider {
     switch placement {
     case .floating: base = .white
     case .docked: base = .mainSliderBarLeft
-    case .miniPlayer: base = originalTrackFillColor ?? .controlAccentColor
     }
     return PlaybackControlStyle.Timeline.playedColor(base: base, headroom: extendedDynamicRangeHeadroom)
   }
@@ -122,13 +120,11 @@ final class PlaySlider: NSSlider {
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
-    originalTrackFillColor = trackFillColor
     commonInit()
   }
 
   required init?(coder: NSCoder) {
     super.init(coder: coder)
-    originalTrackFillColor = trackFillColor
     commonInit()
   }
 
@@ -151,7 +147,6 @@ final class PlaySlider: NSSlider {
 
   func setQuickTimeStyle(_ enabled: Bool) {
     let next: Placement = enabled ? .floating : .docked
-    guard next != placement else { return }
     placement = next
     sliderCell.compactTrack = !enabled
     controlSize = enabled ? .regular : .small

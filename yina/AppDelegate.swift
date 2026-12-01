@@ -440,17 +440,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
       }
 
       if let pc = lastPlayerCore {
-        if commandLineStatus.enterMusicMode {
-          if commandLineStatus.enterPIP {
-            // PiP is not supported in music mode. Combining these options is not permitted and is
-            // rejected by yina-cli. The YINA executable must have been invoked directly with
-            // arguments.
-            Logger.log("Cannot specify both --music-mode and --pip", level: .error)
-            // Command line usage error.
-            exit(EX_USAGE)
-          }
-          pc.switchToMiniPlayer()
-        } else if commandLineStatus.enterPIP {
+        if commandLineStatus.enterPIP {
           pc.mainWindow.requestPiPForMediaOpen()
         }
       }
@@ -1176,7 +1166,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     if !defaults.bool(forKey: "PlaybackDefaultsApplied") {
       defaults.set(Preference.ScrollAction.seek.rawValue, forKey: Preference.Key.horizontalScrollAction.rawValue)
       defaults.set(Preference.ScrollAction.seek.rawValue, forKey: Preference.Key.verticalScrollAction.rawValue)
-      defaults.set(false, forKey: Preference.Key.autoSwitchToMusicMode.rawValue)
       defaults.set(false, forKey: Preference.Key.enableOSD.rawValue)
       defaults.set(false, forKey: Preference.Key.useMpvOsd.rawValue)
       defaults.set(true, forKey: "PlaybackDefaultsApplied")
@@ -1366,7 +1355,6 @@ struct CommandLineStatus {
   var isCommandLine = false
   var isStdin = false
   var openSeparateWindows = false
-  var enterMusicMode = false
   var enterPIP = false
   var mpvArguments: [(String, String)] = []
   var yinaArguments: [(String, String)] = []
@@ -1404,9 +1392,6 @@ struct CommandLineStatus {
         }
         if name == "separate-windows" {
           openSeparateWindows = true
-        }
-        if name == "music-mode" {
-          enterMusicMode = true
         }
         if name == "pip" {
           enterPIP = true

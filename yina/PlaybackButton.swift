@@ -83,16 +83,7 @@ struct PlaybackButtonGlyph: View {
 }
 
 struct PlaybackButton: View {
-  enum Placement {
-    case osc, miniPlayer
-
-    var buttonSide: CGFloat {
-      self == .osc ? PlaybackControlStyle.oscButtonSide : PlaybackControlStyle.miniPlayerButtonSide
-    }
-  }
-
   let controls: PlaybackControls
-  var placement: Placement
   var headroom: CGFloat = 1
   let togglePlayback: () -> Void
 
@@ -104,14 +95,13 @@ struct PlaybackButton: View {
   @AppStorage(Preference.Key.showBufferingThrobber.rawValue, store: AppEnvironment.defaults)
   private var showBuffering = Preference.bool(for: .showBufferingThrobber)
 
-  /// One native action and accessibility element under every placement style.
+  /// One native action and accessibility element through all playback states.
   var button: some View {
     let state = controls.button.displayed(showSeeking: showSeeking, showBuffering: showBuffering)
-    let foreground = placement == .miniPlayer ? Color.primary :
-      Color(nsColor: PlaybackControlStyle.foreground(headroom: headroom))
+    let foreground = Color(nsColor: PlaybackControlStyle.foreground(headroom: headroom))
     return Button(action: togglePlayback) {
       PlaybackButtonGlyph(state: state, foreground: foreground, animateActivity: !reduceMotion && !animationsDisabled)
-        .frame(width: placement.buttonSide, height: placement.buttonSide)
+        .frame(width: PlaybackControlStyle.oscButtonSide, height: PlaybackControlStyle.oscButtonSide)
         .contentShape(.rect)
     }
     .accessibilityLabel(state.action == .play ? Text("history_window.menu.play") : Text("menu.pause"))

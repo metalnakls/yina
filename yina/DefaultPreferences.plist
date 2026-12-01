@@ -8,8 +8,6 @@
 	<true/>
 	<key>audioLanguage</key>
 	<string>eng</string>
-	<key>autoSwitchToMusicMode</key>
-	<false/>
 	<key>compactUI</key>
 	<integer>0</integer>
 	<key>controlBarAutoHideTimeout</key>
@@ -65,8 +63,6 @@
 	<key>initialWindowSizePosition</key>
 	<string></string>
 	<key>lockVolumeAt100</key>
-	<true/>
-	<key>musicModeShowPlaylist</key>
 	<true/>
 	<key>oscDissolveAppearDuration</key>
 	<real>0.4000000059604645</real>

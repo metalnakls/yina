@@ -352,10 +352,8 @@ class PlayerCore: NSObject {
 
   var mainWindow: MainWindowController!
 
-  var miniPlayer: MiniPlayerWindowController!
-
   var currentController: PlayerWindowController {
-    return isInMiniPlayer ? miniPlayer : mainWindow
+    return mainWindow
   }
 
   var currentWindow: NSWindow? {
@@ -416,11 +414,6 @@ class PlayerCore: NSObject {
 
   var displayOSD: Bool = true
 
-  var isInMiniPlayer = false
-  /// Set this to `true` if user changes "music mode" status manually. This disables `autoSwitchToMusicMode`
-  /// functionality for the duration of this player even if the preference is `true`. But if they manually change the
-  /// "music mode" status again, change this to `false` so that the preference is honored again.
-  var overrideAutoSwitchToMusicMode = false
 
   private static let subtitleTimingQueue = DispatchQueue(label: "yina.subtitle-timing", qos: .utility)
   private static let subtitleTimingStore = SubtitleTimingStore(root: Utility.appSupportDirUrl.appendingPathComponent("SubtitleTiming", isDirectory: true))
@@ -506,7 +499,7 @@ class PlayerCore: NSObject {
   var useExactSeekForCurrentFile: Bool = true
 
   var isPlaylistVisible: Bool {
-    isInMiniPlayer ? miniPlayer.isPlaylistVisible : mainWindow.sidebars.isShowing(.playlist)
+    mainWindow.sidebars.isShowing(.playlist)
   }
 
   private var abLoopAValue: Double = 0
@@ -626,7 +619,6 @@ class PlayerCore: NSObject {
     super.init()
     self.mpv = MPVController(playerCore: self)
     self.mainWindow = MainWindowController(playerCore: self)
-    self.miniPlayer = MiniPlayerWindowController(playerCore: self)
     self.initialWindow = InitialWindowController(playerCore: self)
   }
 
@@ -996,7 +988,6 @@ class PlayerCore: NSObject {
     }
 
     mainWindow.pendingShow = true
-    miniPlayer.pendingShow = true
     info.justOpenedFile = true
     keepCurrentFileWindowed = false
 
@@ -1229,7 +1220,6 @@ class PlayerCore: NSObject {
     if isRetiring { MainActor.assumeIsolated { sharedShow.shutdown() } }
     else { DispatchQueue.main.async { [weak self] in self?.sharedShow.stop() } }
     mainWindow.retireWindow()
-    miniPlayer.retireWindow()
     if isRetiring {
       idleRetirement?.cancel()
       idleRetirement = nil
@@ -1248,53 +1238,6 @@ class PlayerCore: NSObject {
         NSApp.terminate(nil)
       }
     }
-  }
-
-  /// Switch the current player to mini player from the main window.
-  ///
-  /// - Parameters:
-  ///     - showMiniPlayer: set to false when this function is called when tracklist is changed.
-  ///     In this case, wait for `MPV_EVENT_VIDEO_RECONFIG` to show the mini player.
-  ///
-  /// This function is called:
-  /// 1) On `trackListChanged`, it will check the current media and settings to determine whether
-  /// or not to switch to mini player automatically
-  /// 2) On user initiated button actions
-  ///
-  func switchToMiniPlayer(automatically: Bool = false, showMiniPlayer: Bool = true) {
-    // Music mode is retired.
-  }
-
-  func switchBackFromMiniPlayer(automatically: Bool = false, showMainWindow: Bool = true) {
-    log("Switch to normal window from mini player, automatically=\(automatically)")
-    if !automatically {
-      overrideAutoSwitchToMusicMode = !overrideAutoSwitchToMusicMode
-      Logger.log("Changed overrideAutoSwitchToMusicMode to \(overrideAutoSwitchToMusicMode)",
-                 level: .verbose, subsystem: subsystem)
-    }
-    mainWindow.sidebars.playlistView.view.removeFromSuperview()
-    mainWindow.sidebars.playlistView.isInMiniPlayer = false
-    // add back video view
-    miniPlayer.videoViewAspectConstraint?.isActive = false
-    miniPlayer.videoViewAspectConstraint = nil
-    mainWindow.addVideoViewToWindow()
-    mainWindow.oscFloatingView.updatePosition()
-
-    // hide mini player
-    miniPlayer.window?.orderOut(nil)
-    isInMiniPlayer = false
-
-    mainWindow.pendingShow = true
-    if showMainWindow {
-      currentController.setupUI()
-      mainWindow.updateTitle()
-      notifyWindowVideoSizeChanged()
-    }
-
-    mainWindow.forceDraw("exited music mode")
-    mainWindow.liveText.requestAnalysis()
-    postNotification(.yinaMusicModeChanged)
-    events.emit(.musicModeChanged, data: false)
   }
 
   // MARK: - MPV commands
@@ -3206,7 +3149,7 @@ class PlayerCore: NSObject {
     abLoopCount = Self.optionString(values[MPVOption.PlaybackControl.abLoopCount])
 
     // Must force drawing to cover the case where this player was previously used to play a video
-    // and is now playing an audio file without an album cover and without using music mode.
+    // and is now playing an audio file without an album cover.
     // See issue #5403.
     mainWindow.forceDraw("file loaded", always: true)
 
@@ -3276,10 +3219,6 @@ class PlayerCore: NSObject {
       }
     }
 
-    if self.isInMiniPlayer {
-      miniPlayer.refreshArtworkVisibility()
-      miniPlayer.handleVideoSizeChange()
-    }
 
     // add to history
     if let url = info.currentURL, let ignorePathInWatchLaterConfig {
@@ -3611,18 +3550,12 @@ class PlayerCore: NSObject {
     info.secondSid = selectedID
     restoreSubtitleTiming(forPrimary: false)
     postNotification(.yinaSIDChanged)
-    if isInMiniPlayer {
-      miniPlayer.refreshArtworkVisibility()
-    }
   }
 
   func secondSubVisibilityChanged(_ visible: Bool) {
     guard info.isSecondSubVisible != visible else { return }
     info.isSecondSubVisible = visible
     postNotification(.yinaSubVisibilityChanged)
-    if isInMiniPlayer {
-      miniPlayer.refreshArtworkVisibility()
-    }
   }
 
   func sidChanged(_ selectedID: Int) {
@@ -3642,9 +3575,6 @@ class PlayerCore: NSObject {
     }
     restoreSubtitleTiming(forPrimary: true)
     postNotification(.yinaSIDChanged)
-    if isInMiniPlayer {
-      miniPlayer.refreshArtworkVisibility()
-    }
     Task { @MainActor in
       mainWindow.liveText.clearAnalysis()
       mainWindow.liveText.requestAnalysis()
@@ -3682,9 +3612,6 @@ class PlayerCore: NSObject {
     guard info.isSubVisible != visible else { return }
     info.isSubVisible = visible
     postNotification(.yinaSubVisibilityChanged)
-    if isInMiniPlayer {
-      miniPlayer.refreshArtworkVisibility()
-    }
   }
 
   func trackListChanged(completion: (() -> Void)? = nil) {
@@ -3712,10 +3639,6 @@ class PlayerCore: NSObject {
     guard info.isAudio != .isAudio else { stop(); return }
     pairSubtitlesWithAudio()
 
-    if isInMiniPlayer {
-      miniPlayer.refreshArtworkVisibility()
-      miniPlayer.handleVideoSizeChange()
-    }
 
     postNotification(.yinaTracklistChanged)
   }
@@ -3762,10 +3685,6 @@ class PlayerCore: NSObject {
     guard info.state.active else { return }
     info.vid = selectedID
     postNotification(.yinaVIDChanged)
-    if isInMiniPlayer {
-      miniPlayer.refreshArtworkVisibility()
-      miniPlayer.handleVideoSizeChange()
-    }
 
   }
 
@@ -4031,7 +3950,7 @@ class PlayerCore: NSObject {
   ///
   /// This method is required to adhere to the best practices in the [Energy Efficiency Guide for Mac Apps](https://developer.apple.com/library/archive/documentation/Performance/Conceptual/power_efficiency_guidelines_osx/UsingEfficientGraphics.html#//apple_ref/doc/uid/TP40013929-CH27-SW1)
   /// that call for an app to avoid needless energy use. [Minimizing Timer Usage](https://developer.apple.com/library/archive/documentation/Performance/Conceptual/power_efficiency_guidelines_osx/Timers.html#//apple_ref/doc/uid/TP40013929-CH5-SW1) is one of the recommended best practices.
-  /// - Important: Make sure that any state variables (e.g., `info.isPaused`, `isInMiniPlayer`,  etc.) are set *before*
+  /// - Important: Make sure that any state variables (e.g., `info.isPaused`) are set *before*
   ///     calling this method, not after, so that it makes the correct decisions.
   func refreshSyncUITimer() {
     // Buffer monitoring is independent of OSC visibility and label precision.
@@ -4043,9 +3962,6 @@ class PlayerCore: NSObject {
     } else if info.state == .paused {
       // Ensure YINA is absolutely idle when the video is paused.
       useTimer = false
-    } else if isInMiniPlayer {
-      // The timer can't be stopped if the mini player is being used as it always displays the OSC
-      useTimer = true
     } else {
       // Need if fadeable views or OSD are visible.
       useTimer = mainWindow.isUITimerNeeded()
@@ -4078,7 +3994,7 @@ class PlayerCore: NSObject {
         if useTimer {
           summary += ", timeInterval \(timeInterval)"
         }
-        Logger.log("SyncUITimer \(summary). Player={state:\(info.state) network:\(info.isNetworkResource) mini:\(isInMiniPlayer)}",
+        Logger.log("SyncUITimer \(summary). Player={state:\(info.state) network:\(info.isNetworkResource)}",
                    level: .verbose, subsystem: subsystem)
       }
     }
@@ -4138,7 +4054,7 @@ class PlayerCore: NSObject {
   /// Applies the startup fullscreen preference once, then releases the short-file window policy.
   private func applyFullScreenWhenOpenPreference() {
     if Preference.bool(for: .fullScreenWhenOpen) && !keepCurrentFileWindowed &&
-        !mainWindow.fsState.isFullscreen && !isInMiniPlayer {
+        !mainWindow.fsState.isFullscreen {
       mainWindow.toggleWindowFullScreen()
     }
     keepCurrentFileWindowed = false
@@ -4266,14 +4182,13 @@ class PlayerCore: NSObject {
       }
       DispatchQueue.main.async { [self] in
         currentController.updatePlayTime(withDuration: isNetworkStream, andProgressBar: true)
-        if !self.isInMiniPlayer && mainWindow.fsState.isFullscreen && mainWindow.displayTimeAndBatteryInFullScreen && !mainWindow.additionalInfoView.isHidden {
+        if mainWindow.fsState.isFullscreen && mainWindow.displayTimeAndBatteryInFullScreen && !mainWindow.additionalInfoView.isHidden {
           self.mainWindow.additionalInfoView.update()
         }
       }
 
     case .playbackState:
       DispatchQueue.main.async { [self] in
-        guard !isInMiniPlayer else { return }
         measureResumeStage("playbackState") {
           mainWindow.updatePlaybackAccessories(paused: effectivePaused)
         }

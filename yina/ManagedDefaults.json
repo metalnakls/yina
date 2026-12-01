@@ -1,7 +1,6 @@
 {
   "defaults": {
     "arrowBtnAction": 2,
-    "autoSwitchToMusicMode": false,
     "compactUI": 0,
     "controlBarAutoHideTimeout": 2.4,
     "disablePlaySliderScrolling": true,
@@ -19,7 +18,6 @@
     "fullScreenWhenOpen": true,
     "horizontalScrollAction": 1,
     "lockVolumeAt100": true,
-    "musicModeShowPlaylist": true,
     "oscDissolveAppearDuration": 0.4000000059604645,
     "oscDissolveBlurRadius": 48.0,
     "oscDissolveDisappearDuration": 1.0,

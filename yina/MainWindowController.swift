@@ -2144,7 +2144,6 @@ class MainWindowController: PlayerWindowController {
 
     switch fsState {
     case .windowed:
-      guard !player.isInMiniPlayer else { return }
       log("Requesting AppKit enter full screen mode")
       window.toggleFullScreen(self)
     case .fullscreen:
@@ -2236,9 +2235,7 @@ class MainWindowController: PlayerWindowController {
   func windowDidResignKey(_ notification: Notification) {
     // keyWindow is nil: The whole app is inactive
     // keyWindow is another MainWindow: Switched to another video window
-    if NSApp.keyWindow == nil ||
-      (NSApp.keyWindow?.windowController is MainWindowController ||
-        (NSApp.keyWindow?.windowController is MiniPlayerWindowController && NSApp.keyWindow?.windowController != player.miniPlayer)) {
+    if NSApp.keyWindow == nil || NSApp.keyWindow?.windowController is MainWindowController {
       if Preference.bool(for: .pauseWhenInactive), player.info.state == .playing {
         player.pause()
         isPausedDueToInactive = true
@@ -3065,8 +3062,6 @@ class MainWindowController: PlayerWindowController {
     switch buttonType {
     case .fullScreen:
       toggleWindowFullScreen()
-    case .musicMode:
-      player.switchToMiniPlayer()
     case .pip:
       togglePIP()
     case .playlist:
@@ -3090,8 +3085,6 @@ class MainWindowController: PlayerWindowController {
   override func handleYINACommand(_ cmd: YINACommand) {
     super.handleYINACommand(cmd)
     switch cmd {
-    case .toggleMusicMode:
-      player.switchToMiniPlayer()
     case .liveText:
       menuToggleLiveText(.dummy)
     default:

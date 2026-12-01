@@ -15,8 +15,6 @@ extension SidebarViewController.TabType {
 
 
 class PlaylistViewController: SidebarViewController {
-  var isInMiniPlayer: Bool = false
-
   override var sidebarType: SidebarController.ViewType {
     .playlist
   }
@@ -32,11 +30,11 @@ class PlaylistViewController: SidebarViewController {
   }
 
   override var isLeading: Bool {
-    Preference.bool(for: leadingPrefKey) && !player.isInMiniPlayer
+    Preference.bool(for: leadingPrefKey)
   }
 
   override var isCompact: Bool {
-    Preference.bool(for: .compactUI) || player.isInMiniPlayer
+    Preference.bool(for: .compactUI)
   }
 
   override func getTabView(for tab: SidebarViewController.TabType) -> SidebarPane {
@@ -47,23 +45,4 @@ class PlaylistViewController: SidebarViewController {
     }
   }
 
-  override func viewDidLoad() {
-    super.viewDidLoad()
-
-    player.observe(.yinaMusicModeChanged) { [unowned self] _ in
-      updateTabActiveStatus()
-      updateTabButtonSize()
-      updateTabButtonLayout()
-    }
-  }
-
-  override func updateTabButtonLayout() {
-    super.updateTabButtonLayout()
-    if player.isInMiniPlayer {
-      tabButtonsStackView.setVisibilityPriority(.notVisible, for: closeSidebarBtn)
-    } else {
-      tabButtonsStackView.setVisibilityPriority(.mustHold, for: closeSidebarBtn)
-    }
-  }
 }
-

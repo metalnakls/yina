@@ -38,7 +38,6 @@
 "yina.mirror" = "Mirror";
 
 "yina.toggle-pip" = "Toggle Picture-in-Picture";
-"yina.toggle-music-mode" = "Toggle Music Mode";
 "yina.open-file" = "Open file";
 "yina.open-url" = "Open URL";
 "yina.video-panel" = "Video panel";

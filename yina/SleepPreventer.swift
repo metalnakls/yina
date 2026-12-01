@@ -75,12 +75,12 @@ class SleepPreventer: NSObject {
   /// 3. Do not prevent display sleep or screen saver from starting.
   static func updateSleepPrevention() {
     if Preference.bool(for: .preventScreenSaver) {
-      // Look for players actively playing that are not in music mode and are not just playing audio.
+      // Look for players actively playing video.
       for player in PlayerCore.nonIdle {
         if player.info.state == .playing {
           // Either prevent the screen saver from activating or prevent system from sleeping depending
           // upon user setting.
-          let allowScreenSaver = Preference.bool(for: .allowScreenSaverForAudio) && (player.info.isAudio == .isAudio || player.isInMiniPlayer)
+          let allowScreenSaver = Preference.bool(for: .allowScreenSaverForAudio) && player.info.isAudio == .isAudio
           SleepPreventer.preventSleep(allowScreenSaver: allowScreenSaver)
           return
         }

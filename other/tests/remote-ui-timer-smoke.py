@@ -31,7 +31,7 @@ struct Window { var shown = false; func isUITimerNeeded() -> Bool { shown } }
 struct DurationDisplayTextField { static var precision = 0 }
 struct AppData { static let syncTimeInterval = 0.1; static let syncTimePreciseInterval = 0.04 }
 class Probe: NSObject {
-  var info = Info(); var mainWindow = Window(); var isInMiniPlayer = false
+  var info = Info(); var mainWindow = Window(); var isInMiniPlayer = false // Historical baseline only.
   var syncUITimer: Timer?; var networkBufferTimer: Timer?
   let subsystem = "test"
   var ui = 0; var cache = 0; var lastCache = 0.0

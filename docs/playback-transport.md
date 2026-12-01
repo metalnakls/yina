@@ -24,7 +24,7 @@ position paused.
 
 ## Playback button
 
-The floating, docked and mini-player controls read `PlaybackControls.button`.
+The floating and docked controls read `PlaybackControls.button`.
 Its action follows the transport's effective pause intent. A pending seek shows
 the native circular progress indicator in the same slot. Play and Pause have
 static glyphs. Reduce Motion or Disable Animations uses a static activity symbol.

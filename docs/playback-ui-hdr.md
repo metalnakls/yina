@@ -32,7 +32,7 @@ The played track retains the existing 45% HDR lift. The floating and docked OSCs
 native SwiftUI `Slider` with its thumb continuously visible. In HDR the slider presents the thumb at playback white using the native knob dimensions. Embedded Quick Settings reads the same live headroom as the timeline. Image-adjustment glyphs mask playback white above their glass background. `OSCTimelineState`
 projects the player's position, chapter marks and A–B points; slider edits
 send seek and scrub-hold actions to `PlayerCore`. Pointer geometry feeds the
-existing time and thumbnail previews. The mini-player timeline retains `PlaySlider`. Run `python3 other/tests/osc-button-color-smoke.py` for the
+existing time and thumbnail previews. Run `python3 other/tests/osc-button-color-smoke.py` for the
 SwiftUI row and `python3 other/tests/timeline-style-smoke.py` for AppKit tracking.
 
 `python3 other/tests/playback-ui-hdr-smoke.py` checks actual AppKit colors in four

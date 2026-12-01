@@ -91,8 +91,8 @@ private struct ActionProbe: PrimitiveButtonStyle {
     controls.update(from: transport)
     precondition(controls.button == .ready(.pause))
 
-    for placement in [PlaybackButton.Placement.osc, .miniPlayer] {
-      let view = PlaybackButton(controls: controls, placement: placement) {
+    do {
+      let view = PlaybackButton(controls: controls) {
         transport.setPaused(!transport.effectivePaused)
         controls.update(from: transport)
       }
@@ -124,10 +124,9 @@ private struct ActionProbe: PrimitiveButtonStyle {
     }
 
     do {
-      let placement = PlaybackButton.Placement.osc
       for appearance in [ColorScheme.light, .dark] {
         for white: CGFloat in [1, 4] {
-          let view = PlaybackButton(controls: controls, placement: placement, headroom: white, togglePlayback: {})
+          let view = PlaybackButton(controls: controls, headroom: white, togglePlayback: {})
           let host = PlaybackButtonHost(rootView: view)
           let size = host.fittingSize
           let arrow = arrowPeak(appearance: appearance, headroom: white)
@@ -140,7 +139,7 @@ private struct ActionProbe: PrimitiveButtonStyle {
             precondition(controls.button == state && host.fittingSize == size && size.width == size.height)
             let raster = Raster(content: view.environment(\.colorScheme, appearance), points: size.width)
             precondition(abs(raster.peak - Float(white)) < 0.04 && abs(raster.peak - arrow) < 0.04,
-                         "Wrong foreground in \(placement), \(appearance), \(state), headroom \(white): \(raster.peak), arrow \(arrow)")
+                         "Wrong foreground in OSC, \(appearance), \(state), headroom \(white): \(raster.peak), arrow \(arrow)")
             let ink = raster.ink(at: Float(white))
             let center = raster.center(of: ink)
             precondition(abs(center.x - size.width / 2) <= 1 && abs(center.y - size.height / 2) <= 1,
@@ -163,7 +162,7 @@ private struct ActionProbe: PrimitiveButtonStyle {
           let animatedCenter = animated.center(of: animated.ink(at: Float(white)))
           precondition(abs(animated.peak - Float(white)) < 0.04 && abs(animatedCenter.y - size.height / 2) <= 1)
           AppEnvironment.defaults.set(true, forKey: Preference.Key.disableAnimations.rawValue)
-          print("\(placement) \(appearance) headroom \(white): centers \(centers), transport white \(arrow)")
+          print("OSC \(appearance) headroom \(white): centers \(centers), transport white \(arrow)")
         }
       }
     }
@@ -212,7 +211,7 @@ private struct ActionProbe: PrimitiveButtonStyle {
     state.remaining = "-2:00"
     state.knobSize = NSSize(width: 16, height: 16)
     let controls = PlaybackControls()
-    let view = FloatingOSCTransport(playback: PlaybackButton(controls: controls, placement: .osc, togglePlayback: {}),
+    let view = FloatingOSCTransport(playback: PlaybackButton(controls: controls, togglePlayback: {}),
                                     timeline: state, actions: OSCTimelineActions(seek: { _ in }, editingChanged: { _ in }, toggleTime: {},
                                     moveLoop: { _, _ in }, hover: { _, _ in }, setPrecision: { _ in }))
     let host = NSHostingView(rootView: view)
@@ -253,7 +252,7 @@ private struct ActionProbe: PrimitiveButtonStyle {
     let right = NSButton()
     let actions = OSCTimelineActions(seek: { _ in }, editingChanged: { _ in }, toggleTime: {},
                                      moveLoop: { _, _ in }, hover: { _, _ in }, setPrecision: { _ in })
-    let view = DockedOSCTransport(playback: PlaybackButton(controls: PlaybackControls(), placement: .osc, togglePlayback: {}),
+    let view = DockedOSCTransport(playback: PlaybackButton(controls: PlaybackControls(), togglePlayback: {}),
       timeline: timeline, timelineActions: actions, state: state, leftPressureButton: left, rightPressureButton: right,
       arrow: { _ in }, toolbarAction: { _ in }, toggleMute: {}, setVolume: { _ in }, volumeHover: { _ in })
     let host = NSHostingView(rootView: view)
@@ -270,7 +269,6 @@ private struct ActionProbe: PrimitiveButtonStyle {
   /// Attaching the host supplies the actual display backing scale before AppKit rasterizes it.
   @MainActor static func checkHostedButtons() {
     do {
-      let placement = PlaybackButton.Placement.osc
       let states: [PlaybackButtonState] = [.ready(.play), .ready(.pause), .seeking(.pause)]
       let controls = states.map { state in
         var transport = PlaybackTransport()
@@ -284,7 +282,7 @@ private struct ActionProbe: PrimitiveButtonStyle {
       }
       let samples = HStack(spacing: 0) {
         ForEach(controls.indices, id: \.self) { index in
-          PlaybackButton(controls: controls[index], placement: placement, togglePlayback: {})
+          PlaybackButton(controls: controls[index], togglePlayback: {})
             .frame(width: 40, height: 40)
         }
       }.background(Color(white: 0.28))
@@ -310,7 +308,7 @@ private struct ActionProbe: PrimitiveButtonStyle {
         }
         peaks.append(peak)
       }
-      print("AppKit \(placement) at \(window.backingScaleFactor)×: \(peaks)")
+      print("AppKit OSC at \(window.backingScaleFactor)×: \(peaks)")
       let tolerance = window.backingScaleFactor >= 2 ? 2 : 16 // Thin strokes have partial pixel coverage at 1×.
       precondition(peaks[0] == 255 && peaks.allSatisfy { 255 - $0 <= tolerance }, "Hosted glyph lost its foreground")
     }
@@ -325,7 +323,7 @@ private struct ActionProbe: PrimitiveButtonStyle {
     _ = transport.fileLoaded(media)
     _ = transport.outputReady()
     controls.update(from: transport)
-    let button = PlaybackButton(controls: controls, placement: .osc, togglePlayback: {})
+    let button = PlaybackButton(controls: controls, togglePlayback: {})
     let host = NSHostingView(rootView: button.frame(width: 40, height: 40).background(Color.black))
     let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize),
                           styleMask: [.borderless], backing: .buffered, defer: false)

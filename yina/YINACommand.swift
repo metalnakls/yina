@@ -20,7 +20,6 @@ enum YINACommand: String {
   case playlistPanel = "playlist-panel"
   case chapterPanel = "chapter-panel"
 
-  case toggleMusicMode = "toggle-music-mode"
   case liveText = "live-text"
 
   case flip = "toggle-flip"

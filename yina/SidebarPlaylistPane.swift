@@ -85,7 +85,7 @@ class SidebarPlaylistPane: NSView, SidebarPane {
     LayoutValue.tableRowHeight.use { [weak self] value in self?.model.rowHeight = value }
     LayoutValue.toolbarPaddingHorizontal.use { [weak self] value in self?.model.toolbarHorizontal = value }
     LayoutValue.toolbarPaddingVertical.use { [weak self] value in self?.model.toolbarVertical = value }
-    prefObserver.addAll(.playlistShowMetadata, .playlistShowMetadataInMusicMode) { [unowned self] _ in updateTable() }
+    prefObserver.addAll(.playlistShowMetadata) { [unowned self] _ in updateTable() }
     prefObserver.add(.showExtensions) { [weak self] _ in self?.updateTable() }
     player.observe(.yinaFileLoaded) { [unowned self] _ in updateTable(); readEpisodeIndex() }
     player.observe(.yinaSharedShowChanged) { [weak self] _ in
@@ -143,8 +143,7 @@ class SidebarPlaylistPane: NSView, SidebarPane {
   private func loadDetails(index: Int, item: MPVPlaylistItem) {
     player.playlistQueue.async { [weak self] in
       guard let self else { return }
-      let metadata = Preference.bool(for: .playlistShowMetadata) &&
-        (!Preference.bool(for: .playlistShowMetadataInMusicMode) || self.player.isInMiniPlayer)
+      let metadata = Preference.bool(for: .playlistShowMetadata)
         ? self.player.info.getCachedMetadata(item.filename) : nil
       var cached = self.player.info.getCachedVideoDurationAndProgress(item.filename)
       if cached?.duration == nil && Preference.bool(for: .prefetchPlaylistVideoDuration) {
@@ -531,7 +530,7 @@ extension SidebarPlaylistPane: NSMenuDelegate {
       result.addItem(.sectionHeader(title: NSLocalizedString("pl_menu.playback", comment: "Playback")))
       result.addItem(withTitle: NSLocalizedString("pl_menu.play_in_new_window", comment: "Play in New Window"), action: #selector(self.contextMenuPlayInNewWindow(_:)))
 
-      if !player.isInMiniPlayer && (isSingleItem || matchedSubCount != 0) {
+      if isSingleItem || matchedSubCount != 0 {
         result.addItem(NSMenuItem.separator())
         result.addItem(.sectionHeader(title: String(format: NSLocalizedString("pl_menu.subtitles", comment: "Subtitles (%@ loaded)"), matchedSubCount)))
         if isSingleItem {

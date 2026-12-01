@@ -41,7 +41,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
   }
 
   // init(window: nil) has no nib to trigger AppKit's lazy window loading. Keep the
-  // same first-access lifecycle for the programmatic main and mini-player windows.
+  // same first-access lifecycle for programmatic player windows.
   override var window: NSWindow? {
     get {
       if super.window == nil {
@@ -85,8 +85,6 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
     .horizontalScrollAction,
     .verticalScrollAction,
     .playlistShowMetadata,
-    .playlistShowMetadataInMusicMode,
-    .autoSwitchToMusicMode,
   ]
   
   override func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey : Any]?, context: UnsafeMutableRawPointer?) {
@@ -138,8 +136,6 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
       if let newValue = change[.newKey] as? Int {
         doubleClickAction = Preference.MouseClickAction(rawValue: newValue)!
       }
-    case PK.autoSwitchToMusicMode.rawValue:
-      player.overrideAutoSwitchToMusicMode = false
     default:
       return
     }
@@ -214,7 +210,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
         self.updateTitle()
     }
 
-    playButton = PlaybackButtonHost(rootView: PlaybackButton(controls: player.playbackControls, placement: .osc) { [weak self] in
+    playButton = PlaybackButtonHost(rootView: PlaybackButton(controls: player.playbackControls) { [weak self] in
       self?.playButtonAction()
     })
     playButton.translatesAutoresizingMaskIntoConstraints = false
@@ -591,10 +587,6 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
       scrollAction = .volume
     } else {
       scrollAction = scrollDirection == .horizontal ? horizontalScrollAction : verticalScrollAction
-      // show volume popover when volume seek begins and hide on end
-      if let miniPlayer = self as? MiniPlayerWindowController, scrollAction == .volume {
-        miniPlayer.handleVolumePopover(isTrackpadBegan, isTrackpadEnd, isMouse)
-      }
     }
 
     if scrollAction == .seek && isTrackpadBegan {

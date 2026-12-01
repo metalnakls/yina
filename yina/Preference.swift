@@ -123,7 +123,6 @@ struct Preference {
     static let playlistAutoAdd = Key("playlistAutoAdd")
     static let playlistAutoPlayNext = Key("playlistAutoPlayNext")
     static let playlistShowMetadata = Key("playlistShowMetadata")
-    static let playlistShowMetadataInMusicMode = Key("playlistShowMetadataInMusicMode")
 
     // UI
 
@@ -191,9 +190,6 @@ struct Preference {
     static let enableThumbnailForRemoteFiles = Key("enableThumbnailForRemoteFiles")
     static let thumbnailWidth = Key("thumbnailWidth")
 
-    static let autoSwitchToMusicMode = Key("autoSwitchToMusicMode")
-    static let musicModeShowPlaylist = Key("musicModeShowPlaylist")
-    static let musicModeShowAlbumArt = Key("musicModeShowAlbumArt")
 
     static let displayTimeAndBatteryInFullScreen = Key("displayTimeAndBatteryInFullScreen")
 
@@ -901,12 +897,11 @@ struct Preference {
     case playlist
     case pip
     case fullScreen
-    case musicMode
-    case subTrack
-    case screenshot
-    case plugins
-    case liveText
-    case volume
+    case subTrack = 5
+    case screenshot = 6
+    case plugins = 7
+    case liveText = 8
+    case volume = 9
 
     var description: String {
       switch self {
@@ -914,7 +909,6 @@ struct Preference {
       case .playlist: "playlist"
       case .pip: "pip"
       case .fullScreen: "fullScreen"
-      case .musicMode: "musicMode"
       case .subTrack: "subTrack"
       case .screenshot: "screenshot"
       case .plugins: "plugins"
@@ -934,7 +928,6 @@ struct Preference {
       case .playlist: return makeSymbol(["list.bullet.rectangle", "list.bullet"])
       case .pip: return makeSymbol(["pip.enter"], size: 13.5)
       case .fullScreen: return makeSymbol(["arrow.up.backward.and.arrow.down.forward.rectangle", "arrow.up.left.and.arrow.down.right"])
-      case .musicMode: return makeSymbol(["microphone.dynamic.on.stand", "music.microphone", "music.mic"])
       case .subTrack: return makeSymbol(["captions.bubble.fill"])
       case .screenshot: return makeSymbol(["camera.shutter.button", "camera.fill"])
       case .plugins: return makeSymbol(["puzzlepiece.extension", "puzzlepiece"], size: 13.5)
@@ -962,12 +955,11 @@ struct Preference {
       case .playlist: key = "playlist"
       case .pip: key = "pip"
       case .fullScreen: key = "full_screen"
-      case .musicMode: key = "music_mode"
       case .subTrack: key = "sub_track"
       case .screenshot: key = "screenshot"
       case .plugins: key = "plugins"
       case .liveText: key = "live_text"
-      case .volume: return NSLocalizedString("mini_player.volume", comment: "Volume")
+      case .volume: return NSLocalizedString("osc_toolbar.volume", comment: "Volume")
       }
       return NSLocalizedString("osc_toolbar.\(key)", comment: key)
     }
@@ -1149,7 +1141,6 @@ struct Preference {
     .playlistAutoAdd: true,
     .playlistAutoPlayNext: true,
     .playlistShowMetadata: true,
-    .playlistShowMetadataInMusicMode: true,
 
     .autoRepeat: false,
     .defaultRepeatMode: DefaultRepeatMode.playlist.rawValue,
@@ -1165,9 +1156,6 @@ struct Preference {
     .maxThumbnailPreviewCacheSize: 500,
     .enableThumbnailForRemoteFiles: false,
     .thumbnailWidth: 120,
-    .autoSwitchToMusicMode: true,
-    .musicModeShowPlaylist: false,
-    .musicModeShowAlbumArt: true,
     .displayTimeAndBatteryInFullScreen: false,
 
     .windowBehaviorWhenPip: WindowBehaviorWhenPip.hide.rawValue,
@@ -1386,8 +1374,6 @@ struct Preference {
   /// - assrtToken Sensitive information
   /// - controlBarPositionHorizontal Not of interest, frequently changed
   /// - controlBarPositionVertical Not of interest, frequently changed
-  /// - musicModeShowAlbumArt Not of interest
-  /// - musicModeShowPlaylist Not of interest
   /// - openSubUsername Sensitive information
   /// - playlistWidth Not of interest
   /// - recentDocuments Sensitive information, not of interest, maybe large
@@ -1418,7 +1404,7 @@ struct Preference {
     guard Logger.isEmitting(.debug) else { return }
     // See the list in this method's documentation comment for why these settings are not logged.
     let doNotLog: [Key] = [.assrtToken, .controlBarPositionHorizontal, .controlBarPositionVertical,
-      .musicModeShowAlbumArt, .musicModeShowPlaylist, .openSubUsername, .leadingSidebarWidth,
+      .openSubUsername, .leadingSidebarWidth,
       .trailingSidebarWidth, .recentDocuments, .savedAudioFilters,
       .savedVideoFilters, .softVolume, .watchProperties]
     // There isn't an enumeration of the settings, so we use the keys in the dictionary containing
@@ -1482,7 +1468,6 @@ struct Preference {
            .audioDriverEnableAVFoundation,
            .autoRepeat,
            .autoSearchOnlineSub,
-           .autoSwitchToMusicMode,
            .blackOutMonitor,
            .cachePauseInitial,
            .compactUI,
@@ -1524,8 +1509,6 @@ struct Preference {
            .iinaEnablePluginSystem,
            .keepOpenOnFileEnd,
            .loadIccProfile,
-           .musicModeShowAlbumArt,
-           .musicModeShowPlaylist,
            .pauseWhenGoesToSleep,
            .pauseWhenInactive,
            .pauseWhenLeavingFullScreen,
@@ -1535,7 +1518,6 @@ struct Preference {
            .playlistAutoAdd,
            .playlistAutoPlayNext,
            .playlistShowMetadata,
-           .playlistShowMetadataInMusicMode,
            .playWhenEnteringFullScreen,
            .prefetchPlaylistVideoDuration,
            .preventScreenSaver,

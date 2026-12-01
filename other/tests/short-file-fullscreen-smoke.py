@@ -51,10 +51,14 @@ enum Preference {
 struct PlaybackState { var active = true }
 final class PlaybackInfo { var state = PlaybackState() }
 
+enum StubValue { case flag(Bool) }
 final class StubMPV {
   private(set) var flags = [String: Bool]()
   func getFlag(_ name: String) -> Bool { flags[name, default: false] }
   func setFlag(_ name: String, _ value: Bool) { flags[name] = value }
+  func setAsync(_ name: String, _ value: StubValue) {
+    if case .flag(let value) = value { flags[name] = value }
+  }
 }
 
 final class StubWindow {
@@ -105,7 +109,6 @@ final class PlayerCoreHarness {
   let info = PlaybackInfo()
   let mpv = StubMPV()
   var keepCurrentFileWindowed = true
-  var isInMiniPlayer = false
 
   __FULLSCREEN_CHANGED__
 
@@ -115,7 +118,7 @@ final class PlayerCoreHarness {
 }
 
 let player = PlayerCoreHarness()
-player.checkUnsyncedWindowOptions()
+player.checkUnsyncedWindowOptions(fullscreen: player.mpv.getFlag(MPVOption.Window.fullscreen), ontop: false)
 precondition(!player.mainWindow.isFullscreen, "Short file must remain windowed at load")
 precondition(!player.mpv.getFlag(MPVOption.Window.fullscreen), "Startup fullscreen must be cleared")
 Preference.fullScreenWhenOpen = true
@@ -126,7 +129,7 @@ precondition(!player.keepCurrentFileWindowed, "Startup window policy must be con
 // Manual enter and exit transitions update mpv to the native animation target; PlayerCore must not reverse them.
 player.mainWindow.toggleWindowFullScreen()
 player.mpv.setFlag(MPVOption.Window.fullscreen, true)
-player.fullscreenChanged()
+player.fullscreenChanged(player.mpv.getFlag(MPVOption.Window.fullscreen))
 precondition(player.mainWindow.toggleCount == 1, "Manual fullscreen entry must not be reversed")
 if case .animating(toFullscreen: true) = player.mainWindow.fsState {} else {
   preconditionFailure("Manual fullscreen entry target must remain active")
@@ -134,7 +137,7 @@ if case .animating(toFullscreen: true) = player.mainWindow.fsState {} else {
 player.mainWindow.finishFullscreenTransition()
 player.mainWindow.toggleWindowFullScreen()
 player.mpv.setFlag(MPVOption.Window.fullscreen, false)
-player.fullscreenChanged()
+player.fullscreenChanged(player.mpv.getFlag(MPVOption.Window.fullscreen))
 precondition(player.mainWindow.toggleCount == 2, "Manual fullscreen exit must not be reversed")
 if case .animating(toFullscreen: false) = player.mainWindow.fsState {} else {
   preconditionFailure("Manual fullscreen exit target must remain windowed")
@@ -146,7 +149,7 @@ precondition(!player.mainWindow.isFullscreen, "Manual fullscreen exit must finis
 let alreadyFullscreen = PlayerCoreHarness()
 alreadyFullscreen.mainWindow.fsState = .fullscreen
 alreadyFullscreen.mpv.setFlag(MPVOption.Window.fullscreen, true)
-alreadyFullscreen.checkUnsyncedWindowOptions()
+alreadyFullscreen.checkUnsyncedWindowOptions(fullscreen: alreadyFullscreen.mpv.getFlag(MPVOption.Window.fullscreen), ontop: false)
 precondition(!alreadyFullscreen.mpv.getFlag(MPVOption.Window.fullscreen), "Startup must clear mpv fullscreen")
 if case .animating(toFullscreen: false) = alreadyFullscreen.mainWindow.fsState {} else {
   preconditionFailure("Startup must request exit from native fullscreen")
@@ -166,12 +169,12 @@ if case .animating(toFullscreen: true) = longerFile.mainWindow.fsState {} else {
 let unloaded = PlayerCoreHarness()
 unloaded.mainWindow.loaded = false
 unloaded.mpv.setFlag(MPVOption.Window.fullscreen, true)
-unloaded.fullscreenChanged()
+unloaded.fullscreenChanged(true)
 precondition(unloaded.mainWindow.toggleCount == 0, "Unloaded fullscreen sync must be ignored")
 let idle = PlayerCoreHarness()
 idle.info.state.active = false
 idle.mpv.setFlag(MPVOption.Window.fullscreen, true)
-idle.fullscreenChanged()
+idle.fullscreenChanged(true)
 precondition(idle.mainWindow.toggleCount == 0, "Idle fullscreen sync must be ignored")
 print("PASS: manually opened short files start windowed and respect later manual fullscreen")
 '''.replace("__FULLSCREEN_CHANGED__", fullscreen_changed).replace("__CHECK_UNSYNCED__", check_unsynced).replace(

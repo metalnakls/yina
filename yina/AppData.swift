@@ -91,8 +91,6 @@ struct Constants {
     static let none = NSLocalizedString("quicksetting.item_none", comment: "None")
     static let pip = NSLocalizedString("menu.pip", comment: "Enter Picture-in-Picture")
     static let exitPIP = NSLocalizedString("menu.exit_pip", comment: "Exit Picture-in-Picture")
-    static let miniPlayer = NSLocalizedString("menu.mini_player", comment: "Enter Music Mode")
-    static let exitMiniPlayer = NSLocalizedString("menu.exit_mini_player", comment: "Exit Music Mode")
     static let custom = NSLocalizedString("menu.crop_custom", comment: "Custom crop size")
     static let findOnlineSubtitles = NSLocalizedString("menu.find_online_sub", comment: "Find Online Subtitles")
     static let chaptersPanel = NSLocalizedString("menu.chapters", comment: "Show Chapters Panel")
@@ -131,7 +129,6 @@ struct Constants {
 
 extension Notification.Name {
   static let yinaMainWindowChanged = Notification.Name("YINAMainWindowChanged")
-  static let yinaMusicModeChanged = Notification.Name("YINAMusicModeChanged")
   static let yinaPlaylistChanged = Notification.Name("YINAPlaylistChanged")
   static let yinaChapterListChanged = Notification.Name("YINAChapterListChanged")
   static let yinaTracklistChanged = Notification.Name("YINATracklistChanged")

@@ -40,7 +40,6 @@ class EventController {
     static let windowMainStatusChanged = Name("yina.window-main.changed")
     static let windowWillClose = Name("iina.window-will-close")
 
-    static let musicModeChanged = Name("yina.music-mode.changed")
     static let pipChanged = Name("yina.pip.changed")
 
     static let fileLoaded = Name("iina.file-loaded")
