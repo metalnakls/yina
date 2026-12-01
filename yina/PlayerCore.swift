@@ -1269,7 +1269,8 @@ class PlayerCore: NSObject {
     guard mainWindow.loaded else { return }
     if playbackTrace == nil {
       let trace = PiPTransitionTrace(source: mainWindow.window, video: mainWindow.videoView,
-        overlay: mainWindow.pipOverlayView, kind: "resume", duration: 12)
+        overlayVisible: { [weak self] in self?.mainWindow.pipPlaceholderState.isVisible ?? false },
+        kind: "resume", duration: 12)
       playbackTrace = trace
 #if IINA_ENABLE_METAL_RENDERER
       mainWindow.videoView.videoLayer.resumeTrace = trace

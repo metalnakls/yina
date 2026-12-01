@@ -38,7 +38,7 @@ extensions = source('yina/Extensions.swift')
 # Include production MainWindow frame overrides if present, so the old bug stays testable.
 start = window_source.index('enum VideoWindowGeometry') if 'enum VideoWindowGeometry' in window_source else window_source.index('class MainWindow:')
 window_class = window_source[start:window_source.index('  override func keyDown')] + '\n}\n'
-backdrop = window_source[window_source.index('final class VideoBackdropView'):] if 'final class VideoBackdropView' in window_source else ''
+backdrop = window_source[window_source.index('final class VideoBackdropView'):].split('// SwiftUI owns the full-window surface ordering', 1)[0] if 'final class VideoBackdropView' in window_source else ''
 resize = method(controller_source, 'func windowWillResize(_ sender: NSWindow, to frameSize: NSSize)')
 set_aspect = method(controller_source, 'private func setWindowAspectRatio').replace('private func', 'func', 1)
 shrink = method(extensions, 'func shrink(toSize size: NSSize)')

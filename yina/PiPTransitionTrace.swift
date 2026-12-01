@@ -17,7 +17,7 @@ final class PiPTransitionTrace: @unchecked Sendable {
   private var observers: [(NotificationCenter, NSObjectProtocol)] = []
   private weak var source: NSWindow?
   private weak var video: NSView?
-  private weak var overlay: NSView?
+  private let overlayVisible: () -> Bool
   // Cheap scalar snapshots detect visual changes without formatting ancestor layers
   // or querying screen HDR capabilities at frame cadence.
   private struct VisualState: Equatable {
@@ -40,7 +40,7 @@ final class PiPTransitionTrace: @unchecked Sendable {
     }
   }
   private var lastVideoState: VisualState?
-  private var lastOverlayState: VisualState?
+  private var lastOverlayVisible: Bool?
   private var ticks = 0
   private let duration: TimeInterval
   var onSample: (() -> Void)?
@@ -48,12 +48,12 @@ final class PiPTransitionTrace: @unchecked Sendable {
 
   var isActive: Bool { lock.lock(); defer { lock.unlock() }; return active }
 
-  init(source: NSWindow?, video: NSView, overlay: NSView, directory: URL? = nil, kind: String = "pip", duration: TimeInterval = 4) {
+  init(source: NSWindow?, video: NSView, overlayVisible: @escaping () -> Bool, directory: URL? = nil, kind: String = "pip", duration: TimeInterval = 4) {
     precondition(Thread.isMainThread)
     self.duration = duration
     self.source = source
     self.video = video
-    self.overlay = overlay
+    self.overlayVisible = overlayVisible
     let root = directory ?? FileManager.default.homeDirectoryForCurrentUser
       .appendingPathComponent("Library/Logs/tsmc.yina/\(kind == "pip" ? "PiPTransitions" : "PlaybackResume")", isDirectory: true)
     file = root.appendingPathComponent("\(kind)-\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString).jsonl")
@@ -98,11 +98,11 @@ final class PiPTransitionTrace: @unchecked Sendable {
       self.record("tick")
       self.ticks += 1
       let videoState = VisualState(self.video)
-      let overlayState = VisualState(self.overlay)
-      if videoState != self.lastVideoState || overlayState != self.lastOverlayState {
+      let overlayState = self.overlayVisible()
+      if videoState != self.lastVideoState || overlayState != self.lastOverlayVisible {
         self.sample("visual-state-changed")
         self.lastVideoState = videoState
-        self.lastOverlayState = overlayState
+        self.lastOverlayVisible = overlayState
       }
       if self.ticks % 15 == 0 {
         self.sample("checkpoint")
@@ -135,7 +135,7 @@ final class PiPTransitionTrace: @unchecked Sendable {
     precondition(Thread.isMainThread)
     guard isActive else { return }
     var detail = "source={\(windowState(source))} videoHost={\(windowState(video?.window))}"
-    detail += " video={\(viewState(video))} overlay={\(viewState(overlay))} appActive=\(NSApp.isActive)"
+    detail += " video={\(viewState(video))} overlay={hidden=\(!overlayVisible())} appActive=\(NSApp.isActive)"
     if let metal = video?.layer as? CAMetalLayer {
       detail += " drawable=\(metal.drawableSize) pixelFormat=\(metal.pixelFormat.rawValue) edr=\(metal.wantsExtendedDynamicRangeContent) colorspace=\(String(describing: metal.colorspace?.name)) headroom=\(metal.contentsHeadroom)"
     }

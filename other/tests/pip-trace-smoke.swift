@@ -17,7 +17,7 @@ import Cocoa
     let overlay = NSView(frame: video.frame)
     window.contentView!.addSubview(video)
     window.contentView!.addSubview(overlay)
-    let trace = PiPTransitionTrace(source: window, video: video, overlay: overlay, directory: root, kind: kind, duration: duration)
+    let trace = PiPTransitionTrace(source: window, video: video, overlayVisible: { !overlay.isHidden }, directory: root, kind: kind, duration: duration)
     var finished = false
     trace.onFinish = { finished = true }
     trace.onSample = { [weak trace] in trace?.record("state-sample-hook") }

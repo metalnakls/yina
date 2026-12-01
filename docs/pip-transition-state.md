@@ -22,7 +22,7 @@ consumes pending source-window presentation when PiP owns it. A second user togg
 cancels waiting intent. Failed/canceled loads and explicit stop clear pending
 intent; an internal stop for an already queued replacement preserves it.
 
-The backdrop is revealed only after the video is attached outside the source
+`MainWindowController` updates the shared `PiPPlaceholderState`, and `PlayerRootView` renders the native SwiftUI symbol and hint. The backdrop is revealed only after the video is attached outside the source
 window. Final close clears the backdrop and consumes pendingShow even if AppKit
 omits will-close. A restoring close also shows a source window that has never
 been shown; non-restoring close and source-window close do not resurrect it.

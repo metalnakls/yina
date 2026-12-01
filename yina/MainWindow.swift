@@ -7,6 +7,7 @@
 //
 
 import Cocoa
+import SwiftUI
 
 class MainWindow: CommonWindow {
   override func keyDown(with event: NSEvent) {
@@ -58,7 +59,7 @@ class MainWindow: CommonWindow {
 
 }
 
-class MainWindowContentView: NSView {
+class MainWindowContentView: PlayerOverlayCanvas {
   override func resetCursorRects() {
     guard let controller = window?.windowController as? MainWindowController else { return }
     for side in [SidebarController.Side.leading, .trailing] where controller.sidebars.sideBar(for: side).status != .hidden {
@@ -104,4 +105,67 @@ final class VideoBackdropView: NSScrollView {
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+}
+
+// SwiftUI owns the full-window surface ordering and size. The AppKit views
+// retain their identities because mpv and system PiP reparent the video.
+struct PlayerRootView: View {
+  let videoBackdrop: NSView
+  @ObservedObject var pipPlaceholder: PiPPlaceholderState
+  let overlay: NSView
+
+  var body: some View {
+    ZStack {
+      PlayerNativeSurface(view: videoBackdrop)
+      if pipPlaceholder.isVisible {
+        PiPPlaceholderView()
+      }
+      PlayerNativeSurface(view: overlay)
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .ignoresSafeArea()
+  }
+}
+
+final class PiPPlaceholderState: ObservableObject {
+  @Published var isVisible = false
+}
+
+private struct PiPPlaceholderView: View {
+  private let hint = NSLocalizedString("pip.playing_in_background",
+    value: "This video is playing in picture in picture",
+    comment: "Shown over the video window while in picture in picture")
+
+  var body: some View {
+    ZStack {
+      Color.black
+      Image(systemName: "pip")
+        .font(.system(size: 80, weight: .thin))
+        .overlay(alignment: .bottom) {
+          Text(verbatim: hint)
+            .font(.system(size: NSFont.systemFontSize))
+            .fixedSize()
+            .alignmentGuide(.bottom) { $0[.top] - 20 }
+        }
+        .foregroundStyle(.primary)
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .contentShape(Rectangle())
+    .environment(\.colorScheme, .dark)
+  }
+}
+
+private struct PlayerNativeSurface: NSViewRepresentable {
+  let view: NSView
+
+  func makeNSView(context: Context) -> NSView { view }
+  func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
+/// Empty overlay space yields to the video. AppKit controls retain native hit testing.
+class PlayerOverlayCanvas: NSView {
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    guard let hit = super.hitTest(point), hit !== self else { return nil }
+    return hit
+  }
 }

@@ -285,7 +285,10 @@ class OSCFloatingView: TranslucentView {
   }
 
   func setupConstraints() {
-    let videoView = mainWindow.videoViewContainer!
+    // The overlay and video viewport fill the same SwiftUI root. Keep the
+    // constraints within the overlay's AppKit hierarchy as SwiftUI lays out
+    // the two surfaces independently.
+    guard let videoView = superview else { return }
 
     // OSC size and placement must yield to AppKit's window-size constraint.
     // defaultHigh would let this overlay widen portrait playback windows.

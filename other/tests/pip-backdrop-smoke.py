@@ -8,13 +8,19 @@ a=s.index('  func revealPiPBackdropIfDetached() {');b=s.index('\n  func pipHostW
 restore_start=s.index('  private func restoreSourceWindowAfterPiP('); restore_end=s.index('\n  func prepareForPIPClosure', restore_start)
 toggle_start=s.index('  func togglePIP()'); toggle_end=s.index('\n  func enterPIP()', toggle_start)
 code='''import Cocoa
+final class TrackingWindow: NSWindow {
+ var restored = false
+ override func makeKeyAndOrderFront(_ sender: Any?) { restored = true }
+}
 class Trace { func sample(_ text: String) {} }
 class Controller {
  enum Status { case inPIP, intermediate, notInPIP }
  var pipStatus = Status.inPIP
  var window: NSWindow?
  let videoView = NSView(frame: NSRect(x: 0,y: 0,width: 320,height: 180))
- let pipOverlayView = NSView()
+ final class Placeholder { var isVisible = false }
+ let pipPlaceholderState = Placeholder()
+ func setPiPPlaceholderVisible(_ visible: Bool) { pipPlaceholderState.isVisible = visible }
  var pipTransitionTrace: Trace?
  var pipTransition = PiPTransitionState()
  var pendingShow = false
@@ -32,18 +38,18 @@ class Controller {
 @main struct Test {
  static func main() {
   NSApplication.shared.setActivationPolicy(.prohibited)
-  let source = NSWindow(contentRect: NSRect(x: 0,y: 0,width: 320,height: 180), styleMask: [.borderless], backing: .buffered, defer: false)
+  let source = TrackingWindow(contentRect: NSRect(x: 0,y: 0,width: 320,height: 180), styleMask: [.borderless], backing: .buffered, defer: false)
   let pip = NSWindow(contentRect: source.frame, styleMask: [.borderless], backing: .buffered, defer: false)
   source.isReleasedWhenClosed = false; pip.isReleasedWhenClosed = false
-  let c = Controller(); c.window = source; c.pipOverlayView.isHidden = true
+  let c = Controller(); c.window = source; c.pipPlaceholderState.isVisible = false
   source.contentView!.addSubview(c.videoView)
   let session = c.pipTransition.beginEntry()!
   c.notifyAttachment(session)
   precondition(c.pipTransition.phase == .entering, "Controller host alone is not video attachment")
   c.revealPiPBackdropIfDetached()
-  precondition(c.pipOverlayView.isHidden, "Must not reveal over source video")
+  precondition(!c.pipPlaceholderState.isVisible, "Must not reveal over source video")
   c.videoView.removeFromSuperview(); c.revealPiPBackdropIfDetached()
-  precondition(c.pipOverlayView.isHidden, "Intermediate nil host is not a completed handoff")
+  precondition(!c.pipPlaceholderState.isVisible, "Intermediate nil host is not a completed handoff")
   precondition(c.pipTransition.deferExitUntilAttached(restoringWindow: true))
   pip.contentView!.addSubview(c.videoView); c.revealPiPBackdropIfDetached()
   precondition(c.exits == 0, "Do not dismiss inside AppKit attachment callback")
@@ -54,13 +60,13 @@ class Controller {
   precondition(c.exits == 1, "Repeated layouts must not repeat dismissal")
   _ = c.pipTransition.completeExit(session)
   c.exits = 0
-  precondition(!c.pipOverlayView.isHidden, "Reveal after video attaches to PiP")
-  c.pipStatus = .intermediate; c.pipOverlayView.isHidden = true
+  precondition(c.pipPlaceholderState.isVisible, "Reveal after video attaches to PiP")
+  c.pipStatus = .intermediate; c.pipPlaceholderState.isVisible = false
   c.revealPiPBackdropIfDetached()
-  precondition(c.pipOverlayView.isHidden, "Delayed callbacks must not reveal on exit")
+  precondition(!c.pipPlaceholderState.isVisible, "Delayed callbacks must not reveal on exit")
   source.contentView!.addSubview(c.videoView); c.pipStatus = .inPIP
   c.revealPiPBackdropIfDetached()
-  precondition(c.pipOverlayView.isHidden, "Reentry must wait for the new handoff")
+  precondition(!c.pipPlaceholderState.isVisible, "Reentry must wait for the new handoff")
   c.pipTransition.waitForVideo()
   c.togglePIP()
   precondition(!c.hasPendingPiPEntry && c.entries == 0 && c.exits == 0, "Second toggle cancels waiting entry")
@@ -68,13 +74,14 @@ class Controller {
   c.togglePIP()
   precondition(c.entries == 1)
   source.orderOut(nil)
-  c.isWindowHidden = false; c.pendingShow = true; c.pipOverlayView.isHidden = false
+  c.isWindowHidden = false; c.pendingShow = true; c.pipPlaceholderState.isVisible = true
   c.finish(restoring: true)
-  precondition(source.isVisible && !c.pendingShow && c.pipOverlayView.isHidden, "Restore never-shown source and clear backdrop without will-close")
+  precondition(source.restored && !source.isVisible && !c.pendingShow && !c.pipPlaceholderState.isVisible, "Restore never-shown source and clear backdrop without will-close")
   source.orderOut(nil)
-  c.pendingShow = true; c.pipOverlayView.isHidden = false
+  source.restored = false
+  c.pendingShow = true; c.pipPlaceholderState.isVisible = true
   c.finish(restoring: false)
-  precondition(!source.isVisible && !c.pendingShow && c.pipOverlayView.isHidden, "Non-restoring close must consume deferred show")
+  precondition(!source.restored && !source.isVisible && !c.pendingShow && !c.pipPlaceholderState.isVisible, "Non-restoring close must consume deferred show")
   print("PASS: source host, nil host, PiP attachment, closing callback and reentry")
  }
 }

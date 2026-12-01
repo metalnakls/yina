@@ -2,7 +2,7 @@
 """Exercise the actual AppKit soft edge with a generated checkerboard surface."""
 import argparse, pathlib, subprocess, tempfile
 parser=argparse.ArgumentParser();parser.add_argument("--source-ref");args=parser.parse_args()
-s=pathlib.Path('yina/MainWindow.swift').read_text();host=s[s.index('final class VideoBackdropView'):]
+s=pathlib.Path('yina/MainWindow.swift').read_text();host=s[s.index('final class VideoBackdropView'):].split('// SwiftUI owns the full-window surface ordering',1)[0]
 t=(subprocess.check_output(['git','show',args.source_ref+':yina/Titlebar.swift'],text=True) if args.source_ref else pathlib.Path('yina/Titlebar.swift').read_text());a=t.index('    edgeAccessory.layoutAttribute');b=t.index('\n    onTopButton.size',a)
 accessory=t[a:b].replace('edgeAccessory','accessory').replace('TitleBarHeightNormal','32')
 accessory=accessory.replace('window.addTitlebarAccessoryViewController(accessory)', '''

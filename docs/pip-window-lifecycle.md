@@ -20,7 +20,7 @@ The full-screen entry-flash investigation records four seconds on every PiP entr
 without enabling Advanced logging or screen recording. Captures are JSON Lines at
 `~/Library/Logs/tsmc.yina/PiPTransitions/pip-*.jsonl`; the latest 40 are retained.
 Each capture includes a wall-clock start and monotonic event offsets, window/Space
-and occlusion notifications, 60 Hz main-thread window/layer/HDR snapshots, explicit
+and occlusion notifications, 60 Hz main-thread window/layer/HDR snapshots, placeholder visibility, explicit
 backdrop reveal boundaries, requested color-rendering options, and Metal acquire,
 presentation, and render timing. A delayed tick exposes a main-thread stall.
 The trace does not record screen pixels, video frames, media paths, or subtitles.
@@ -48,7 +48,7 @@ instrumentation, and no visual-stutter fix is claimed.
 
 ## Backdrop handoff change
 
-The source-window PiP placeholder now uses a plain black layer. It previously
+The source-window PiP placeholder now uses a plain black SwiftUI surface. It previously
 used a behind-window visual-effect view covered by an opaque black child, so its
 blur was invisible but still participated in the window's composition. Entry no
 longer reveals that placeholder on the next main-loop turn. A video-view window

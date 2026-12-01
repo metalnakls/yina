@@ -23,3 +23,5 @@ use its existing host.
 Narrow portrait windows shorten the preferred transport width to leave 24 points on each side when centered.
 
 Quick Settings temporarily centers the floating transport at the 8.5% bottom anchor. While centered its glass responds to presses and dragging the bar pulls it slightly before release returns it to the anchor. Closing animates back to its saved position. Drag snapping captures either axis within 16 points and releases beyond 24 points.
+
+The floating bar anchors its AppKit constraints to the controls overlay. SwiftUI sizes that overlay and the video viewport together; video geometry still determines the saved drag position. See [player layout](player-root.md).

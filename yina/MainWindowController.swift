@@ -46,8 +46,7 @@ class MainWindowController: PlayerWindowController {
     static let playSliderInset: CGFloat = 6
   }
 
-  /// Build the window in code. The nib previously supplied only the window and the PiP overlay,
-  /// and the overlay is now constructed in `pipOverlayView`.
+  /// Build the native window and install its SwiftUI player root.
   override func loadWindow() {
     let window = MainWindow(
       contentRect: NSRect(x: 196, y: 240, width: 640, height: 400),
@@ -64,7 +63,12 @@ class MainWindowController: PlayerWindowController {
     window.tabbingMode = .disallowed
     window.setFrameAutosaveName("")
     self.window = window
-    window.contentView = MainWindowContentView(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
+    let playerRoot = NSHostingView(rootView: PlayerRootView(videoBackdrop: videoBackdropView,
+                                                            pipPlaceholder: pipPlaceholderState,
+                                                            overlay: playerOverlayView))
+    playerRoot.sizingOptions = []
+    playerRoot.safeAreaRegions = []
+    window.contentView = playerRoot
     window.delegate = self
   }
 
@@ -103,6 +107,7 @@ class MainWindowController: PlayerWindowController {
   /// Floating controls can lay out without querying mpv during live resize.
   private(set) var displayedVideoSize: NSSize?
   private let videoBackdropView = VideoBackdropView()
+  private let playerOverlayView = MainWindowContentView(frame: .zero)
   var titleBarView: Titlebar!
   var titleBarHeightConstraint: NSLayoutConstraint!
   var oscBottomView: OSCBottomView!
@@ -447,50 +452,18 @@ class MainWindowController: PlayerWindowController {
     }
   }
 
-  /// Overlay shown while the video is playing in picture-in-picture.
-  ///
-  /// Built in code rather than loaded from a nib. It is an opaque black backdrop carrying the PiP
-  /// symbol and a short explanatory label, pinned to the content view.
-  let pipOverlayView = MainWindowController.makePipOverlayView()
+  /// The PiP transition owns when the source-window placeholder is visible.
+  let pipPlaceholderState = PiPPlaceholderState()
 
-  private static func makePipOverlayView() -> NSView {
-    let overlay = NSView()
-    overlay.translatesAutoresizingMaskIntoConstraints = false
-    overlay.wantsLayer = true
-    overlay.layer?.backgroundColor = NSColor.black.cgColor
-    overlay.isHidden = true
-
-    let imageView = NSImageView()
-    imageView.translatesAutoresizingMaskIntoConstraints = false
-    if let symbol = NSImage(systemSymbolName: "pip", accessibilityDescription: nil) {
-      imageView.image = symbol.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 80, weight: .thin))
-    }
-    imageView.contentTintColor = .labelColor
-    overlay.addSubview(imageView)
-    imageView.centerXAnchor.constraint(equalTo: overlay.centerXAnchor).isActive = true
-    imageView.centerYAnchor.constraint(equalTo: overlay.centerYAnchor).isActive = true
-
-    let pipHint = NSLocalizedString("pip.playing_in_background",
-                                    value: "This video is playing in picture in picture",
-                                    comment: "Shown over the video window while in picture in picture")
-    let label = NSTextField(labelWithString: pipHint)
-    label.translatesAutoresizingMaskIntoConstraints = false
-    label.font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
-    label.textColor = .labelColor
-    label.lineBreakMode = .byClipping
-    label.isBezeled = false
-    label.drawsBackground = false
-    label.isEditable = false
-    label.isSelectable = false
-    overlay.addSubview(label)
-    label.centerXAnchor.constraint(equalTo: overlay.centerXAnchor).isActive = true
-    label.topAnchor.constraint(equalTo: imageView.bottomAnchor, constant: 20).isActive = true
-
-    return overlay
+  private func setPiPPlaceholderVisible(_ visible: Bool) {
+    guard pipPlaceholderState.isVisible != visible else { return }
+    pipPlaceholderState.isVisible = visible
+    window?.contentView?.layoutSubtreeIfNeeded()
   }
 
   lazy var pluginOverlayViewContainer: NSView! = {
-    guard let window, let cv = window.contentView else { return nil }
+    guard window != nil else { return nil }
+    let cv = playerOverlayView
     let view = NSView(frame: .zero)
     view.translatesAutoresizingMaskIntoConstraints = false
     cv.addSubview(view, positioned: .below, relativeTo: additionalInfoView)
@@ -564,7 +537,8 @@ class MainWindowController: PlayerWindowController {
                                            name: Preference.showExtensionsDidChange, object: nil)
     MemoryUsage.shared.logUsage("after window loaded")
 
-    guard let window, let cv = window.contentView else { return }
+    guard let window else { return }
+    let cv = playerOverlayView
 
     window.styleMask.insert(.fullSizeContentView)
 
@@ -579,7 +553,7 @@ class MainWindowController: PlayerWindowController {
     window.aspectRatio = AppData.sizeWhenNoVideo
     setWindowToolbar()
     cv.autoresizesSubviews = false
-    cv.addGestureRecognizer(magnificationGestureRecognizer)
+    window.contentView?.addGestureRecognizer(magnificationGestureRecognizer)
 
     // Work around a bug in macOS Ventura where HDR content becomes dimmed when playing in full
     // screen mode once overlaying views are fully hidden (issue #3844). After applying this
@@ -753,12 +727,12 @@ class MainWindowController: PlayerWindowController {
 
     // video view
 
-    cv.addSubview(videoBackdropView, positioned: .below, relativeTo: nil)
-    videoBackdropView.padding(.all)
     videoBackdropView.documentView = videoViewContainer
     setupVideoContainerConstraints()
 
     addVideoViewToWindow()
+    // Materialize the SwiftUI surfaces before mpv initializes its video layer.
+    window.contentView?.layoutSubtreeIfNeeded()
     player.initVideo()
     player.recordMediaOpeningStage("renderer ready")
     videoView.postsFrameChangedNotifications = true
@@ -823,17 +797,10 @@ class MainWindowController: PlayerWindowController {
     // other initialization
     cachedScreens = NSScreen.screens
 
-    // The PiP overlay used to arrive as a nib outlet, which put it in the content view for us.
-    // Now that it is built in code it has to be attached here, pinned to the content view.
-    if let cv = window.contentView {
-      cv.addSubview(pipOverlayView, positioned: .below, relativeTo: videoView)
-      pipOverlayView.padding(.all)
-    }
-    pipOverlayView.appearance = NSAppearance(named: .darkAqua)
     // hide other views
     oscSpeedLabelLeft.isHidden = true
     oscSpeedLabelRight.isHidden = true
-    pipOverlayView.isHidden = true
+    setPiPPlaceholderVisible(false)
 
     if player.disableUI { hideUI() }
 
@@ -1754,7 +1721,7 @@ class MainWindowController: PlayerWindowController {
     super.showWindow(sender)
     resetCollectionBehavior()
     // start tracking mouse event
-    guard let cv = window.contentView else { return }
+    let cv = playerOverlayView
     if cv.trackingAreas.isEmpty {
       cv.addTrackingArea(NSTrackingArea(rect: cv.bounds,
                                         options: [.activeAlways, .enabledDuringMouseDrag, .inVisibleRect, .mouseEnteredAndExited, .mouseMoved],
@@ -1810,7 +1777,8 @@ class MainWindowController: PlayerWindowController {
     // stop playing
     player.stop()
     // stop tracking mouse event
-    guard let w = self.window, let cv = w.contentView else { return }
+    guard window != nil else { return }
+    let cv = playerOverlayView
     cv.trackingAreas.forEach(cv.removeTrackingArea)
     playSlider.trackingAreas.forEach(playSlider.removeTrackingArea)
     AppEnvironment.defaults.set(NSStringFromRect(window!.frame), forKey: "MainWindowLastPosition")
@@ -3281,10 +3249,10 @@ extension MainWindowController: PIPViewControllerDelegate {
   /// host window. PiP can present asynchronously on some macOS versions.
   func revealPiPBackdropIfDetached() {
     guard pipStatus == .inPIP, let source = window, let host = videoView.window,
-          host !== source, pipOverlayView.isHidden else { return }
+          host !== source, !pipPlaceholderState.isVisible else { return }
     if let session = pipTransition.sessionID { didAttachPiP(session) }
     pipTransitionTrace?.sample("before-backdrop-reveal")
-    pipOverlayView.isHidden = false
+    setPiPPlaceholderVisible(true)
     pipTransitionTrace?.sample("after-backdrop-reveal")
   }
 
@@ -3479,7 +3447,8 @@ extension MainWindowController: PIPViewControllerDelegate {
     _ = makePiPController(session: session)
     pendingShow = false
     pipTransitionTrace?.finish()
-    let trace = PiPTransitionTrace(source: window, video: videoView, overlay: pipOverlayView)
+    let trace = PiPTransitionTrace(source: window, video: videoView,
+      overlayVisible: { [weak self] in self?.pipPlaceholderState.isVisible ?? false })
     pipTransitionTrace = trace
     var stateQueryPending = false
     trace.onSample = { [weak self, weak trace] in
@@ -3603,7 +3572,7 @@ extension MainWindowController: PIPViewControllerDelegate {
   /// Final cleanup also runs when AppKit omits will-close. Consume the pending
   /// source-window show so a later resize cannot reopen a non-restoring close.
   private func restoreSourceWindowAfterPiP(restoringWindow: Bool) {
-    pipOverlayView.isHidden = true
+    setPiPPlaceholderVisible(false)
     if restoringWindow {
       if isWindowHidden || window?.isVisible != true || pendingShow {
         window?.makeKeyAndOrderFront(self)
@@ -3623,7 +3592,7 @@ extension MainWindowController: PIPViewControllerDelegate {
     // Hide the overlay view preemptively, to prevent any issues where it does
     // not hide in time and ends up covering the video view (which will be added
     // to the window under everything else, including the overlay).
-    pipOverlayView.isHidden = true
+    setPiPPlaceholderVisible(false)
 
     if pipTransition.restoresWindow {
       // Set frame to animate back to
