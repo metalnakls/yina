@@ -154,8 +154,7 @@ class InitialWindowController: NSWindowController {
 
   private func makeRecentDocumentsList(excludingFolderPaths: Set<String>,
                                        excludingDocumentIdentities: Set<String>,
-                                       appKitRecents: [URL],
-                                       previousAvailability: [String: Bool]) -> [RecentDocument] {
+                                       appKitRecents: [URL]) -> [RecentDocument] {
     let now = Date()
     let cutoffDate = now.addingTimeInterval(-ShowFolder.inactivityInterval)
     let dismissed = WelcomeRecentDismissals.dates
@@ -190,9 +189,7 @@ class InitialWindowController: NSWindowController {
     }
 
     return urls.map { url in
-      let identity = documentIdentity(url)
-      return RecentDocument(url: url,
-                            isAvailable: !url.isFileURL || previousAvailability[identity] == true)
+      RecentDocument(url: url, isAvailable: Self.isDocumentAvailable(url))
     }
   }
 
@@ -216,7 +213,7 @@ class InitialWindowController: NSWindowController {
                                            name: NSWindow.didMoveNotification, object: window)
     NotificationCenter.default.addObserver(self, selector: #selector(initialWindowWillClose),
                                            name: NSWindow.willCloseNotification, object: window)
-    NotificationCenter.default.addObserver(self, selector: #selector(availabilityDidChange),
+    NotificationCenter.default.addObserver(self, selector: #selector(welcomeDidBecomeActive),
                                            name: NSApplication.didBecomeActiveNotification, object: nil)
     NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(availabilityDidChange),
                                                       name: NSWorkspace.didMountNotification, object: nil)
@@ -226,7 +223,6 @@ class InitialWindowController: NSWindowController {
                                            name: .yinaSharedRoomsChanged, object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(sharedShowDidChange),
                                            name: .yinaSharedShowChanged, object: player)
-    reloadData()
   }
 
 
@@ -273,6 +269,7 @@ class InitialWindowController: NSWindowController {
           self.joiningRoomID = nil
           self.joinStatus = "Room no longer available"
           self.publishWatchingRooms()
+          self.publishJoinStatus()
           return
         }
         self.joiningRoomID = room.id
@@ -375,6 +372,10 @@ class InitialWindowController: NSWindowController {
   }
 
   override func showWindow(_ sender: Any?) {
+    if isShowingWelcome, window?.isVisible == true {
+      super.showWindow(sender)
+      return
+    }
     isShowingWelcome = true
     joiningRoomID = nil
     joinStatus = nil
@@ -385,9 +386,9 @@ class InitialWindowController: NSWindowController {
     centerWelcomeComposition()
     super.showWindow(sender)
     updateShelfWindowFrame()
+    if recentListModel.selection != nil { recentListModel.selection = nil }
     isRecentListKeyboardActive = false
-    reloadData()
-    startAvailabilityRefresh()
+    reloadData(restoringSnapshot: true)
   }
 
   @objc private func historyDidUpdate() {
@@ -410,6 +411,11 @@ class InitialWindowController: NSWindowController {
 
   @objc private func showExtensionsDidChange() {
     publishRecentItems()
+  }
+
+  @objc private func welcomeDidBecomeActive() {
+    guard isShowingWelcome, window?.isVisible == true else { return }
+    refreshRecentDocumentAvailability()
   }
 
   @objc private func availabilityDidChange() {
@@ -486,10 +492,6 @@ class InitialWindowController: NSWindowController {
       shelfWindow.parent?.removeChildWindow(shelfWindow)
       shelfWindow.orderOut(nil)
     }
-  }
-
-  private func startAvailabilityRefresh() {
-    refreshRecentDocumentAvailability()
   }
 
   private func stopAvailabilityRefresh() {
@@ -776,17 +778,12 @@ class InitialWindowController: NSWindowController {
     }
   }
 
-  func reloadData() {
+  private func reloadData(restoringSnapshot: Bool = false) {
     coordinator.invalidate()
     cancelArtworkRequests()
-    restoreWelcomeSnapshot()
-    reloadRecents()
+    if restoringSnapshot { restoreWelcomeSnapshot() }
     reloadShowFolders()
   }
-
-  // AppDelegate refreshes this controller through the historical selector.
-  // The rebuilt welcome surface derives all of its state in reloadData().
-  func loadLastPlaybackInfo() { }
 
   private func restoreWelcomeSnapshot() {
     let cachedCards = showFolders.isEmpty ? ShowFolderSnapshotStore.loadCards() : []
@@ -818,7 +815,7 @@ class InitialWindowController: NSWindowController {
       RecentDocument(url: $0, isAvailable: true)
     }
     publishRecentItems()
-    updateRecentLayout(resetScrollPosition: true)
+    updateRecentLayout()
     updateEmptyState()
   }
 
@@ -849,7 +846,7 @@ class InitialWindowController: NSWindowController {
     let shelfVisibilityChanged = showFolderShelf.isHidden == hasShows
     showFolderShelf.isHidden = !hasShows
     if shelfVisibilityChanged { showFolderShelf.layoutSubtreeIfNeeded() }
-    updateRecentLayout(resetScrollPosition: previousCardIdentities != cardIdentities)
+    if shelfVisibilityChanged { updateRecentLayout() }
     updateEmptyState()
     if previousCardIdentities.isEmpty, !cardIdentities.isEmpty, window?.isVisible == true {
       centerWelcomeComposition()
@@ -857,10 +854,6 @@ class InitialWindowController: NSWindowController {
   }
 
   private func reloadRecents() {
-    if !isRecentListKeyboardActive {
-      recentListModel.selection = nil
-      showFolderShelf.setKeyboardSelectedCard(identityPath: showFolders.first?.identityPath)
-    }
     let generation = coordinator.currentGeneration
     let collapsedFolderPaths = Set(showFolders.compactMap {
       $0.kind == .folder ? $0.folderURL.path : nil
@@ -870,34 +863,26 @@ class InitialWindowController: NSWindowController {
     })
     let appKitRecents = AppEnvironment.isCleanStart || Preference.bool(for: .recordRecentFiles)
       ? [] : NSDocumentController.shared.recentDocumentURLs
-    let previousAvailability = Dictionary(uniqueKeysWithValues: recentDocuments.map {
-      (documentIdentity($0.url), $0.isAvailable)
-    })
     recentDocumentsQueue.async { [weak self] in
       guard let self else { return }
       let documents = self.makeRecentDocumentsList(
         excludingFolderPaths: collapsedFolderPaths,
         excludingDocumentIdentities: collapsedDocumentIdentities,
-        appKitRecents: appKitRecents,
-        previousAvailability: previousAvailability)
+        appKitRecents: appKitRecents)
       DispatchQueue.main.async { [weak self] in
         guard let self, self.coordinator.isCurrent(generation) else { return }
         let previousDocuments = self.recentDocuments
-        self.recentDocuments = documents
-        WelcomeRecentSnapshotStore.save(documents.map(\.url))
         let documentListChanged = previousDocuments.count != documents.count ||
           zip(previousDocuments, documents).contains { old, new in
             self.documentIdentity(old.url) != self.documentIdentity(new.url) ||
               old.isAvailable != new.isAvailable
           }
-        if documentListChanged {
-          self.publishRecentItems()
-        }
+        guard documentListChanged else { return }
+        self.recentDocuments = documents
+        WelcomeRecentSnapshotStore.save(documents.map(\.url))
+        self.publishRecentItems()
         self.updateRecentLayout()
         self.updateEmptyState()
-        if self.window?.isVisible == true {
-          self.refreshRecentDocumentAvailability()
-        }
 
         if Logger.isEmitting(.verbose) {
           for (index, url) in appKitRecents.enumerated() {
@@ -934,7 +919,7 @@ class InitialWindowController: NSWindowController {
       recentNativeOffset = nil
       recentListModel.resetID += 1
     }
-    recentListModel.topInset = recentTopInset
+    if recentListModel.topInset != recentTopInset { recentListModel.topInset = recentTopInset }
     cardEdgeAccessory.view.setFrameSize(NSSize(width: cardEdgeAccessory.view.frame.width,
                                                height: showFolders.isEmpty ? 0 : ShowFolderCardView.size.height / 4))
     cardEdgeAccessory.isHidden = showFolders.isEmpty
@@ -1013,7 +998,7 @@ extension InitialWindowController {
   private func publishWatchingRooms() {
     // The LAN browser expires rooms; the welcome surface never persists presence.
     watchingRooms = SharedShowLAN.shared.rooms
-    recentListModel.watchingRooms = watchingRooms
+    guard recentListModel.updateRooms(watchingRooms) else { return }
     if let selection = recentListModel.selection, selection.hasPrefix("shared-room:"),
        !watchingRooms.contains(where: { Self.watchingIdentity($0) == selection }) {
       recentListModel.selection = nil
@@ -1023,6 +1008,7 @@ extension InitialWindowController {
   }
 
   private func publishJoinStatus() {
+    guard recentListModel.joinStatus != joinStatus else { return }
     recentListModel.joinStatus = joinStatus
     updateRecentLayout()
     updateEmptyState()
@@ -1195,6 +1181,14 @@ private struct WelcomeRecentItem: Identifiable {
 private final class WelcomeRecentsModel: ObservableObject {
   @Published var items: [WelcomeRecentItem] = []
   @Published var watchingRooms: [SharedShowLAN.Room] = []
+  func updateRooms(_ rooms: [SharedShowLAN.Room]) -> Bool {
+    guard !watchingRooms.elementsEqual(rooms, by: {
+      $0.id == $1.id && $0.title == $1.title && $0.hostName == $1.hostName && $0.paused == $1.paused
+    }) else { return false }
+    watchingRooms = rooms
+    return true
+  }
+
   @Published var joinStatus: String?
   @Published var selection: String? { didSet { selectionChanged?(selection) } }
   @Published var revealID: String?

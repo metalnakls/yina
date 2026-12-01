@@ -466,7 +466,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
   func applicationDidBecomeActive(_ notification: Notification) {
   }
 
-  private func showWelcomeWindow(checkingForUpdatedData: Bool = false, resumingLatest: Bool = false) {
+  private func showWelcomeWindow(resumingLatest: Bool = false) {
     if resumingLatest, !AppEnvironment.isCleanStart, let latest = HistoryController.shared.history.first {
       PlayerCore.activeOrNew.openURL(latest.url)
       return
@@ -477,10 +477,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     case .welcomeWindow:
       let window = PlayerCore.first.initialWindow!
       window.showWindow(nil)
-      if checkingForUpdatedData {
-        window.loadLastPlaybackInfo()
-        window.reloadData()
-      }
     case .openPanel:
       openFile(self)
     default:
@@ -791,7 +787,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     guard !isTerminating else { return false }
     guard !flag else { return true }
     Logger.log("Handle reopen")
-    showWelcomeWindow(checkingForUpdatedData: true, resumingLatest: NSEvent.modifierFlags.contains(.command))
+    showWelcomeWindow(resumingLatest: NSEvent.modifierFlags.contains(.command))
     return true
   }
 

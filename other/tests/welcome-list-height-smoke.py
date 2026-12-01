@@ -18,6 +18,7 @@ enum SharedShowLAN {
     let title: String
     let hostName: String
     let paused: Bool
+    let position: Double
   }
 }
 func height(_ content: CGFloat, _ offset: CGFloat) -> CGFloat {
@@ -41,6 +42,14 @@ print("PASS: full remaining content, cap, minimum, bottom inset, and rubberband 
   let app = NSApplication.shared
   app.setActivationPolicy(.prohibited)
   let model = WelcomeRecentsModel()
+  let id = UUID()
+  func room(position: Double, paused: Bool = false) -> SharedShowLAN.Room {
+    .init(id: id, title: "Test", hostName: "Host", paused: paused, position: position)
+  }
+  precondition(model.updateRooms([room(position: 0)]))
+  precondition(!model.updateRooms([room(position: 1)]))
+  precondition(model.updateRooms([room(position: 1, paused: true)]))
+  precondition(model.updateRooms([]))
   let host = NSHostingView(rootView: WelcomeRecentsView(model: model))
   let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 208),
                         styleMask: [.borderless], backing: .buffered, defer: false)

@@ -101,7 +101,6 @@ class HistoryController: NSObject {
         } catch {
           log("Failed to save playback history to file \(plistURL.path): \(error)", level: .error)
         }
-        NotificationCenter.default.post(Notification(name: .yinaHistoryUpdated))
       }
       taskFinished()
     }
