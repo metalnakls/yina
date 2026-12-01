@@ -39,11 +39,10 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
 
   private let model = HistoryTableModel()
 
-  private var groupBy: SortOption = .lastPlayed
+  private var groupBy: SortOption { SortOption(rawValue: model.groupBy) ?? .lastPlayed }
   private var searchOption: SearchOption = .fullPath
 
   private var searchToolbarItem: NSSearchToolbarItem?
-  private var expandCollapseControl: NSSegmentedControl?
 
   private var observers: [NSObjectProtocol] = []
 
@@ -106,7 +105,6 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
       play: { [weak self] ids in self?.play(ids: ids, newWindow: false) },
       open: { [weak self] ids in self?.open(ids: ids) },
       search: { [weak self] in self?.searchToolbarItem?.beginSearchInteraction() },
-      expansionChanged: { [weak self] in self?.updateExpandCollapseSegmentState() },
       playNew: { [weak self] ids in self?.play(ids: ids, newWindow: true) },
       reveal: { [weak self] ids in self?.reveal(ids: ids) },
       remove: { [weak self] ids in self?.remove(ids: ids) },
@@ -153,14 +151,8 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
         self.rowStates = states
         self.prepareData(fromHistory: rows)
         self.publishRows()
-        self.updateExpandCollapseSegmentState()
       }
     }
-  }
-
-  private func updateExpandCollapseSegmentState() {
-    expandCollapseControl?.setEnabled(hasCollapsedGroup, forSegment: 0)
-    expandCollapseControl?.setEnabled(hasExpandedGroup, forSegment: 1)
   }
 
   private func publishRows() {
@@ -287,8 +279,8 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
     }
   }
 
-  private var hasExpandedGroup: Bool { !model.expanded.isEmpty }
-  private var hasCollapsedGroup: Bool { model.expanded.count < model.groups.count }
+  private var hasExpandedGroup: Bool { model.hasExpandedGroup }
+  private var hasCollapsedGroup: Bool { model.hasCollapsedGroup }
 
   @objc func clear(_ sender: Any) {
     removeAllAfterConfirmation()
@@ -301,35 +293,21 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
     loadRows()
   }
 
-  @objc func expandCollapseAction(_ sender: Any) {
-    let shouldExpand: Bool
-    if let control = sender as? NSSegmentedControl {
-      shouldExpand = control.selectedSegment == 0
-    } else if let item = sender as? NSMenuItem {
-      shouldExpand = item.tag == MenuItemTagExpandAll
-    } else {
-      return
-    }
-    if shouldExpand {
-      model.expanded = Set(historyDataKeys)
-    } else {
-      model.expanded = []
-      model.selection = []
-    }
-    updateExpandCollapseSegmentState()
+  private func setExpanded(_ shouldExpand: Bool) {
+    model.setExpanded(shouldExpand)
   }
 
-  @objc func groupByChangedAction(_ sender: Any) {
-    let tag: Int
-    if let control = sender as? NSSegmentedControl {
-      tag = control.selectedTag()
-    } else if let item = sender as? NSMenuItem {
-      tag = item.tag
-    } else {
-      return
-    }
-    groupBy = SortOption(rawValue: tag) ?? .lastPlayed
+  @objc func expandCollapseAction(_ sender: NSMenuItem) {
+    setExpanded(sender.tag == MenuItemTagExpandAll)
+  }
+
+  private func setGroupBy(_ value: Int) {
+    model.groupBy = SortOption(rawValue: value)?.rawValue ?? SortOption.lastPlayed.rawValue
     reloadData()
+  }
+
+  @objc func groupByChangedAction(_ sender: NSMenuItem) {
+    setGroupBy(sender.tag)
   }
 }
 
@@ -354,21 +332,16 @@ extension HistoryWindowController: NSToolbarDelegate {
     switch itemIdentifier {
     case Self.clear:
       let item = NSToolbarItem(itemIdentifier: itemIdentifier)
-      let button = NSButton(image: .sf("trash")!, target: self, action: #selector(clear(_:)))
       item.label = NSLocalizedString("history_window.toolbar.clear", comment: "Clear Playback History")
-      item.view = button
+      item.view = NSHostingView(rootView: HistoryClearControl { [weak self] in self?.removeAllAfterConfirmation() })
       return item
 
     case Self.groupBy:
       let item = NSToolbarItem(itemIdentifier: itemIdentifier)
       item.label = NSLocalizedString("history_window.toolbar.group_by", comment: "Group By")
-      let segmentedControl = NSSegmentedControl(images: [.sf("calendar.badge.clock")!, .sf("folder")!], trackingMode: .selectOne, target: self, action: #selector(groupByChangedAction(_:)))
-      segmentedControl.setTag(SortOption.lastPlayed.rawValue, forSegment: 0)
-      segmentedControl.setTag(SortOption.fileLocation.rawValue, forSegment: 1)
-      segmentedControl.setToolTip(NSLocalizedString("history_window.toolbar.group_by.date_tooltip", comment: "Sort by Date"), forSegment: 0)
-      segmentedControl.setToolTip(NSLocalizedString("history_window.toolbar.group_by.location_tooltip", comment: "Sort by Folder and Website"), forSegment: 1)
-      segmentedControl.selectedSegment = 0
-      item.view = segmentedControl
+      item.view = NSHostingView(rootView: HistoryGroupingControl(model: model) { [weak self] value in
+        self?.setGroupBy(value)
+      })
       let menu = NSMenuItem(title: NSLocalizedString("history_window.toolbar.group_by.menu", comment: "Group by"), action: nil, keyEquivalent: "")
       let submenu = NSMenu()
       submenu.addItem(withTitle: NSLocalizedString("history_window.toolbar.group_by.date", comment: "Date"), action: #selector(groupByChangedAction(_:)))
@@ -382,16 +355,9 @@ extension HistoryWindowController: NSToolbarDelegate {
     case Self.expandCollapse:
       let item = NSToolbarItem(itemIdentifier: itemIdentifier)
       item.label = NSLocalizedString("history_window.toolbar.expand_collapse", comment: "Expand/Collapse")
-      let segmentedControl = NSSegmentedControl(
-        images: [.sf("chevron.down.circle")!, .sf("chevron.up.circle")!],
-        trackingMode: .momentary,
-        target: self,
-        action: #selector(expandCollapseAction(_:))
-      )
-      segmentedControl.setToolTip(NSLocalizedString("history_window.toolbar.expand_all", comment: "Expand All"), forSegment: 0)
-      segmentedControl.setToolTip(NSLocalizedString("history_window.toolbar.collapse_all", comment: "Collapse All"), forSegment: 1)
-      item.view = segmentedControl
-      self.expandCollapseControl = segmentedControl
+      item.view = NSHostingView(rootView: HistoryExpansionControl(model: model) { [weak self] expand in
+        self?.setExpanded(expand)
+      })
       let menu = NSMenuItem(title: NSLocalizedString("history_window.toolbar.expand_collapse", comment: "Expand/Collapse"), action: nil, keyEquivalent: "")
       let submenu = NSMenu()
       let expandItem = NSMenuItem(title: NSLocalizedString("history_window.toolbar.expand_all", comment: "Expand All"), action: #selector(expandCollapseAction(_:)), keyEquivalent: "")
@@ -401,7 +367,6 @@ extension HistoryWindowController: NSToolbarDelegate {
       [expandItem, collapseItem].forEach { submenu.addItem($0) }
       menu.submenu = submenu
       item.menuFormRepresentation = menu
-      updateExpandCollapseSegmentState()
       return item
 
     case Self.searchField:
@@ -476,6 +441,14 @@ private final class HistoryTableModel: ObservableObject {
   @Published var groups: [HistoryGroup] = []
   @Published var expanded: Set<String> = []
   @Published var selection: Set<String> = []
+  @Published var groupBy = 0
+  var hasCollapsedGroup: Bool { expanded.count < groups.count }
+  var hasExpandedGroup: Bool { !expanded.isEmpty }
+
+  func setExpanded(_ shouldExpand: Bool) {
+    expanded = shouldExpand ? Set(groups.map(\.id)) : []
+    if !shouldExpand { selection = [] }
+  }
 
   func rows(for ids: Set<String>, availableOnly: Bool = false) -> [HistoryRow] {
     groups.flatMap(\.entries).filter { ids.contains($0.id) && (!availableOnly || $0.state.exists) }
@@ -492,12 +465,60 @@ private final class HistoryTableModel: ObservableObject {
   }
 }
 
+private struct HistoryGroupingControl: View {
+  @ObservedObject var model: HistoryTableModel
+  let change: (Int) -> Void
+
+  var body: some View {
+    Picker(NSLocalizedString("history_window.toolbar.group_by", comment: "Group By"),
+           selection: Binding(get: { model.groupBy }, set: { change($0) })) {
+      Image(systemName: "calendar.badge.clock")
+        .accessibilityLabel(NSLocalizedString("history_window.toolbar.group_by.date", comment: "Date"))
+        .help(NSLocalizedString("history_window.toolbar.group_by.date_tooltip", comment: "Sort by Date"))
+        .tag(0)
+      Image(systemName: "folder")
+        .accessibilityLabel(NSLocalizedString("history_window.toolbar.group_by.location", comment: "Folder and Website"))
+        .help(NSLocalizedString("history_window.toolbar.group_by.location_tooltip", comment: "Sort by Folder and Website"))
+        .tag(1)
+    }
+    .labelsHidden()
+    .pickerStyle(.segmented)
+  }
+}
+
+private struct HistoryExpansionControl: View {
+  @ObservedObject var model: HistoryTableModel
+  let change: (Bool) -> Void
+
+  var body: some View {
+    ControlGroup {
+      Button { change(true) } label: { Image(systemName: "chevron.down.circle") }
+        .accessibilityLabel(NSLocalizedString("history_window.toolbar.expand_all", comment: "Expand All"))
+        .help(NSLocalizedString("history_window.toolbar.expand_all", comment: "Expand All"))
+        .disabled(!model.hasCollapsedGroup)
+      Button { change(false) } label: { Image(systemName: "chevron.up.circle") }
+        .accessibilityLabel(NSLocalizedString("history_window.toolbar.collapse_all", comment: "Collapse All"))
+        .help(NSLocalizedString("history_window.toolbar.collapse_all", comment: "Collapse All"))
+        .disabled(!model.hasExpandedGroup)
+    }
+    .controlGroupStyle(.navigation)
+  }
+}
+
+private struct HistoryClearControl: View {
+  let clear: () -> Void
+  var body: some View {
+    Button(action: clear) { Image(systemName: "trash") }
+      .help(NSLocalizedString("history_window.toolbar.clear", comment: "Clear Playback History"))
+      .accessibilityLabel(NSLocalizedString("history_window.toolbar.clear", comment: "Clear Playback History"))
+  }
+}
+
 private struct HistoryTableView: View {
   @ObservedObject var model: HistoryTableModel
   let play: (Set<String>) -> Void
   let open: (Set<String>) -> Void
   let search: () -> Void
-  let expansionChanged: () -> Void
   let playNew: (Set<String>) -> Void
   let reveal: (Set<String>) -> Void
   let remove: (Set<String>) -> Void
@@ -572,7 +593,6 @@ private struct HistoryTableView: View {
       Button(NSLocalizedString("history_window.menu.delete_file", comment: "Move to Trash…")) { trash(ids) }
         .disabled(!available)
     } primaryAction: { ids in open(ids) }
-    .onChange(of: model.expanded) { expansionChanged() }
     .onDeleteCommand { remove(model.selection) }
     .background {
       Group {

@@ -47,10 +47,15 @@ test = r'''
     precondition(model.rows(for: selection).map(\.id) == [present.id, missing.id])
     precondition(model.rows(for: selection, availableOnly: true).map(\.id) == [present.id])
     precondition(model.rows(for: ["group:today"]).isEmpty)
+    model.selection = [other.id]
+    model.setExpanded(false)
+    precondition(model.expanded.isEmpty && model.selection.isEmpty && model.hasCollapsedGroup)
+    model.setExpanded(true)
+    precondition(model.expanded == ["today", "yesterday"] && model.hasExpandedGroup)
     _ = NSApplication.shared
     model.expanded = ["today", "yesterday"]
     let host = NSHostingView(rootView: HistoryTableView(model: model, play: { _ in }, open: { _ in },
-      search: {}, expansionChanged: {}, playNew: { _ in }, reveal: { _ in }, remove: { _ in }, trash: { _ in }))
+      search: {}, playNew: { _ in }, reveal: { _ in }, remove: { _ in }, trash: { _ in }))
     host.frame = NSRect(x: 0, y: 0, width: 800, height: 500)
     let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
     window.contentView = host
@@ -69,7 +74,19 @@ test = r'''
     precondition(bitmap.pixelsHigh > 0 && bitmap.pixelsWide > 0)
     model.expanded.remove("today"); tick()
     precondition(table.numberOfRows == 3)
-    print("PASS: grouped History model and rendered table in a nonzero offscreen viewport")
+    let controls = NSHostingView(rootView: HStack {
+      HistoryGroupingControl(model: model) { _ in }
+      HistoryExpansionControl(model: model) { _ in }
+      HistoryClearControl { }
+    })
+    controls.frame = NSRect(x: 0, y: 0, width: 400, height: 40)
+    window.contentView = controls
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    controls.layoutSubtreeIfNeeded()
+    let controlsBitmap = controls.bitmapImageRepForCachingDisplay(in: controls.bounds)!
+    controls.cacheDisplay(in: controls.bounds, to: controlsBitmap)
+    precondition(controlsBitmap.pixelsHigh > 0 && controlsBitmap.pixelsWide > 0 && !window.isVisible)
+    print("PASS: grouped History table and controls rendered in nonzero offscreen viewports")
   }
 }
 '''
