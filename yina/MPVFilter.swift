@@ -165,22 +165,6 @@ class MPVFilter: NSObject {
     self.init(name: "lavfi", label: label, paramString: ffmpegGraph)
   }
 
-  convenience init(lavfiFilterFromPresetInstance instance: FilterPresetInstance) {
-    var dict: [String: String] = [:]
-    instance.params.forEach { (k, v) in
-      dict[k] = v.stringValue
-    }
-    self.init(lavfiName: instance.preset.name, label: nil, paramDict: dict)
-  }
-
-  convenience init(mpvFilterFromPresetInstance instance: FilterPresetInstance) {
-    var dict: [String: String] = [:]
-    instance.params.forEach { (k, v) in
-      dict[k] = v.stringValue
-    }
-    self.init(name: instance.preset.name, label: nil, params: dict)
-  }
-
   // MARK: - Others
 
   /** The parameter order when omitting their names. */

@@ -115,8 +115,6 @@
 		A10F517E000000000000000B /* ApplicationMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10F517E000000000000000C /* ApplicationMain.swift */; };
 		A10F517E0000000000000019 /* SharedShowMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10F517E000000000000001A /* SharedShowMenu.swift */; };
 		A10F517E0000000000000009 /* ApplicationMenus.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10F517E000000000000000A /* ApplicationMenus.swift */; };
-		A10F517E0000000000000005 /* NewFilterSheetViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10F517E0000000000000006 /* NewFilterSheetViewController.swift */; };
-		A10F517E0000000000000003 /* FilterWindowViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10F517E0000000000000004 /* FilterWindowViews.swift */; };
         A1B2C3D40000000000000001 /* AppEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000002 /* AppEnvironment.swift */; };
         A1B2C3D40000000000000003 /* DefaultPreferences.plist in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000004 /* DefaultPreferences.plist */; };
         A1B2C3D40000000000000005 /* ManagedDefaultsUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000006 /* ManagedDefaultsUpdater.swift */; };
@@ -175,7 +173,6 @@
 		840D47981DFEEE6A000D9A64 /* KeyMapping.swift in Sources */ = {isa = PBXBuildFile; fileRef = 840D47971DFEEE6A000D9A64 /* KeyMapping.swift */; };
 		840D479B1DFEF649000D9A64 /* KeyRecordViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 840D47991DFEF649000D9A64 /* KeyRecordViewController.swift */; };
 		840D47A01DFEFC49000D9A64 /* KeyRecordView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 840D479F1DFEFC49000D9A64 /* KeyRecordView.swift */; };
-		A10F517E0000000000000001 /* FilterShortcutSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10F517E0000000000000002 /* FilterShortcutSheet.swift */; };
 		841A599D1E1FF5800079E177 /* SleepPreventer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 841A599C1E1FF5800079E177 /* SleepPreventer.swift */; };
 		841B14281E941DFF00744AB8 /* TimeLabelOverflowedStackView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 841B14271E941DFF00744AB8 /* TimeLabelOverflowedStackView.swift */; };
 		842904E21F0EC01600478376 /* AutoFileMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 842904E11F0EC01600478376 /* AutoFileMatcher.swift */; };
@@ -245,7 +242,6 @@
 		84D377631D6B66DE007F7396 /* MPVPlaylistItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84D377621D6B66DE007F7396 /* MPVPlaylistItem.swift */; };
 		84D377671D737F58007F7396 /* MPVChapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84D377661D737F58007F7396 /* MPVChapter.swift */; };
 		84E295C01E2CF9F5006388F7 /* ObjcUtils.m in Sources */ = {isa = PBXBuildFile; fileRef = 84E295BF1E2CF9F4006388F7 /* ObjcUtils.m */; };
-		84E48D4E1E0F1090002C7A3F /* FilterWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84E48D4C1E0F1090002C7A3F /* FilterWindowController.swift */; };
 		84E5221323FF3D080006FDA1 /* JavascriptAPIPlaylist.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84E5221223FF3D080006FDA1 /* JavascriptAPIPlaylist.swift */; };
 		84E745D61DFDD4FD00588DED /* KeyCodeHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84E745D51DFDD4FD00588DED /* KeyCodeHelper.swift */; };
 		84EB1EDA1D2F51D3004FA5A1 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84EB1ED91D2F51D3004FA5A1 /* AppDelegate.swift */; };
@@ -253,7 +249,6 @@
 		A1C0DEC0A1C0DEC0A1C0DE02 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = A1C0DEC0A1C0DEC0A1C0DE01 /* AppIcon.icon */; };
 		84EB1F051D2F5C5B004FA5A1 /* AppData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84EB1F041D2F5C5B004FA5A1 /* AppData.swift */; };
 		84EB1F071D2F5E76004FA5A1 /* Utility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84EB1F061D2F5E76004FA5A1 /* Utility.swift */; };
-		84EC12831F4F939000137C1E /* FilterPresets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84EC12821F4F939000137C1E /* FilterPresets.swift */; };
 		84F5D4951E44D5230060A838 /* KeyBindingCriterion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84F5D4941E44D5230060A838 /* KeyBindingCriterion.swift */; };
 		84F5D4991E44E8AC0060A838 /* KeyBindingDataLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84F5D4981E44E8AC0060A838 /* KeyBindingDataLoader.swift */; };
 		84F5D4A01E44F9DB0060A838 /* KeyBindingItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84F5D49F1E44F9DB0060A838 /* KeyBindingItem.swift */; };
@@ -371,7 +366,6 @@
 		E3FEC1332A30400F00CFD845 /* PluginInputManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3FEC1322A30400F00CFD845 /* PluginInputManager.swift */; };
 		E3FF5AC02938582F0019CE45 /* JavascriptDevTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3FF5ABF2938582F0019CE45 /* JavascriptDevTool.swift */; };
 		C789872F1E34EF170005769F /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 843B97AA1E82D3C100D07261 /* Base */; };
-		84EC12861F504D2500137C1E /* FilterPresets.strings in Resources */ = {isa = PBXBuildFile; fileRef = 84EC12871F504D2500137C1E /* Base */; };
 		84F5D49A1E44E9A50060A838 /* KeyBinding.strings in Resources */ = {isa = PBXBuildFile; fileRef = 84F5D49B1E44E9A50060A838 /* Base */; };
 		845AC09C1E1AE6C10080B614 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 845AC09D1E1AE6C10080B614 /* Base */; };
 		EC2026102900000000000001 /* PlaybackSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC2026102900000000000002 /* PlaybackSettingsView.swift */; };
@@ -596,8 +590,6 @@
 		A10F517E000000000000000C /* ApplicationMain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationMain.swift; sourceTree = "<group>"; };
 		A10F517E000000000000001A /* SharedShowMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedShowMenu.swift; sourceTree = "<group>"; };
 		A10F517E000000000000000A /* ApplicationMenus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationMenus.swift; sourceTree = "<group>"; };
-		A10F517E0000000000000006 /* NewFilterSheetViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewFilterSheetViewController.swift; sourceTree = "<group>"; };
-		A10F517E0000000000000004 /* FilterWindowViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterWindowViews.swift; sourceTree = "<group>"; };
         A1B2C3D40000000000000002 /* AppEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppEnvironment.swift; sourceTree = "<group>"; };
         A1B2C3D40000000000000004 /* DefaultPreferences.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = DefaultPreferences.plist; sourceTree = "<group>"; };
         A1B2C3D40000000000000006 /* ManagedDefaultsUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManagedDefaultsUpdater.swift; sourceTree = "<group>"; };
@@ -708,7 +700,6 @@
 		840D47971DFEEE6A000D9A64 /* KeyMapping.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = KeyMapping.swift; sourceTree = "<group>"; };
 		840D47991DFEF649000D9A64 /* KeyRecordViewController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = KeyRecordViewController.swift; sourceTree = "<group>"; };
 		840D479F1DFEFC49000D9A64 /* KeyRecordView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = KeyRecordView.swift; sourceTree = "<group>"; };
-		A10F517E0000000000000002 /* FilterShortcutSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterShortcutSheet.swift; sourceTree = "<group>"; };
 		841A599C1E1FF5800079E177 /* SleepPreventer.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SleepPreventer.swift; sourceTree = "<group>"; };
 		841B14271E941DFF00744AB8 /* TimeLabelOverflowedStackView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TimeLabelOverflowedStackView.swift; sourceTree = "<group>"; };
 		842904E11F0EC01600478376 /* AutoFileMatcher.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AutoFileMatcher.swift; sourceTree = "<group>"; };
@@ -782,7 +773,6 @@
 		84D377661D737F58007F7396 /* MPVChapter.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MPVChapter.swift; sourceTree = "<group>"; };
 		84E295BF1E2CF9F4006388F7 /* ObjcUtils.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = ObjcUtils.m; sourceTree = "<group>"; };
 		84E295C11E2CFA18006388F7 /* ObjcUtils.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ObjcUtils.h; sourceTree = "<group>"; };
-		84E48D4C1E0F1090002C7A3F /* FilterWindowController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = FilterWindowController.swift; sourceTree = "<group>"; };
 		84E5221223FF3D080006FDA1 /* JavascriptAPIPlaylist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JavascriptAPIPlaylist.swift; sourceTree = "<group>"; };
 		84E745D51DFDD4FD00588DED /* KeyCodeHelper.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = KeyCodeHelper.swift; sourceTree = "<group>"; };
 		84E745D81DFDE8C100588DED /* input.conf */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = input.conf; sourceTree = "<group>"; };
@@ -793,8 +783,6 @@
 		84EB1EE01D2F51D3004FA5A1 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		84EB1F041D2F5C5B004FA5A1 /* AppData.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppData.swift; sourceTree = "<group>"; };
 		84EB1F061D2F5E76004FA5A1 /* Utility.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = Utility.swift; sourceTree = "<group>"; };
-		84EC12821F4F939000137C1E /* FilterPresets.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = FilterPresets.swift; sourceTree = "<group>"; };
-		84EC12871F504D2500137C1E /* Base */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = Base; path = Base.lproj/FilterPresets.strings; sourceTree = "<group>"; };
 		84F5D4941E44D5230060A838 /* KeyBindingCriterion.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = KeyBindingCriterion.swift; sourceTree = "<group>"; };
 		84F5D4981E44E8AC0060A838 /* KeyBindingDataLoader.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = KeyBindingDataLoader.swift; sourceTree = "<group>"; };
 		84F5D49B1E44E9A50060A838 /* Base */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = Base; path = Base.lproj/KeyBinding.strings; sourceTree = "<group>"; };
@@ -1090,7 +1078,6 @@
 				84D377621D6B66DE007F7396 /* MPVPlaylistItem.swift */,
 				84D377661D737F58007F7396 /* MPVChapter.swift */,
 				84C8D58E1D794CE600D98A0E /* MPVFilter.swift */,
-				84EC12821F4F939000137C1E /* FilterPresets.swift */,
 				E3CB75BC1FDACB82004DB10A /* SavedFilter.swift */,
 				84C6D3631EB276E9009BF721 /* PlaybackHistory.swift */,
 				5125117C2E89B2ED00CDAE9F /* Display.swift */,
@@ -1207,7 +1194,6 @@
 				EA2026110800000000000002 /* PiPTransitionState.swift */,
 				EA2026110800000000000004 /* PlaybackTransport.swift */,
 				A9F100000000000000000002 /* PiPTransitionTrace.swift */,
-				84E48D4C1E0F1090002C7A3F /* FilterWindowController.swift */,
 				8400D5C21E17C6D2006785F5 /* AboutWindowController.swift */,
 				E3BA79EC2131443A00529D99 /* OpenURLWindowController.swift */,
 				84C6D3651EB2A427009BF721 /* HistoryWindowController.swift */,
@@ -1412,12 +1398,9 @@
 				84C6445F1E92BA2700B1410B /* TimeLabelOverflowedView.swift */,
 				841B14271E941DFF00744AB8 /* TimeLabelOverflowedStackView.swift */,
 				840D479F1DFEFC49000D9A64 /* KeyRecordView.swift */,
-				A10F517E0000000000000002 /* FilterShortcutSheet.swift */,
 				A10F517E000000000000000A /* ApplicationMenus.swift */,
 				A10F517E000000000000001A /* SharedShowMenu.swift */,
 				A10F517E000000000000000C /* ApplicationMain.swift */,
-				A10F517E0000000000000006 /* NewFilterSheetViewController.swift */,
-				A10F517E0000000000000004 /* FilterWindowViews.swift */,
 				845E70B1210CB59D00D06C42 /* ScrollingTextField.swift */,
 				E38372912443634500F57718 /* LanguageTokenField.swift */,
 				E32712AE24EAA14500359DAB /* ScreenshotOSDView.swift */,
@@ -1485,7 +1468,6 @@
 			children = (
 				843B97AA1E82D3C100D07261 /* Base */,
 				845AC09D1E1AE6C10080B614 /* Base */,
-				84EC12871F504D2500137C1E /* Base */,
 				84F5D49B1E44E9A50060A838 /* Base */,
 				84FF846D1D2FF698001B318A /* deps */,
 				84A0BAA21D2FAE8200BC8DA1 /* Assets */,
@@ -1854,7 +1836,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				C789872F1E34EF170005769F /* InfoPlist.strings in Resources */,
-				84EC12861F504D2500137C1E /* FilterPresets.strings in Resources */,
 				84C3AB8B1E7BF22300FEFB7A /* MPVCommandFormat.strings in Resources */,
 				84EB1EDC1D2F51D3004FA5A1 /* Assets.xcassets in Resources */,
                 A1B2C3D40000000000000003 /* DefaultPreferences.plist in Resources */,
@@ -2006,12 +1987,9 @@
 				E3530702214935DE008FE492 /* JavascriptAPIConsole.swift in Sources */,
 				E3C2280D2FDFBE30009A1A89 /* SidebarSliderView.swift in Sources */,
 				840D47A01DFEFC49000D9A64 /* KeyRecordView.swift in Sources */,
-				A10F517E0000000000000001 /* FilterShortcutSheet.swift in Sources */,
 				A10F517E0000000000000009 /* ApplicationMenus.swift in Sources */,
 				A10F517E0000000000000019 /* SharedShowMenu.swift in Sources */,
 				A10F517E000000000000000B /* ApplicationMain.swift in Sources */,
-				A10F517E0000000000000005 /* NewFilterSheetViewController.swift in Sources */,
-				A10F517E0000000000000003 /* FilterWindowViews.swift in Sources */,
 				84791C8B1D405E9D0069E28A /* PlaybackInfo.swift in Sources */,
 				E36E8D7C24F6052F00B8C097 /* GuideWindowController.swift in Sources */,
 				84817C981DBDCE4300CC2279 /* RoundedColorWell.swift in Sources */,
@@ -2031,7 +2009,6 @@
 				E3839C5724FFF201007D0AB4 /* PluginStandaloneWindow.swift in Sources */,
 				8492C2881E7721A600CE5825 /* ISO639Helper.swift in Sources */,
 				84F5D4991E44E8AC0060A838 /* KeyBindingDataLoader.swift in Sources */,
-				84EC12831F4F939000137C1E /* FilterPresets.swift in Sources */,
 				E318D9112FE5E26C0025DBC5 /* SidebarChaptersPane.swift in Sources */,
 				E31E62FD2FD8F4C9005527B2 /* OSCBottomView.swift in Sources */,
 				E3FC31461FE1501E00B9B86F /* PowerSource.swift in Sources */,
@@ -2049,7 +2026,6 @@
 				8466BE181D5CDD0300039D03 /* QuickSettingViewController.swift in Sources */,
 				84A0BA9E1D2FAD4000BC8DA1 /* MainWindowController.swift in Sources */,
 				E3785B092A83380E00787CB7 /* WebSocketServer.swift in Sources */,
-				84E48D4E1E0F1090002C7A3F /* FilterWindowController.swift in Sources */,
 				E3839C5924FFF817007D0AB4 /* JavascriptAPIStandaloneWindow.swift in Sources */,
 				E3366AFA224A039500EF3C32 /* JavascriptAPIPreferences.swift in Sources */,
 				E3D94E802FD0519F00B08618 /* SidebarLayoutPane.swift in Sources */,

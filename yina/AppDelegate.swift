@@ -62,16 +62,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
   lazy var guideWindow: GuideWindowController = GuideWindowController()
   lazy var logWindow: LogWindowController = LogWindowController()
 
-  lazy var vfWindow: FilterWindowController = {
-    let w = FilterWindowController(filterType: MPVProperty.vf, autosaveName: Constants.WindowAutosaveName.videoFilters)
-    return w
-  }()
-
-  lazy var afWindow: FilterWindowController = {
-    let w = FilterWindowController(filterType: MPVProperty.af, autosaveName: Constants.WindowAutosaveName.audioFilters)
-    return w
-  }()
-
   /// Whether the shutdown sequence timed out.
   private var timedOut = false
 
@@ -1064,14 +1054,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     guard IINA_ENABLE_PLUGIN_SYSTEM else { JavascriptPlugin.showDisabledMessage(); return }
     SettingsWindow.plugins.show()
     SettingsWindow.plugins.navigateTo(page: "plugin")
-  }
-
-  @IBAction func showVideoFilterWindow(_ sender: AnyObject) {
-    vfWindow.showWindow(self)
-  }
-
-  @IBAction func showAudioFilterWindow(_ sender: AnyObject) {
-    afWindow.showWindow(self)
   }
 
   @IBAction func showAboutWindow(_ sender: AnyObject) {

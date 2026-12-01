@@ -295,8 +295,6 @@ extension MainMenuActionHandler {
     guard let filter = MPVFilter(rawString: string) else { return }
     player.toggleFilter(filter, in: type) { success in
       if !success { Utility.showAlert("filter.incorrect") }
-      let window = AppDelegate.shared.vfWindow
-      if window.loaded { window.reloadTable() }
     }
   }
 }

@@ -330,7 +330,6 @@ final class ApplicationMenus {
           .item("Deinterlace", binding: "deinterlace", modifiers: []),
           .item("Delogo", binding: "delogo", modifiers: []),
           .separator(),
-          .item("Video Filters…", binding: "videoFilters", key: "F", modifiers: [.shift, .command]),
           .item("Saved Video Filters", modifiers: [], submenu:
             .menu("Saved Video Filters", binding: "savedVideoFiltersMenu", items: [
             ])),
@@ -363,7 +362,6 @@ final class ApplicationMenus {
             .menu("Audio Device", binding: "audioDeviceMenu", items: [
             ])),
           .separator(),
-          .item("Audio Filters…", binding: "audioFilters", key: "G", modifiers: [.shift, .command]),
           .item("Saved Audio Filters", modifiers: [], submenu:
             .menu("Saved Audio Filters", binding: "savedAudioFiltersMenu", items: [
             ])),

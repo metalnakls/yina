@@ -148,7 +148,6 @@ class MenuController: NSObject, NSMenuDelegate {
   var flip: NSMenuItem!
   var deinterlace: NSMenuItem!
   var delogo: NSMenuItem!
-  var videoFilters: NSMenuItem!
   var savedVideoFiltersMenu: NSMenu!
   //Audio
   var audioMenu: NSMenu!
@@ -168,7 +167,6 @@ class MenuController: NSObject, NSMenuDelegate {
   var decreaseAudioDelay: NSMenuItem!
   var decreaseAudioDelaySlightly: NSMenuItem!
   var resetAudioDelay: NSMenuItem!
-  var audioFilters: NSMenuItem!
   var audioDeviceMenu: NSMenu!
   var savedAudioFiltersMenu: NSMenu!
   // Subtitle
@@ -213,7 +211,6 @@ class MenuController: NSObject, NSMenuDelegate {
     aspectMenu = menus.menu("aspectMenu")
     audioDelayIndicator = menus.item("audioDelayIndicator")
     audioDeviceMenu = menus.menu("audioDeviceMenu")
-    audioFilters = menus.item("audioFilters")
     audioMenu = menus.menu("audioMenu")
     audioTrackMenu = menus.menu("audioTrackMenu")
     backward = menus.item("backward")
@@ -319,7 +316,6 @@ class MenuController: NSObject, NSMenuDelegate {
     subFont = menus.item("subFont")
     subMenu = menus.menu("subMenu")
     subTrackMenu = menus.menu("subTrackMenu")
-    videoFilters = menus.item("videoFilters")
     videoMenu = menus.menu("videoMenu")
     videoTrack = menus.item("videoTrack")
     videoTrackMenu = menus.menu("videoTrackMenu")
@@ -461,7 +457,6 @@ class MenuController: NSObject, NSMenuDelegate {
     delogo.action = #selector(MainWindowController.menuSetDelogo(_:))
 
     // -- filter
-    videoFilters.action = #selector(AppDelegate.showVideoFilterWindow(_:))
 
     savedVideoFiltersMenu.delegate = self
     updateSavedFilters(forType: MPVProperty.vf,
@@ -490,7 +485,6 @@ class MenuController: NSObject, NSMenuDelegate {
     audioDeviceMenu.delegate = self
 
     // - filters
-    audioFilters.action = #selector(AppDelegate.showAudioFilterWindow(_:))
 
     savedAudioFiltersMenu.delegate = self
     updateSavedFilters(forType: MPVProperty.af,
