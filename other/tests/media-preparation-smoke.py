@@ -46,9 +46,27 @@ private enum State {{ case idle, playing, shuttingDown, shutDown }}
 private final class Info {{ var state: State = .idle }}
 private struct PreparedWelcomeMedia {{ let url: URL }}
 private final class FakeWindow {{ var isVisible = true }}
+private final class MainWindow {{
+  enum PiPStatus {{ case notInPIP, inPIP }}
+  var hasPendingPiPEntry = false
+  var pipStatus = PiPStatus.notInPIP
+  func cancelPendingPiPEntry() {{ hasPendingPiPEntry = false }}
+  func close() {{}}
+}}
+private enum Utility {{
+  enum Media {{ case audio }}
+  static let supportedFileExt: [Media: [String]] = [.audio: ["wav"]]
+}}
+private func CACurrentMediaTime() -> Double {{ ProcessInfo.processInfo.systemUptime }}
 
 private final class PlayerCore {{
   let info = Info()
+  let mainWindow = MainWindow()
+  var mediaOpeningStartedAt: Double?
+  var presentedPreparation: UInt64?
+  var presentedURLs: [URL] = []
+  func presentOpeningWindow(_ url: URL) {{ presentedURLs.append(url) }}
+  func publishPlaybackActivity() {{}}
   private var mediaPreparationGeneration: UInt64 = 0
   private var mediaPreparationPending = false
   private var preparingURL: URL?
@@ -74,6 +92,7 @@ private final class Welcome {{
   var player: PlayerCore?
   var window: FakeWindow? = FakeWindow()
   var pendingMediaPreparationToken: UInt64?
+  var pendingShowFolderResume: String?
   var openRequestGeneration: UInt64 = 0
   let mediaOpenQueue = OperationQueue()
 
@@ -104,6 +123,7 @@ private enum Smoke {{
     let deadline = Date().addingTimeInterval(2)
     while Date() < deadline && results.isEmpty {{ RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }}
     RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    precondition(player.presentedURLs == [directURL], "Present only the newest open and before I/O finishes")
     precondition(results == ["direct"], "stale welcome completion opened media")
     precondition(!player.isReserved && player.reservedURL == nil)
 
@@ -138,6 +158,13 @@ private enum Smoke {{
     // Exercise the actual welcome entry point through a real OperationQueue.
     // Hold the main thread until its operation has completed; a weak operation
     // reference in the deferred callback is no longer a valid eligibility test.
+    let pipPlayer = PlayerCore()
+    let pipRequest = pipPlayer.beginMediaPreparation(directURL)
+    pipPlayer.mainWindow.hasPendingPiPEntry = true
+    RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+    precondition(pipPlayer.presentedURLs.isEmpty, "PiP must wait for the video surface")
+    pipPlayer.abandonMediaPreparation(pipRequest)
+
     let queuePlayer = PlayerCore()
     let welcomeWindow = Welcome(player: queuePlayer)
     welcomeWindow.open(welcomeURL)

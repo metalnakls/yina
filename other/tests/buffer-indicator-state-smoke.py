@@ -29,7 +29,7 @@ final class Window {
  func seekStateDidChange() { changes += 1 }
 }
 final class Player {
- var transport = PlaybackTransport(), isWaitingForRemoteMedia = false, isWaitingForPlayback = false
+ var mediaPreparationPending = false, transport = PlaybackTransport(), isWaitingForRemoteMedia = false, isWaitingForPlayback = false
  let info = Info(), mainWindow = Window(), playbackControls = Controls()
  // ACTIVITY
  func update() { publishPlaybackActivity() }
@@ -45,7 +45,9 @@ final class OSC {
 @main struct Test {
  static func main() {
   let osc = OSC(), p = osc.player
-  p.info.isRemotePlayback = true; p.transport.isOpening = true; p.update()
+  p.mediaPreparationPending = true; p.update()
+  precondition(p.playbackControls.button.showsActivity)
+  p.mediaPreparationPending = false; p.transport.isOpening = true; p.update()
   precondition(p.playbackControls.button == .buffering(.pause))
   osc.seekStateDidChange(); precondition(osc.visible && !osc.timer)
   p.transport.isOpening = false; p.info.pausedForCache = true; p.update()

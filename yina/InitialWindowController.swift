@@ -607,7 +607,14 @@ class InitialWindowController: NSWindowController {
         self.showFolderGeneration = generation
         if let identity = self.pendingShowFolderResume {
           self.pendingShowFolderResume = nil
-          self.resumeShowFolder(identity: identity)
+          if let token = self.pendingMediaPreparationToken, let player = self.player {
+            self.pendingMediaPreparationToken = nil
+            if !cards.contains(where: { $0.identityPath == identity }) {
+              player.abandonMediaPreparation(token)
+            } else if player.completeMediaPreparation(token) {
+              self.resumeShowFolder(identity: identity)
+            }
+          }
         }
         self.reloadRecents()
 
@@ -700,7 +707,9 @@ class InitialWindowController: NSWindowController {
   private func resumeShowFolder(identity: String) {
     // A snapshot can be visible before playback history has refreshed the card.
     guard showFolderGeneration == coordinator.currentGeneration else {
+      guard let card = showFolders.first(where: { $0.identityPath == identity }) else { return }
       pendingShowFolderResume = identity
+      pendingMediaPreparationToken = player?.beginMediaPreparation(card.resumeURL)
       return
     }
     guard let show = showFolders.first(where: { $0.identityPath == identity }) else { return }

@@ -734,7 +734,7 @@ class MainWindowController: PlayerWindowController {
     // Materialize the SwiftUI surfaces before mpv initializes its video layer.
     window.contentView?.layoutSubtreeIfNeeded()
     player.initVideo()
-    player.recordMediaOpeningStage("renderer ready")
+    player.recordMediaOpeningStage("renderer initialization requested")
     videoView.postsFrameChangedNotifications = true
 
     // osc views
@@ -1834,6 +1834,7 @@ class MainWindowController: PlayerWindowController {
   /// - Parameter notification: A notification named
   ///     [willEnterFullScreenNotification](https://developer.apple.com/documentation/appkit/nswindow/willenterfullscreennotification).
   func windowWillEnterFullScreen(_ notification: Notification) {
+    player.recordMediaOpeningStage("fullscreen will enter")
     log("Entering full screen mode")
     // When playback is paused the display link is stopped in order to avoid wasting energy on
     // needless processing. It must be running while transitioning to full screen mode.
@@ -1868,6 +1869,7 @@ class MainWindowController: PlayerWindowController {
   /// - Parameter notification: A notification named
   ///     [didEnterFullScreenNotification](https://developer.apple.com/documentation/appkit/nswindow/didenterfullscreennotification).
   func windowDidEnterFullScreen(_ notification: Notification) {
+    player.recordMediaOpeningStage("fullscreen did enter")
     log("Entered full screen mode")
     fsState.finishAnimating()
     wasFullscreenOnActiveSpace = window?.isOnActiveSpace == true

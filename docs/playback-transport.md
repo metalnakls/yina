@@ -22,6 +22,8 @@ explicit pause. The remote-recovery hook restores file-local start and track
 options before continuing, and a successful reconnect leaves the recovered
 position paused.
 
+The player window opens while media preparation runs. With fullscreen-on-open enabled the transition starts before mpv loads metadata or seeks. Short clips follow the same presentation preference and retain automatic looping. A direct PiP launch waits for a playable surface.
+
 Folder enumeration, subtitle matching and the initial Now Playing metadata update begin once the output is ready and the transport has submitted the playback command. A file switch invalidates the previous folder scan immediately.
 
 ## Playback button

@@ -214,16 +214,6 @@ class OpenURLWindowController: NSWindowController, NSWindowDelegate {
     }
   }
 
-  func showLoadingScreen(playerCore: PlayerCore) {
-    _ = window
-    viewModel.isLoading = true
-    window?.makeFirstResponder(nil)
-    self.playerCore = playerCore
-    loadingURL = playerCore.info.currentURL?.absoluteString
-    NSApp.activate()
-    showWindow(self)
-  }
-
   func failedToLoadURL() {
     guard isWindowLoaded && window?.isVisible == true else { return }
     let failedURL = loadingURL ?? ""
@@ -284,6 +274,7 @@ class OpenURLWindowController: NSWindowController, NSWindowDelegate {
                                   server: host,
                                   port: url.port)
       }
+      loadingURL = viewModel.urlText
       viewModel.isLoading = true
       window?.makeFirstResponder(nil)
       let playerCore = PlayerCore.activeOrNewForMenuAction(isAlternative: isAlternativeAction)

@@ -10,6 +10,7 @@ import Cocoa
 #if IINA_ENABLE_METAL_RENDERER
 import CoreImage
 import Metal
+import os.log
 
 /// Metal-backed video layer for libmpv's gpu-next renderer.
 ///
@@ -52,6 +53,20 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
 
   @Atomic var pipTrace: PiPTransitionTrace? = nil
   @Atomic var resumeTrace: PiPTransitionTrace? = nil
+
+  private static let openingLog = OSLog(subsystem: "tsmc.yina", category: "MediaOpening")
+  @Atomic private var pendingOpeningFramePlayer: Int? = nil
+  private struct OpeningProbe {
+    let playerNumber: Int
+    let started: CFTimeInterval
+  }
+  @Atomic private var openingProbe: OpeningProbe? = nil
+
+  /// Record one actual Metal presentation and eligibility changes after each open.
+  func traceNextOpeningFrame(playerNumber: Int) {
+    pendingOpeningFramePlayer = playerNumber
+    openingProbe = OpeningProbe(playerNumber: playerNumber, started: CACurrentMediaTime())
+  }
 
   private struct PresentationEligibility {
     var hasTarget = false
@@ -116,9 +131,17 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
     let hostCanPresent = videoView?.isPresentedInSystemPiP == true ||
       (window?.isVisible == true && window?.occlusionState.contains(.visible) == true)
     let visible = hasTarget && !isHidden && videoView?.isHiddenOrHasHiddenAncestor == false && hostCanPresent
-    let wasVisible = presentationEligibility.visible
+    let previous = presentationEligibility
     presentationEligibility = PresentationEligibility(hasTarget: hasTarget, visible: visible)
-    if visible && !wasVisible { update(force: true) }
+    if let probe = openingProbe, CACurrentMediaTime() - probe.started < 15,
+       previous.hasTarget != hasTarget || previous.visible != visible {
+      os_log("player=%{public}d stage=presentation eligibility target=%{public}d visible=%{public}d windowVisible=%{public}d windowOccluded=%{public}d layerHidden=%{public}d viewHidden=%{public}d",
+             log: Self.openingLog, type: .default, probe.playerNumber,
+             hasTarget ? 1 : 0, visible ? 1 : 0, window?.isVisible == true ? 1 : 0,
+             window?.occlusionState.contains(.visible) == true ? 0 : 1, isHidden ? 1 : 0,
+             videoView?.isHiddenOrHasHiddenAncestor == true ? 1 : 0)
+    }
+    if visible && !previous.visible { update(force: true) }
   }
 
   override init(layer: Any) {
@@ -161,6 +184,18 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
     }
     recordDrawable(pip)
     recordDrawable(resume)
+    let openingPlayer = $pendingOpeningFramePlayer.withLock { pending -> Int? in
+      guard drawable != nil else { return nil }
+      let player = pending
+      pending = nil
+      return player
+    }
+    if let openingPlayer, let drawable {
+      os_log("player=%{public}d stage=first drawable acquired", log: Self.openingLog, type: .default, openingPlayer)
+      drawable.addPresentedHandler { _ in
+        os_log("player=%{public}d stage=first drawable presented", log: Self.openingLog, type: .default, openingPlayer)
+      }
+    }
     let pending = snapshotLock.withLock { () -> SnapshotRequest? in
       guard drawable != nil else { return nil }
       let pending = pendingSnapshot

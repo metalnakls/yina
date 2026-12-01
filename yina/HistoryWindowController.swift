@@ -244,9 +244,9 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
     let urls = availableEntries(for: ids).map(\.url)
     guard !urls.isEmpty else { return }
     if newWindow {
-      PlayerCore.newPlayerCore.openURLs(urls, shouldAutoLoad: false)
+      PlayerCore.newPlayerCore.openURLsAsync(urls, shouldAutoLoad: false)
     } else {
-      PlayerCore.active.openURLs(urls, shouldAutoLoad: false)
+      PlayerCore.active.openURLsAsync(urls, shouldAutoLoad: false)
     }
   }
 

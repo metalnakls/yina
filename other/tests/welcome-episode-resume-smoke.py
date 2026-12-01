@@ -14,7 +14,10 @@ struct Identifier { let rawValue: String }
 struct NSButton { let identifier: Identifier? }
 struct Episode { let identityPath: String; let resumeURL: String }
 final class Coordinator { var currentGeneration = 1 }
+final class Player { func beginMediaPreparation(_ url: String) -> UInt64 { 1 } }
 final class Welcome {
+  let player: Player? = Player()
+  var pendingMediaPreparationToken: UInt64?
   let coordinator = Coordinator()
   var showFolderGeneration = 0
   var pendingShowFolderResume: String?
@@ -27,7 +30,7 @@ let welcome = Welcome()
 let card = NSButton(identifier: Identifier(rawValue: "show"))
 welcome.openShowFolderCard(card)
 precondition(welcome.opened.isEmpty, "Opened the stale snapshot episode")
-precondition(welcome.pendingShowFolderResume == "show")
+precondition(welcome.pendingShowFolderResume == "show" && welcome.pendingMediaPreparationToken != nil)
 welcome.showFolders = [Episode(identityPath: "show", resumeURL: "S08E10")]
 welcome.showFolderGeneration = welcome.coordinator.currentGeneration
 welcome.openShowFolderCard(card)

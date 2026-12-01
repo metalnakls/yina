@@ -1,90 +1,68 @@
 #!/usr/bin/env python3
-"""Exercise PlayerCore's production fullscreen sync against short-file startup."""
-import pathlib
+"""Exercise the production immediate-open and fullscreen synchronization paths."""
+from pathlib import Path
 import subprocess
 import tempfile
 
+root = Path(__file__).resolve().parents[2]
+source = (root / "yina/PlayerCore.swift").read_text()
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-source = (ROOT / "yina/PlayerCore.swift").read_text()
 
-
-def extract_method(name: str) -> str:
-    start = source.index(f"func {name}(")
+def method(signature):
+    start = source.index(signature)
     opening = source.index("{", start)
     depth = 0
     for index in range(opening, len(source)):
-        if source[index] == "{":
-            depth += 1
+        if source[index] == "{": depth += 1
         elif source[index] == "}":
             depth -= 1
-            if depth == 0:
-                return source[start:index + 1]
-    raise AssertionError(f"Unclosed production method: {name}")
+            if depth == 0: return source[start:index + 1]
+    raise AssertionError(signature)
 
 
-fullscreen_changed = extract_method("fullscreenChanged")
-check_unsynced = extract_method("checkUnsyncedWindowOptions")
-apply_fullscreen_on_open = extract_method("applyFullScreenWhenOpenPreference")
-
-assert "keepCurrentFileWindowed = isManuallyOpenedShortFile" in source
+present = method("private func presentOpeningWindow(")
+fullscreen_changed = method("func fullscreenChanged(")
+check_unsynced = method("private func checkUnsyncedWindowOptions(")
 assert "duration < Self.shortFileLoopThreshold" in source
-notify_video_size = source[source.index("func notifyWindowVideoSizeChanged()"):]
-assert "applyFullScreenWhenOpenPreference()" in notify_video_size
+assert "configureLoopModeForLoadedFile(shouldLoop: isManuallyOpenedShortFile)" in source
+assert "isManuallyOpenedShortFile && !requestedOpeningFullscreen" in source
 
 swift = r'''
 import Foundation
 
-enum MPVOption {
-  enum Window {
-    static let fullscreen = "fullscreen"
-    static let ontop = "ontop"
-  }
-}
-
+enum MPVOption { enum Window { static let fullscreen = "fullscreen"; static let ontop = "ontop" } }
 enum Preference {
-  enum Key { case fullScreenWhenOpen }
-  static var fullScreenWhenOpen = false
-  static func bool(for key: Key) -> Bool { fullScreenWhenOpen }
+  enum Key { case fullScreenWhenOpen, showExtensions }
+  static var fullScreenWhenOpen = true
+  static func bool(for key: Key) -> Bool { key == .fullScreenWhenOpen ? fullScreenWhenOpen : true }
 }
-
 struct PlaybackState { var active = true }
 final class PlaybackInfo { var state = PlaybackState() }
-
+struct Transport { var isOpening = true }
 enum StubValue { case flag(Bool) }
 final class StubMPV {
   private(set) var flags = [String: Bool]()
-  func getFlag(_ name: String) -> Bool { flags[name, default: false] }
-  func setFlag(_ name: String, _ value: Bool) { flags[name] = value }
-  func setAsync(_ name: String, _ value: StubValue) {
-    if case .flag(let value) = value { flags[name] = value }
-  }
+  func setAsync(_ name: String, _ value: StubValue) { if case .flag(let value) = value { flags[name] = value } }
 }
-
+final class NativeWindow { var isVisible = false; var title = "" }
 final class StubWindow {
-  enum FullScreenState {
-    case windowed
-    case fullscreen
-    case animating(toFullscreen: Bool)
-
+  enum FS {
+    case windowed, fullscreen, animating(toFullscreen: Bool)
     var isFullscreen: Bool {
-      switch self {
-      case .fullscreen: true
-      case .animating(let toFullscreen): toFullscreen
-      case .windowed: false
-      }
+      switch self { case .windowed: false; case .fullscreen: true; case .animating(let target): target }
     }
   }
-
+  enum PiP { case notInPIP, inPIP }
+  var window: NativeWindow? = NativeWindow()
+  var fsState = FS.windowed
+  var hasPendingPiPEntry = false
+  var pipStatus = PiP.notInPIP
+  var pendingShow = true
   var loaded = true
-  var fsState = FullScreenState.windowed
-  var isFullscreen: Bool {
-    get { fsState.isFullscreen }
-    set { fsState = newValue ? .fullscreen : .windowed }
-  }
   var isOntop = false
   var toggleCount = 0
-
+  var shows = 0
+  func showWindow(_ sender: Any) { shows += 1; window?.isVisible = true }
   func toggleWindowFullScreen() {
     toggleCount += 1
     switch fsState {
@@ -93,100 +71,62 @@ final class StubWindow {
     case .animating: break
     }
   }
-  func finishFullscreenTransition() {
-    switch fsState {
-    case .animating(let toFullscreen): fsState = toFullscreen ? .fullscreen : .windowed
-    case .windowed, .fullscreen: break
-    }
-  }
-  func setWindowFloatingOnTop(_ value: Bool, updateOnTopStatus: Bool) {
-    isOntop = value
-  }
+  func setWindowFloatingOnTop(_ value: Bool, updateOnTopStatus: Bool) { isOntop = value }
 }
-
 final class PlayerCoreHarness {
   let mainWindow = StubWindow()
   let info = PlaybackInfo()
   let mpv = StubMPV()
-  var keepCurrentFileWindowed = true
-
-  __FULLSCREEN_CHANGED__
-
-  __CHECK_UNSYNCED__
-
-  __APPLY_FULLSCREEN_ON_OPEN__
+  var transport = Transport()
+  var requestedOpeningFullscreen = false
+  var keepCurrentFileWindowed = false
+  func recordMediaOpeningStage(_ stage: String) {}
+  func publishPlaybackActivity() {}
+  __PRESENT__
+  __FULLSCREEN__
+  __SYNC__
+  func present(_ url: URL) { presentOpeningWindow(url) }
+  func sync(_ fs: Bool) { checkUnsyncedWindowOptions(fullscreen: fs, ontop: false) }
 }
+let short = PlayerCoreHarness()
+short.present(URL(fileURLWithPath: "/tmp/short.mkv"))
+precondition(short.mainWindow.shows == 1 && short.mainWindow.window?.title == "short.mkv")
+precondition(short.requestedOpeningFullscreen && short.mainWindow.toggleCount == 1,
+             "short videos must follow fullscreen-on-open before file loading")
+short.sync(false)
+short.fullscreenChanged(false)
+precondition(short.mainWindow.toggleCount == 1, "stale mpv fullscreen state reversed startup")
+short.mainWindow.fsState = .fullscreen
+short.fullscreenChanged(true)
+short.mainWindow.toggleWindowFullScreen()
+short.fullscreenChanged(false)
+precondition(short.mainWindow.toggleCount == 2, "manual fullscreen exit was reversed")
+short.mainWindow.fsState = .windowed
+short.fullscreenChanged(false)
+precondition(short.mainWindow.toggleCount == 2, "finished manual exit was reversed")
+short.transport.isOpening = false
+short.fullscreenChanged(true)
+precondition(short.mainWindow.toggleCount == 3, "later manual enter stopped working")
+let pip = PlayerCoreHarness()
+pip.mainWindow.hasPendingPiPEntry = true
+pip.present(URL(fileURLWithPath: "/tmp/clip.mkv"))
+precondition(pip.mainWindow.shows == 0 && pip.mainWindow.toggleCount == 0, "pending PiP showed a source window")
+pip.mainWindow.hasPendingPiPEntry = false
+pip.mainWindow.pipStatus = .inPIP
+pip.present(URL(fileURLWithPath: "/tmp/clip.mkv"))
+precondition(pip.mainWindow.shows == 0 && pip.mainWindow.toggleCount == 0, "active PiP showed a source window")
+Preference.fullScreenWhenOpen = false
+let windowed = PlayerCoreHarness()
+windowed.present(URL(fileURLWithPath: "/tmp/clip.mkv"))
+precondition(windowed.mainWindow.shows == 1 && windowed.mainWindow.toggleCount == 0)
+print("PASS: immediate open honors fullscreen, PiP and later manual transitions; short-file looping remains")
+'''.replace("__PRESENT__", present).replace("__FULLSCREEN__", fullscreen_changed).replace("__SYNC__", check_unsynced)
 
-let player = PlayerCoreHarness()
-player.checkUnsyncedWindowOptions(fullscreen: player.mpv.getFlag(MPVOption.Window.fullscreen), ontop: false)
-precondition(!player.mainWindow.isFullscreen, "Short file must remain windowed at load")
-precondition(!player.mpv.getFlag(MPVOption.Window.fullscreen), "Startup fullscreen must be cleared")
-Preference.fullScreenWhenOpen = true
-player.applyFullScreenWhenOpenPreference()
-precondition(!player.mainWindow.isFullscreen, "Short-file policy must suppress fullScreenWhenOpen")
-precondition(!player.keepCurrentFileWindowed, "Startup window policy must be consumed after load")
-
-// Manual enter and exit transitions update mpv to the native animation target; PlayerCore must not reverse them.
-player.mainWindow.toggleWindowFullScreen()
-player.mpv.setFlag(MPVOption.Window.fullscreen, true)
-player.fullscreenChanged(player.mpv.getFlag(MPVOption.Window.fullscreen))
-precondition(player.mainWindow.toggleCount == 1, "Manual fullscreen entry must not be reversed")
-if case .animating(toFullscreen: true) = player.mainWindow.fsState {} else {
-  preconditionFailure("Manual fullscreen entry target must remain active")
-}
-player.mainWindow.finishFullscreenTransition()
-player.mainWindow.toggleWindowFullScreen()
-player.mpv.setFlag(MPVOption.Window.fullscreen, false)
-player.fullscreenChanged(player.mpv.getFlag(MPVOption.Window.fullscreen))
-precondition(player.mainWindow.toggleCount == 2, "Manual fullscreen exit must not be reversed")
-if case .animating(toFullscreen: false) = player.mainWindow.fsState {} else {
-  preconditionFailure("Manual fullscreen exit target must remain windowed")
-}
-player.mainWindow.finishFullscreenTransition()
-precondition(!player.mainWindow.isFullscreen, "Manual fullscreen exit must finish windowed")
-
-// A short file opened while the native window is fullscreen must exit and clear mpv's flag.
-let alreadyFullscreen = PlayerCoreHarness()
-alreadyFullscreen.mainWindow.fsState = .fullscreen
-alreadyFullscreen.mpv.setFlag(MPVOption.Window.fullscreen, true)
-alreadyFullscreen.checkUnsyncedWindowOptions(fullscreen: alreadyFullscreen.mpv.getFlag(MPVOption.Window.fullscreen), ontop: false)
-precondition(!alreadyFullscreen.mpv.getFlag(MPVOption.Window.fullscreen), "Startup must clear mpv fullscreen")
-if case .animating(toFullscreen: false) = alreadyFullscreen.mainWindow.fsState {} else {
-  preconditionFailure("Startup must request exit from native fullscreen")
-}
-alreadyFullscreen.mainWindow.finishFullscreenTransition()
-precondition(!alreadyFullscreen.mainWindow.isFullscreen, "Short-file startup must finish windowed")
-
-// Longer files retain the existing automatic-fullscreen preference.
-let longerFile = PlayerCoreHarness()
-longerFile.keepCurrentFileWindowed = false
-longerFile.applyFullScreenWhenOpenPreference()
-if case .animating(toFullscreen: true) = longerFile.mainWindow.fsState {} else {
-  preconditionFailure("Non-short files must retain fullScreenWhenOpen")
-}
-
-// Ignore synchronization callbacks before the player window loads or while playback is idle.
-let unloaded = PlayerCoreHarness()
-unloaded.mainWindow.loaded = false
-unloaded.mpv.setFlag(MPVOption.Window.fullscreen, true)
-unloaded.fullscreenChanged(true)
-precondition(unloaded.mainWindow.toggleCount == 0, "Unloaded fullscreen sync must be ignored")
-let idle = PlayerCoreHarness()
-idle.info.state.active = false
-idle.mpv.setFlag(MPVOption.Window.fullscreen, true)
-idle.fullscreenChanged(true)
-precondition(idle.mainWindow.toggleCount == 0, "Idle fullscreen sync must be ignored")
-print("PASS: manually opened short files start windowed and respect later manual fullscreen")
-'''.replace("__FULLSCREEN_CHANGED__", fullscreen_changed).replace("__CHECK_UNSYNCED__", check_unsynced).replace(
-    "__APPLY_FULLSCREEN_ON_OPEN__", apply_fullscreen_on_open
-)
-
-with tempfile.TemporaryDirectory(prefix="yina-short-file-fullscreen-") as directory:
-    source_path = pathlib.Path(directory) / "main.swift"
-    binary_path = pathlib.Path(directory) / "probe"
-    source_path.write_text(swift)
-    subprocess.run([
-        "xcrun", "swiftc", "-module-cache-path", "/private/tmp/yina-fullscreen-module-cache",
-        str(source_path), "-o", str(binary_path)
-    ], check=True)
-    subprocess.run([str(binary_path)], check=True)
+with tempfile.TemporaryDirectory(prefix="yina-fullscreen-smoke-", dir="/private/tmp") as directory:
+    subprocess.run(["tmutil", "addexclusion", directory], check=True)
+    subprocess.run(["tmutil", "isexcluded", directory], check=True)
+    path = Path(directory) / "main.swift"
+    path.write_text(swift)
+    binary = Path(directory) / "probe"
+    subprocess.run(["xcrun", "swiftc", "-module-cache-path", directory, str(path), "-o", str(binary)], check=True)
+    subprocess.run([str(binary)], check=True)
