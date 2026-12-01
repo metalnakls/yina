@@ -20,6 +20,8 @@ Change a resting glyph in `PlaybackButtonState.Action.symbol`. The seeking branc
 
 Holding Command while launching YINA or reopening it with no visible windows opens the newest playback-history entry through the History window’s usual playback and resume path. An explicit file open takes priority. An empty history uses the configured launch action.
 
+The Settings command opens Quick Settings. The legacy settings host is scoped to the Key Bindings and Plugins windows.
+
 ## Implementation steps
 
 1. **Record the current behavior.** Identify the system controls, window chrome,

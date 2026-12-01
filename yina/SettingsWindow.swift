@@ -20,19 +20,6 @@ fileprivate extension NSView {
 }
 
 class SettingsWindow: CommonWindow {
-  static let `default`: SettingsWindow = SettingsWindow([
-    SettingsPageGeneral(),
-    SettingsPageUI(),
-    SettingsPageVideo(),
-    SettingsPageAudio(),
-    SettingsPageSubtitles(),
-    SettingsPageNetwork(),
-    SettingsPageControl(),
-    SettingsPageKeyBindings(),
-    SettingsPageAdvanced(),
-    SettingsPagePlugin(),
-    SettingsPageUtilities(),
-  ].filter { IINA_ENABLE_PLUGIN_SYSTEM || !($0 is SettingsPagePlugin) })
   static let keyBindings = SettingsWindow([SettingsPageKeyBindings()])
   static let plugins = SettingsWindow([SettingsPagePlugin()])
 
@@ -229,7 +216,7 @@ class SettingsWindow: CommonWindow {
   }
 
   func show() {
-    if !AppEnvironment.isCleanStart { self.setFrameAutosaveName(pages.first is SettingsPagePlugin ? "YINAPluginsWindow" : pages.count == 1 ? "YINAKeyBindingsWindow" : "YINAPreferenceWindowV2") }
+    if !AppEnvironment.isCleanStart { self.setFrameAutosaveName(pages.first is SettingsPagePlugin ? "YINAPluginsWindow" : "YINAKeyBindingsWindow") }
     self.makeKeyAndOrderFront(nil)
   }
 

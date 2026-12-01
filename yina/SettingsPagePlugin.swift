@@ -38,7 +38,7 @@ class SettingsPagePlugin: SettingsPage {
   fileprivate lazy var installView: PluginInstallView = .init(page: self)
   fileprivate lazy var listView: PluginListView = .init(page: self)
   fileprivate lazy var updateView: PluginUpdateView = .init(page: self)
-  fileprivate lazy var pluginManager = PluginManager(window: SettingsWindow.default)
+  fileprivate lazy var pluginManager = PluginManager(window: SettingsWindow.plugins)
 
   override func content() -> [SettingsSection] {
     return sections {
