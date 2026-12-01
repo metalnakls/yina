@@ -198,7 +198,6 @@ class MenuController: NSObject, NSMenuDelegate {
   var pluginMenu: NSMenu!
   var pluginMenuItem: NSMenuItem!
   // Window
-  var inspector: NSMenuItem!
   var miniPlayer: NSMenuItem!
   var debugDump: NSMenuItem!
 
@@ -258,7 +257,6 @@ class MenuController: NSObject, NSMenuDelegate {
     increaseTextSize = menus.item("increaseTextSize")
     increaseVolume = menus.item("increaseVolume")
     increaseVolumeSlightly = menus.item("increaseVolumeSlightly")
-    inspector = menus.item("inspector")
     jumpTo = menus.item("jumpTo")
     jumpToBegin = menus.item("jumpToBegin")
     liveText = menus.item("liveText")
@@ -545,7 +543,6 @@ class MenuController: NSObject, NSMenuDelegate {
 
     // Window
 
-    inspector.action = #selector(MainMenuActionHandler.menuShowInspector(_:))
     miniPlayer.action = #selector(MainWindowController.menuSwitchToMiniPlayer(_:))
 
     debugDump.isAlternate = false

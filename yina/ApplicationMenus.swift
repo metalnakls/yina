@@ -414,7 +414,6 @@ final class ApplicationMenus {
           .item("Minimize", key: "m", action: "performMiniaturize:"),
           .item("Zoom", modifiers: [], action: "performZoom:"),
           .separator(),
-          .item("Inspector", binding: "inspector", key: "i"),
           .item("Log Viewer", key: "l", modifiers: [.control, .command], action: "showLogWindow:", target: .applicationDelegate, hidden: true),
           .separator(),
           .item("Bring All to Front", modifiers: [], action: "arrangeInFront:"),

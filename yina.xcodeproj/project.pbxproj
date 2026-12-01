@@ -115,7 +115,6 @@
 		A10F517E000000000000000B /* ApplicationMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10F517E000000000000000C /* ApplicationMain.swift */; };
 		A10F517E0000000000000019 /* SharedShowMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10F517E000000000000001A /* SharedShowMenu.swift */; };
 		A10F517E0000000000000009 /* ApplicationMenus.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10F517E000000000000000A /* ApplicationMenus.swift */; };
-		A10F517E0000000000000007 /* InspectorWindowViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10F517E0000000000000008 /* InspectorWindowViews.swift */; };
 		A10F517E0000000000000005 /* NewFilterSheetViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10F517E0000000000000006 /* NewFilterSheetViewController.swift */; };
 		A10F517E0000000000000003 /* FilterWindowViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10F517E0000000000000004 /* FilterWindowViews.swift */; };
         A1B2C3D40000000000000001 /* AppEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000002 /* AppEnvironment.swift */; };
@@ -186,7 +185,6 @@
 		843FFD4D1D5DAA01001F3A44 /* RoundedTextFieldCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 843FFD4C1D5DAA01001F3A44 /* RoundedTextFieldCell.swift */; };
 		844C59E71F7C143D008D1B00 /* CacheManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 844C59E61F7C143D008D1B00 /* CacheManager.swift */; };
 		844D72EF1E056E1400522E5E /* input.conf in Copy Configs */ = {isa = PBXBuildFile; fileRef = 84E745D81DFDE8C100588DED /* input.conf */; };
-		8450403D1E0A9EE20079C194 /* InspectorWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8450403B1E0A9EE20079C194 /* InspectorWindowController.swift */; };
 		845040401E0ACADD0079C194 /* MPVNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8450403F1E0ACADD0079C194 /* MPVNode.swift */; };
 		8451E6D92604AEFC009A15D7 /* Just in Frameworks */ = {isa = PBXBuildFile; productRef = 8451E6D82604AEFC009A15D7 /* Just */; };
 		8452DD851D3B956D008A543A /* Preference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8452DD841D3B956D008A543A /* Preference.swift */; };
@@ -598,7 +596,6 @@
 		A10F517E000000000000000C /* ApplicationMain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationMain.swift; sourceTree = "<group>"; };
 		A10F517E000000000000001A /* SharedShowMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedShowMenu.swift; sourceTree = "<group>"; };
 		A10F517E000000000000000A /* ApplicationMenus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationMenus.swift; sourceTree = "<group>"; };
-		A10F517E0000000000000008 /* InspectorWindowViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InspectorWindowViews.swift; sourceTree = "<group>"; };
 		A10F517E0000000000000006 /* NewFilterSheetViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewFilterSheetViewController.swift; sourceTree = "<group>"; };
 		A10F517E0000000000000004 /* FilterWindowViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterWindowViews.swift; sourceTree = "<group>"; };
         A1B2C3D40000000000000002 /* AppEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppEnvironment.swift; sourceTree = "<group>"; };
@@ -721,7 +718,6 @@
 		843B97AA1E82D3C100D07261 /* Base */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = Base; path = Base.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		843FFD4C1D5DAA01001F3A44 /* RoundedTextFieldCell.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = RoundedTextFieldCell.swift; sourceTree = "<group>"; xcLanguageSpecificationIdentifier = xcode.lang.swift; };
 		844C59E61F7C143D008D1B00 /* CacheManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CacheManager.swift; sourceTree = "<group>"; };
-		8450403B1E0A9EE20079C194 /* InspectorWindowController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = InspectorWindowController.swift; sourceTree = "<group>"; };
 		8450403F1E0ACADD0079C194 /* MPVNode.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MPVNode.swift; sourceTree = "<group>"; };
 		8452DD841D3B956D008A543A /* Preference.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = Preference.swift; sourceTree = "<group>"; };
 		845ABEAB1D4D19C000BFB15B /* MPVTrack.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MPVTrack.swift; sourceTree = "<group>"; };
@@ -1211,7 +1207,6 @@
 				EA2026110800000000000002 /* PiPTransitionState.swift */,
 				EA2026110800000000000004 /* PlaybackTransport.swift */,
 				A9F100000000000000000002 /* PiPTransitionTrace.swift */,
-				8450403B1E0A9EE20079C194 /* InspectorWindowController.swift */,
 				84E48D4C1E0F1090002C7A3F /* FilterWindowController.swift */,
 				8400D5C21E17C6D2006785F5 /* AboutWindowController.swift */,
 				E3BA79EC2131443A00529D99 /* OpenURLWindowController.swift */,
@@ -1421,7 +1416,6 @@
 				A10F517E000000000000000A /* ApplicationMenus.swift */,
 				A10F517E000000000000001A /* SharedShowMenu.swift */,
 				A10F517E000000000000000C /* ApplicationMain.swift */,
-				A10F517E0000000000000008 /* InspectorWindowViews.swift */,
 				A10F517E0000000000000006 /* NewFilterSheetViewController.swift */,
 				A10F517E0000000000000004 /* FilterWindowViews.swift */,
 				845E70B1210CB59D00D06C42 /* ScrollingTextField.swift */,
@@ -2016,7 +2010,6 @@
 				A10F517E0000000000000009 /* ApplicationMenus.swift in Sources */,
 				A10F517E0000000000000019 /* SharedShowMenu.swift in Sources */,
 				A10F517E000000000000000B /* ApplicationMain.swift in Sources */,
-				A10F517E0000000000000007 /* InspectorWindowViews.swift in Sources */,
 				A10F517E0000000000000005 /* NewFilterSheetViewController.swift in Sources */,
 				A10F517E0000000000000003 /* FilterWindowViews.swift in Sources */,
 				84791C8B1D405E9D0069E28A /* PlaybackInfo.swift in Sources */,
@@ -2109,7 +2102,6 @@
 				3415BC8A2FC82FD9003B3FBD /* TimePreviewView.swift in Sources */,
 				E318D90F2FE5C8690025DBC5 /* SidebarPlaylistPane.swift in Sources */,
 				8487BEC31D76A1AF00FD17B0 /* MenuController.swift in Sources */,
-				8450403D1E0A9EE20079C194 /* InspectorWindowController.swift in Sources */,
 				519CCABD2BFFAEF10079DCAF /* HardwareDecodeCapabilities.swift in Sources */,
 				E38BA1C0253E54F2000B551D /* JavascriptAPIGlobal.swift in Sources */,
 				E39A11FD240F176E00A67F9F /* StringEncodingName.swift in Sources */,

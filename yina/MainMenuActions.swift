@@ -34,11 +34,6 @@ class MainMenuActionHandler: NSResponder, NSMenuItemValidation {
     return info.state.loaded && info.hdrAvailable && (info.vid ?? 0) > 0
   }
 
-  @objc func menuShowInspector(_ sender: AnyObject) {
-    let inspector = AppDelegate.shared.inspector
-    inspector.showWindow(self)
-  }
-
   @objc func menuSavePlaylist(_ sender: NSMenuItem) {
     Utility.quickSavePanel(title: "Save to playlist", types: ["m3u8"], sheetWindow: player.currentWindow) { (url) in
       if url.isFileURL {
