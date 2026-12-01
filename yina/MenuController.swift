@@ -109,13 +109,11 @@ class MenuController: NSObject, NSMenuDelegate {
   var advancedScreenshot: NSMenuItem!
   var abLoop: NSMenuItem!
   var fileLoop: NSMenuItem!
-  var playlistPanel: NSMenuItem!
   var playlist: NSMenuItem!
   var playlistLoop: NSMenuItem!
   var playlistMenu: NSMenu!
   var nextMedia: NSMenuItem!
   var previousMedia: NSMenuItem!
-  var chapterPanel: NSMenuItem!
   var nextChapter: NSMenuItem!
   var previousChapter: NSMenuItem!
   var chapter: NSMenuItem!
@@ -216,7 +214,6 @@ class MenuController: NSObject, NSMenuDelegate {
     biggerSize = menus.item("biggerSize")
     chapter = menus.item("chapter")
     chapterMenu = menus.menu("chapterMenu")
-    chapterPanel = menus.item("chapterPanel")
     cropMenu = menus.menu("cropMenu")
     cycleAudioTracks = menus.item("cycleAudioTracks")
     cycleSubtitles = menus.item("cycleSubtitles")
@@ -280,7 +277,6 @@ class MenuController: NSObject, NSMenuDelegate {
     playlist = menus.item("playlist")
     playlistLoop = menus.item("playlistLoop")
     playlistMenu = menus.menu("playlistMenu")
-    playlistPanel = menus.item("playlistPanel")
     pluginMenu = menus.menu("pluginMenu")
     pluginMenuItem = menus.item("pluginMenuItem")
     previousChapter = menus.item("previousChapter")
@@ -381,8 +377,6 @@ class MenuController: NSObject, NSMenuDelegate {
     }
     refreshChapterVisibility()
     playlistLoop.action = #selector(MainMenuActionHandler.menuPlaylistLoop(_:))
-    playlistPanel.action = #selector(MainWindowController.menuShowPlaylistPanel(_:))
-    chapterPanel.action = #selector(MainWindowController.menuShowChaptersPanel(_:))
 
     nextMedia.action = #selector(MainMenuActionHandler.menuNextMedia(_:))
     previousMedia.action = #selector(MainMenuActionHandler.menuPreviousMedia(_:))
@@ -635,11 +629,6 @@ class MenuController: NSObject, NSMenuDelegate {
 
   private func updatePlaybackMenu() {
     let player = PlayerCore.active
-    let playlistPanelVisible = player.mainWindow.sidebars.isShowing(.playlist)
-    let isDisplayingPlaylist = playlistPanelVisible && player.mainWindow.sidebars.playlistView.currentTab == .playlist
-    playlistPanel?.title = isDisplayingPlaylist ? Constants.String.hidePlaylistPanel : Constants.String.playlistPanel
-    let isDisplayingChapters = playlistPanelVisible && player.mainWindow.sidebars.playlistView.currentTab == .chapters
-    chapterPanel?.title = isDisplayingChapters ? Constants.String.hideChaptersPanel : Constants.String.chaptersPanel
     pause.title = player.info.state == .paused ? Constants.String.resume : Constants.String.pause
     abLoop.state = player.isABLoopActive ? .on : .off
     let loopMode = player.getLoopMode()
@@ -1009,8 +998,6 @@ class MenuController: NSObject, NSMenuDelegate {
       (showCurrentFileInFinder, true, [YINACommand.showCurrentFileInFinder.rawValue], false, nil, nil),
       (deleteCurrentFile, true, [YINACommand.deleteCurrentFile.rawValue], false, nil, nil),
       (savePlaylist, true, [YINACommand.saveCurrentPlaylist.rawValue], false, nil, nil),
-      (playlistPanel, true, [YINACommand.playlistPanel.rawValue], false, nil, nil),
-      (chapterPanel, true, [YINACommand.chapterPanel.rawValue], false, nil, nil),
       (findOnlineSub, true, [YINACommand.findOnlineSubs.rawValue], false, nil, nil),
       (saveDownloadedSub, true, [YINACommand.saveDownloadedSub.rawValue], false, nil, nil),
       (flip, true, [YINACommand.flip.rawValue], false, nil, nil),

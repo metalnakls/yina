@@ -17,8 +17,6 @@ enum YINACommand: String {
   case audioPanel = "audio-panel"
   case videoPanel = "video-panel"
   case subPanel = "sub-panel"
-  case playlistPanel = "playlist-panel"
-  case chapterPanel = "chapter-panel"
 
   case liveText = "live-text"
 

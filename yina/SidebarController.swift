@@ -24,7 +24,6 @@ class SidebarController: NSObject {
   enum ViewType {
     case hidden
     case settings
-    case playlist
     case plugins
   }
 
@@ -106,20 +105,18 @@ class SidebarController: NSObject {
 
   // MARK: - Embedded view controllers
 
-  lazy var playlistView = PlaylistViewController(mainWindow: mainWindow)
   lazy var pluginView = PluginViewController(mainWindow: mainWindow)
 
   private func viewController(for viewType: ViewType) -> SidebarViewController? {
     switch viewType {
     case .settings: nil
-    case .playlist: playlistView
     case .plugins: pluginView
     case .hidden: nil
     }
   }
 
   private var viewControllers: [SidebarViewController] {
-    [playlistView, pluginView]
+    [pluginView]
   }
 
   // MARK: - Layout setup (called from windowDidLoad)

@@ -3,7 +3,7 @@
 YINA reads Glass's per-writer transfer snapshots within `.yina/`, identified by
 `.yina/show.json`. Recognized old root `.yina.json` inventories and descriptors
 migrate into that folder without losing identity or inventory bytes. Discovery and bounded local-file
-checks run on a utility operation queue. Results from another loaded file are
+checks run in the background. Results from another loaded file are
 discarded. Reading the inventory never changes the mpv playlist or its order.
 
 Each manifest is capped at 10 MiB and the combined catalog at 20,000 records.
@@ -18,8 +18,8 @@ and a matching regular-file size. A sparse file's existence or size alone is
 never evidence of completeness. Completion is independent of `wanted`; partial
 bytes do not imply active downloading.
 
-Unavailable Episodes stays separate from the playable queue. Its native context
-menu can save an exact, fresh episode request for Glass. Status distinguishes
+**File → Shared Show → Request Download in Glass** lists missing or incomplete
+episodes. Selecting an eligible episode saves its request for Glass. Status distinguishes
 saving, waiting, acceptance and failure. Retry and withdrawal are explicit actions;
 Glass acceptance does not establish downloaded completeness. See [Shared shows](shared-shows.md)
 for progress, requests, and explicit watch-together controls.

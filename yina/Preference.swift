@@ -208,7 +208,6 @@ struct Preference {
     static let subtitleLanguagePairs = Key("subtitleLanguagePairs")
 
     static let sidebarSettingsDisplayAtLeading = Key("sidebarSettingsDisplayAtLeading")
-    static let sidebarPlaylistDisplayAtLeading = Key("sidebarPlaylistDisplayAtLeading")
     static let sidebarPluginsDisplayAtLeading = Key("sidebarPluginsDisplayAtLeading")
 
     // Codec
@@ -894,8 +893,7 @@ struct Preference {
 
   enum ToolBarButton: Int, CustomStringConvertible {
     case settings = 0
-    case playlist
-    case pip
+    case pip = 2
     case fullScreen
     case subTrack = 5
     case screenshot = 6
@@ -906,7 +904,6 @@ struct Preference {
     var description: String {
       switch self {
       case .settings: "settings"
-      case .playlist: "playlist"
       case .pip: "pip"
       case .fullScreen: "fullScreen"
       case .subTrack: "subTrack"
@@ -925,7 +922,6 @@ struct Preference {
     func image() -> NSImage {
       switch self {
       case .settings: return makeSymbol(["gearshape"])
-      case .playlist: return makeSymbol(["list.bullet.rectangle", "list.bullet"])
       case .pip: return makeSymbol(["pip.enter"], size: 13.5)
       case .fullScreen: return makeSymbol(["arrow.up.backward.and.arrow.down.forward.rectangle", "arrow.up.left.and.arrow.down.right"])
       case .subTrack: return makeSymbol(["captions.bubble.fill"])
@@ -939,7 +935,6 @@ struct Preference {
     func alternateImage() -> NSImage? {
       switch self {
       case .settings: return makeSymbol(["gearshape.fill"])
-      case .playlist: return makeSymbol(["list.bullet.rectangle.fill", "list.bullet"])
       case .pip: return makeSymbol(["pip.exit"], size: 13.5)
       case .fullScreen: return makeSymbol(["arrow.down.forward.and.arrow.up.backward.rectangle", "arrow.down.right.and.arrow.up.left"])
       case .plugins: return makeSymbol(["puzzlepiece.extension.fill", "puzzlepiece.fill"], size: 13.5)
@@ -952,7 +947,6 @@ struct Preference {
       let key: String
       switch self {
       case .settings: key = "settings"
-      case .playlist: key = "playlist"
       case .pip: key = "pip"
       case .fullScreen: key = "full_screen"
       case .subTrack: key = "sub_track"
@@ -1099,7 +1093,7 @@ struct Preference {
     .oscDissolveEasing: 3,
     .oscDissolveOvershoot: Float(0),
     .enableControlBarAutoHide: true,
-    .controlBarToolbarButtons: [ToolBarButton.plugins.rawValue, ToolBarButton.pip.rawValue, ToolBarButton.playlist.rawValue, ToolBarButton.settings.rawValue],
+    .controlBarToolbarButtons: [ToolBarButton.plugins.rawValue, ToolBarButton.pip.rawValue, ToolBarButton.settings.rawValue],
     .showOSCVolumeControls: true,
     .oscPosition: OSCPosition.floating.rawValue,
     .disablePlaySliderScrolling: false,
@@ -1171,7 +1165,6 @@ struct Preference {
     .subtitleLanguagePairs: [String: String](),
 
     .sidebarSettingsDisplayAtLeading: false,
-    .sidebarPlaylistDisplayAtLeading: true,
     .sidebarPluginsDisplayAtLeading: true,
 
     .videoThreads: 0,

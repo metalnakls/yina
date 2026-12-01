@@ -51,8 +51,6 @@ class KeyBindingDataLoader {
     KBI("video-panel", type: .yinaCmd),
     KBI("audio-panel", type: .yinaCmd),
     KBI("sub-panel", type: .yinaCmd),
-    KBI("playlist-panel", type: .yinaCmd),
-    KBI("chapter-panel", type: .yinaCmd),
     KBI.separator(),
     KBI("open-file", type: .yinaCmd),
     KBI("open-url", type: .yinaCmd),

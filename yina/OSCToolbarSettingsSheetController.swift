@@ -187,7 +187,7 @@ class OSCToolbarSettingsSheetController: NSWindowController, OSCToolbarCurrentIt
     currentItemsView.currentItemsViewDelegate = self
     currentItemsView.initItems(fromItems: OSCToolbarConfiguration.items)
 
-    var allButtonTypes: [Preference.ToolBarButton] = [.volume, .settings, .playlist, .pip, .fullScreen, .subTrack, .screenshot, .plugins]
+    var allButtonTypes: [Preference.ToolBarButton] = [.volume, .settings, .pip, .fullScreen, .subTrack, .screenshot, .plugins]
     allButtonTypes.append(.liveText)
     for type in allButtonTypes {
       let itemViewController = OSCToolbarDraggingItemViewController(buttonType: type)

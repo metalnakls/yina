@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile production sidebar menu methods into a small native AppKit fixture."""
+"""Compile the production Shared Show menu into a small native AppKit fixture."""
 
 from pathlib import Path
 import os
@@ -8,30 +8,8 @@ import tempfile
 
 
 repo = Path(__file__).resolve().parents[2]
-source = (repo / "yina/SidebarPlaylistPane.swift").read_text()
-menu_source = (repo / "yina/SharedShowMenu.swift").read_text()
-menu_content = menu_source
+menu_content = (repo / "yina/SharedShowMenu.swift").read_text()
 
-
-def method(name: str) -> str:
-    marker = f"  private func {name}("
-    start = source.index(marker)
-    opening = source.index("{", start)
-    depth = 0
-    for index in range(opening, len(source)):
-        if source[index] == "{":
-            depth += 1
-        elif source[index] == "}":
-            depth -= 1
-            if depth == 0:
-                return source[start : index + 1]
-    raise AssertionError(f"unterminated production method: {name}")
-
-
-methods = "\n\n".join(
-    method(name)
-    for name in ("updateSharedShowButton",)
-)
 rounding_source = (repo / "yina/Extensions.swift").read_text()
 rounding_start = rounding_source.index("  func roundedHalfDown() -> Double {")
 rounding_end = rounding_source.index("\n  }", rounding_start) + len("\n  }")
@@ -76,6 +54,7 @@ final class SharedShowSession {
   func resume(_ record: SharedShowStore.Progress) { calls.append("resume") }
   func retryRequest() { calls.append("retry") }
   func withdrawRequest() { calls.append("withdraw") }
+  func request(_ episode: ShowEpisodeIndexReader.Episode, snapshot: ShowEpisodeIndexReader.Snapshot) { calls.append("request") }
 }
 
 @MainActor final class DialogAlert {
@@ -115,34 +94,11 @@ ROUNDING_METHOD
 
 MENU_CONTENT
 
-final class SidebarPlaylistPane: NSView {
-  let player: PlayerCore
-  private let sharedShowButton = NSPopUpButton(frame: .zero, pullsDown: true)
-
-  init(player: PlayerCore) {
-    self.player = player
-    super.init(frame: .zero)
-    sharedShowButton.menu = NSMenu()
-    sharedShowButton.addItem(withTitle: "Shared Show")
-  }
-  required init?(coder: NSCoder) { fatalError("unused") }
-
-  @objc private func leaveWatchTogether(_ sender: NSMenuItem) {}
-  @objc private func enableSharedShow(_ sender: NSMenuItem) {}
-  @objc private func hostWatchTogether(_ sender: NSMenuItem) {}
-  @objc private func followSharedViewer(_ sender: NSMenuItem) {}
-  @objc private func resumeSharedPosition(_ sender: NSMenuItem) {}
-  @objc private func retryDownloadRequest(_ sender: NSMenuItem) {}
-  @objc private func withdrawDownloadRequest(_ sender: NSMenuItem) {}
-
-PRODUCTION_METHODS
-  private func buildSharedShowMenu(_ menu: NSMenu) {
-    SharedShowMenuContent.populate(menu, session: player.sharedShow, target: self,
-                                   canEnable: player.info.currentURL?.isFileURL == true && player.info.state.loaded)
-  }
-
-  func buttonEnabled() -> Bool { updateSharedShowButton(); return sharedShowButton.isEnabled }
-  func menu() -> NSMenu { let value = NSMenu(); buildSharedShowMenu(value); return value }
+@MainActor func sharedMenu(_ player: PlayerCore) -> NSMenu {
+  let menu = NSMenu()
+  SharedShowMenuContent.populate(menu, session: player.sharedShow, target: player,
+    canEnable: player.info.currentURL?.isFileURL == true && player.info.state.loaded)
+  return menu
 }
 
 func item(_ menu: NSMenu, _ title: String) -> NSMenuItem? {
@@ -157,16 +113,14 @@ func require(_ condition: @autoclosure () -> Bool, _ message: String) {
   static func main() {
     _ = NSApplication.shared
     let player = PlayerCore()
-    let pane = SidebarPlaylistPane(player: player)
-    require(item(pane.menu(), "Enable for This Show")?.isEnabled == false,
+    require(item(sharedMenu(player), "Enable for This Show")?.isEnabled == false,
             "enable should require a loaded local episode")
 
     // A follower can leave even when the show descriptor and episode are gone.
     player.sharedShow.followingWriter = UUID()
     player.sharedShow.lanFollowingRoomID = UUID()
     player.sharedShow.watchStatus = "Disconnected from host"
-    require(pane.buttonEnabled(), "disconnected follower button disabled")
-    var menu = pane.menu()
+    var menu = sharedMenu(player)
     require(item(menu, "Leave Watch Together")?.isEnabled == true, "disconnected follower cannot leave")
     require(item(menu, "Enable for This Show") == nil, "follower offered conflicting enable action")
     require(item(menu, "Disconnected from host")?.isEnabled == false, "status should be read-only")
@@ -174,8 +128,7 @@ func require(_ condition: @autoclosure () -> Bool, _ message: String) {
     // EOF clears the loaded state, while the Watch Together membership remains.
     player.info.currentURL = URL(fileURLWithPath: "/tmp/ended.mkv")
     player.info.state.loaded = false
-    require(pane.buttonEnabled(), "EOF footer disabled while following")
-    require(item(pane.menu(), "Leave Watch Together")?.isEnabled == true, "EOF hid Leave")
+    require(item(sharedMenu(player), "Leave Watch Together")?.isEnabled == true, "EOF hid Leave")
 
     player.sharedShow.followingWriter = nil
     player.sharedShow.lanFollowingRoomID = nil
@@ -194,12 +147,12 @@ func require(_ condition: @autoclosure () -> Bool, _ message: String) {
       playbackRate: 1, watchTogether: true)
     player.sharedShow.positions = [fresh, stale]
     player.info.state.loaded = true
-    menu = pane.menu()
+    menu = sharedMenu(player)
     require(item(menu, "Host Watch Together")?.isEnabled == true, "fresh local episode cannot host")
 
     player.sharedShow.hostQueueItems = ["Season 1/Now.mkv", "Season 2/Next.mkv", "Season 3/Last.mkv"]
     player.sharedShow.hostQueueCurrent = "Season 2/Next.mkv"
-    menu = pane.menu()
+    menu = sharedMenu(player)
     let queue = item(menu, "Shared Queue · 3 episodes")?.submenu
     require(queue?.items.map(\.title) == player.sharedShow.hostQueueItems, "shared queue changed order")
     require(queue?.items.map(\.isEnabled) == [false, false, false], "shared queue should be read-only")
@@ -209,7 +162,7 @@ func require(_ condition: @autoclosure () -> Bool, _ message: String) {
     player.sharedShow.requestFileName = "Requested Episode.mkv"
     player.sharedShow.canRetryRequest = true
     player.sharedShow.canWithdrawRequest = true
-    menu = pane.menu()
+    menu = sharedMenu(player)
     require(item(menu, "Download request failed")?.isEnabled == false, "request status should be read-only")
     require(item(menu, "Retry Download Request")?.isEnabled == true, "Retry missing")
     require(item(menu, "Withdraw Download Request")?.isEnabled == true, "Withdraw missing")
@@ -217,7 +170,7 @@ func require(_ condition: @autoclosure () -> Bool, _ message: String) {
 
     player.sharedShow.canRetryRequest = false
     player.sharedShow.canWithdrawRequest = false
-    menu = pane.menu()
+    menu = sharedMenu(player)
     require(item(menu, "Retry Download Request") == nil, "Retry offered when unavailable")
     require(item(menu, "Withdraw Download Request") == nil, "Withdraw offered when unavailable")
     let second = PlayerCore()
@@ -247,6 +200,22 @@ func require(_ condition: @autoclosure () -> Bool, _ message: String) {
     fileMenu.performActionForItem(at: fileMenu.index(of: item(fileMenu, "Host Watch Together")!))
     require(player.sharedShow.calls == ["host"] && second.sharedShow.calls == ["enable", "enable"],
             "File action routed to a previous player")
+    let requestMedia = player.info.currentURL!
+    let episode = ShowEpisodeIndexReader.Episode(path: "Season 2/Next.mkv", season: 2, episode: 1,
+      received: 0, size: 100, wanted: false, capturedAt: Date())
+    let snapshot = ShowEpisodeIndexReader.Snapshot(capturedAt: Date(), episodes: [episode], showID: UUID())
+    controller.addIndexedEpisodes(snapshot, media: requestMedia, to: fileMenu)
+    let requestMenu = item(fileMenu, "Request Download in Glass")!.submenu!
+    requestMenu.performActionForItem(at: 0)
+    require(player.sharedShow.calls == ["host", "request"], "episode request did not reach active player")
+    player.info.currentURL = URL(fileURLWithPath: "/tmp/changed.mkv")
+    requestMenu.performActionForItem(at: 0)
+    require(player.sharedShow.calls == ["host", "request"], "stale episode request was accepted")
+    player.info.currentURL = requestMedia
+    active = second
+    requestMenu.performActionForItem(at: 0)
+    require(player.sharedShow.calls == ["host", "request"], "request was sent after active player changed")
+    active = player
     SharedShowLAN.shared.incompatibleHostCount = 1
     fileMenu.delegate?.menuNeedsUpdate?(fileMenu)
     require(item(fileMenu, "Nearby host needs YINA 6")?.isEnabled == false,
@@ -259,7 +228,7 @@ func require(_ condition: @autoclosure () -> Bool, _ message: String) {
     print("PASS: shared menu states and File actions follow the selected player without sidebar")
   }
 }
-'''.replace("MENU_CONTENT", menu_content).replace("PRODUCTION_METHODS", methods).replace("ROUNDING_METHOD", rounding_method).replace(
+'''.replace("MENU_CONTENT", menu_content).replace("ROUNDING_METHOD", rounding_method).replace(
     "INFINITE_LINE", infinite_line
 )
 

@@ -1137,7 +1137,6 @@ class MainWindowController: PlayerWindowController {
       // no userInfo is provided in this notification
       highlight(.settings, PlaybackSettingsWindowController.isShown(for: player))
       highlight(.plugins, sidebars.isShowing(.plugins))
-      highlight(.playlist, sidebars.isShowing(.playlist))
       fadeableViews.update()
     default:
       break
@@ -3065,8 +3064,6 @@ class MainWindowController: PlayerWindowController {
       toggleWindowFullScreen()
     case .pip:
       togglePIP()
-    case .playlist:
-      sidebars.show(sidebar: .playlist)
     case .settings:
       sidebars.show(sidebar: .settings)
     case .subTrack:

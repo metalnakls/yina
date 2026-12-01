@@ -125,10 +125,9 @@ extension PlayerCore {
 
    - Parameters:
      - sender: The `NSDraggingInfo` object received in `draggingEntered(_:)`.
-     - isPlaylist: True when the caller is `PlaylistViewController`
    - Returns: The `NSDragOperation`.
    */
-  func acceptFromPasteboard(_ sender: NSDraggingInfo, isPlaylist: Bool = false) -> NSDragOperation {
+  func acceptFromPasteboard(_ sender: NSDraggingInfo) -> NSDragOperation {
     // ignore events from this window
     // must check `mainWindow.loaded` otherwise window will be lazy-loaded unexpectedly
     if mainWindow.loaded && (sender.draggingSource as? NSView)?.window === mainWindow.window {
@@ -145,14 +144,6 @@ extension PlayerCore {
       // check 3d lut files
       if paths.count == 1 && Utility.lut3dExt.contains(paths[0].lowercasedPathExtension) {
         return .copy
-      }
-
-      if isPlaylist {
-        return paths.contains { path in
-          let ext = path.lowercasedPathExtension
-          return ext.isEmpty || (!Utility.blacklistExt.contains(ext) &&
-            !Utility.supportedFileExt[.audio]!.contains(ext))
-        } ? .copy : []
       }
 
       // Drag acceptance runs on the main thread, sometimes on every pointer movement.

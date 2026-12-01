@@ -498,10 +498,6 @@ class PlayerCore: NSObject {
   var triedUsingExactSeekForCurrentFile: Bool = false
   var useExactSeekForCurrentFile: Bool = true
 
-  var isPlaylistVisible: Bool {
-    mainWindow.sidebars.isShowing(.playlist)
-  }
-
   private var abLoopAValue: Double = 0
   private var abLoopBValue: Double = 0
   private var abLoopCount: String?

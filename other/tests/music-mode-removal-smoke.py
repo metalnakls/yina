@@ -17,7 +17,7 @@ value = -1
 for name, raw in re.findall(r"^\s*case (\w+)(?: = (\d+))?\s*$", enum, re.M):
     value = int(raw) if raw else value + 1
     values[name] = value
-assert values == {"settings": 0, "playlist": 1, "pip": 2, "fullScreen": 3,
+assert values == {"settings": 0, "pip": 2, "fullScreen": 3,
                   "subTrack": 5, "screenshot": 6, "plugins": 7, "liveText": 8, "volume": 9}
 
 for path in source.glob("*.swift"):

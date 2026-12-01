@@ -7,9 +7,7 @@ subtitle selection keep their behavior.
 
 ## Using it
 
-Open a local or mounted SMB episode normally. Use **File → Shared Show**,
-the Playlist pane's **Shared Show** footer, or the current episode's context
-menu. A valid Glass descriptor or legacy inventory is discovered automatically,
+Open a local or mounted SMB episode normally. Open **File → Shared Show**. A valid Glass descriptor or legacy inventory is discovered automatically,
 within 12 ancestors and the volume boundary. **Enable for This Show** uses the
 nearest existing show identity. If none exists, it creates one in the open
 file's containing folder. Opening an ordinary file alone never creates a descriptor.
@@ -20,8 +18,8 @@ local resume automatically, open another file, or choose the furthest position.
 
 Opening media from an enabled show starts an ephemeral Watch Together room on the local network. Another Mac sees the host and movie in its Welcome window without opening local history or scanning SMB. Clicking the room explicitly joins. Both Macs can then pause, seek, change speed, and switch episodes in the same show; the host serializes commands and broadcasts the result. Volume and subtitles remain local. **Leave Watch Together** disconnects that player. If the host disappears, the guest keeps its current file without replaying it. See [Watch Together](shared-show-watch-together.md).
 
-Unavailable Episodes shows saved byte progress and snapshot dates. Its **Request
-Download in Glass** context action writes an exact torrent/file request. Glass
+Choose an episode under **File → Shared Show → Request Download in Glass**
+to request that torrent file. Glass
 must be running with its server mapping and that transfer already present.
 Status reports saving, waiting, Glass's acceptance or its failure. Acceptance
 means selection, priority and start succeeded, not that bytes have arrived. Use

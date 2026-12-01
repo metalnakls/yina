@@ -10,14 +10,6 @@ import Cocoa
 
 extension MainWindowController {
 
-  @objc func menuShowPlaylistPanel(_ sender: NSMenuItem) {
-    sidebars.show(tab: "playlist")
-  }
-
-  @objc func menuShowChaptersPanel(_ sender: NSMenuItem) {
-    sidebars.show(tab: "chapters")
-  }
-
   @objc func menuShowVideoQuickSettings(_ sender: NSMenuItem) {
     sidebars.show(tab: "video")
   }

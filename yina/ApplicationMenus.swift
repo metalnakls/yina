@@ -265,7 +265,6 @@ final class ApplicationMenus {
           .item("A-B Loop", binding: "abLoop", modifiers: []),
           .item("File Loop", binding: "fileLoop", modifiers: []),
           .separator(),
-          .item("Show Playlist Panel", binding: "playlistPanel", modifiers: []),
           .item("Playlist Loop", binding: "playlistLoop", modifiers: []),
           .item("Playlist", binding: "playlist", modifiers: [], submenu:
             .menu("Playlist", binding: "playlistMenu", items: [
@@ -277,7 +276,6 @@ final class ApplicationMenus {
           .item("Next Media", binding: "nextMedia", modifiers: []),
           .item("Previous Media", binding: "previousMedia", modifiers: []),
           .separator(),
-          .item("Show Chapters Panel", binding: "chapterPanel", modifiers: []),
           .item("Chapters", binding: "chapter", modifiers: [], submenu:
             .menu("Chapters", binding: "chapterMenu", items: [
             ])),

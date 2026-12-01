@@ -1,6 +1,6 @@
 import Cocoa
 
-/// Builds the same commands for the menu bar and the playlist sidebar from cached session state.
+/// Builds Shared Show commands from cached session state.
 @MainActor
 enum SharedShowMenuContent {
   static func enableSharing(for player: PlayerCore, in window: NSWindow?) {
@@ -122,6 +122,11 @@ enum SharedShowMenuContent {
 final class SharedShowMenuController: NSObject, NSMenuDelegate {
   private weak var player: PlayerCore?
   private let activePlayer: @MainActor () -> PlayerCore?
+  private var inventoryGeneration = 0
+  private var inventoryMedia: URL?
+  private var inventorySnapshot: ShowEpisodeIndexReader.Snapshot?
+  private var inventoryLastRead = Date.distantPast
+  private var inventoryReading = false
 
   init(activePlayer: @escaping @MainActor () -> PlayerCore? = {
     (NSApp.mainWindow?.windowController as? PlayerWindowController)?.player
@@ -141,6 +146,59 @@ final class SharedShowMenuController: NSObject, NSMenuDelegate {
     }
     SharedShowMenuContent.populate(menu, session: player.sharedShow, target: self,
                                    canEnable: player.info.currentURL?.isFileURL == true && player.info.state.loaded)
+    guard let media = player.info.currentURL, media.isFileURL, player.info.state.loaded else { return }
+    if inventoryMedia != media {
+      inventoryGeneration += 1
+      inventoryMedia = media
+      inventorySnapshot = nil
+      inventoryLastRead = .distantPast
+      inventoryReading = false
+    }
+    if let snapshot = inventorySnapshot { addIndexedEpisodes(snapshot, media: media, to: menu) }
+    guard !inventoryReading, Date().timeIntervalSince(inventoryLastRead) >= 10 else { return }
+    inventoryReading = true
+    inventoryLastRead = Date()
+    let generation = inventoryGeneration
+    Task { @MainActor [weak self, weak player, weak menu] in
+      let snapshot = await Task.detached(priority: .utility) { ShowEpisodeIndexReader.read(for: media) }.value
+      guard let self, self.inventoryGeneration == generation else { return }
+      self.inventoryReading = false
+      self.inventorySnapshot = snapshot
+      guard let player, let menu, self.player === player, self.activePlayer() === player,
+            player.info.currentURL == media else { return }
+      if let old = menu.items.first(where: { $0.identifier?.rawValue == "glassEpisodeRequests" }) {
+        menu.removeItem(old)
+      }
+      if let snapshot { self.addIndexedEpisodes(snapshot, media: media, to: menu) }
+    }
+  }
+
+  func addIndexedEpisodes(_ snapshot: ShowEpisodeIndexReader.Snapshot, media: URL, to menu: NSMenu) {
+    let episodes = snapshot.episodes.filter { episode in
+      !(!episode.ambiguous && episode.isFresh() && episode.size > 0 && episode.received == episode.size &&
+        episode.exists == true && episode.localSize == episode.size)
+    }
+    guard !episodes.isEmpty else { return }
+    let parent = NSMenuItem(title: "Request Download in Glass", action: nil, keyEquivalent: "")
+    parent.identifier = NSUserInterfaceItemIdentifier("glassEpisodeRequests")
+    let submenu = NSMenu()
+    submenu.autoenablesItems = false
+    for episode in episodes {
+      let item = NSMenuItem(title: episode.path, action: #selector(requestIndexedEpisode(_:)), keyEquivalent: "")
+      item.target = self
+      item.representedObject = (episode, snapshot, media)
+      item.isEnabled = snapshot.showID != nil && episode.isFresh() && !episode.ambiguous
+      submenu.addItem(item)
+    }
+    parent.submenu = submenu
+    menu.addItem(parent)
+  }
+
+  @objc private func requestIndexedEpisode(_ sender: NSMenuItem) {
+    guard let (episode, snapshot, media) = sender.representedObject as? (ShowEpisodeIndexReader.Episode, ShowEpisodeIndexReader.Snapshot, URL),
+          let player, activePlayer() === player, player.info.state.loaded, player.info.currentURL == media,
+          episode.isFresh(), !episode.ambiguous, snapshot.showID != nil else { return }
+    player.sharedShow.request(episode, snapshot: snapshot)
   }
 
   @objc private func enableSharedShow(_ sender: NSMenuItem) {
