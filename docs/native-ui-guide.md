@@ -24,6 +24,8 @@ The Settings command opens Quick Settings. The legacy settings host is scoped to
 
 File → Playlist hosts the SwiftUI playlist and episode lists in `SidebarPlaylistPane`. Playback and Shared Show actions stay with their existing player. Verify the watch-together actions with `other/tests/shared-show-menu-smoke.py`.
 
+History uses a SwiftUI table in `HistoryWindowController`. Its grouped rows and selection actions are covered by `other/tests/history-table-smoke.py`.
+
 ## Implementation steps
 
 1. **Record the current behavior.** Identify the system controls, window chrome,

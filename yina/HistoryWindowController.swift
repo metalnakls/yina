@@ -7,26 +7,15 @@
 //
 
 import Cocoa
+import SwiftUI
+import UniformTypeIdentifiers
 
-fileprivate let MenuItemTagShowInFinder = 100
-fileprivate let MenuItemTagDelete = 101
-fileprivate let MenuItemTagDeleteFile = 102
 fileprivate let MenuItemTagSearchFilename = 200
 fileprivate let MenuItemTagSearchFullPath = 201
-fileprivate let MenuItemTagPlay = 300
-fileprivate let MenuItemTagPlayInNewWindow = 301
 fileprivate let MenuItemTagExpandAll = 400
 fileprivate let MenuItemTagCollapseAll = 401
 
-fileprivate extension NSUserInterfaceItemIdentifier {
-  static let time = NSUserInterfaceItemIdentifier("Time")
-  static let filename = NSUserInterfaceItemIdentifier("Filename")
-  static let progress = NSUserInterfaceItemIdentifier("Progress")
-  static let group = NSUserInterfaceItemIdentifier("Group")
-  static let contextMenu = NSUserInterfaceItemIdentifier("ContextMenu")
-}
-
-class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutlineViewDataSource, NSMenuDelegate, NSMenuItemValidation {
+class HistoryWindowController: NSWindowController, NSMenuItemValidation {
 
   enum SortOption: Int {
     case lastPlayed = 0
@@ -36,11 +25,6 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
   enum SearchOption {
     case filename, fullPath
   }
-
-  private static let timeColMinWidths: [SortOption: CGFloat] = [
-    .lastPlayed: 60,
-    .fileLocation: 145
-  ]
 
   private let getKey: [SortOption: (PlaybackHistory) -> String] = [
     .lastPlayed: { DateFormatter.localizedString(from: $0.addedDate, dateStyle: .medium, timeStyle: .none) },
@@ -53,8 +37,7 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
     }
   ]
 
-  let scrollView = NSScrollView()
-  let outlineView = OutlineView()
+  private let model = HistoryTableModel()
 
   private var groupBy: SortOption = .lastPlayed
   private var searchOption: SearchOption = .fullPath
@@ -66,7 +49,7 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
 
   private var historyData: [String: [PlaybackHistory]] = [:]
   private var historyDataKeys: [String] = []
-  private struct RowState {
+  fileprivate struct RowState {
     let exists: Bool
     let progress: VideoTime?
   }
@@ -118,47 +101,17 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
       self?.reloadData()
     })
 
-    [NSOutlineView.itemDidExpandNotification, NSOutlineView.itemDidCollapseNotification].forEach {
-      observers.append(NotificationCenter.default.addObserver(
-        forName: $0, object: outlineView, queue: .main
-      ) { [weak self] _ in
-        self?.updateExpandCollapseSegmentState()
-      })
-    }
-
-    scrollView.documentView = outlineView
-    scrollView.translatesAutoresizingMaskIntoConstraints = false
-    scrollView.hasHorizontalScroller = false
-    scrollView.hasVerticalScroller = true
-    scrollView.autohidesScrollers = true
-    window.contentView?.addSubview(scrollView)
-    scrollView.padding(.all)
-
-    outlineView.style = .plain
-    outlineView.usesAutomaticRowHeights = true
-    outlineView.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
-    outlineView.allowsMultipleSelection = true
-    outlineView.autosaveName = "HistoryWindowTable"
-    outlineView.allowsColumnReordering = false
-    outlineView.indentationPerLevel = 8
-
-    [(NSUserInterfaceItemIdentifier.filename, NSLocalizedString("history_window.col.filename", comment: "Media"), 200, 5000),
-     (.progress, NSLocalizedString("history_window.col.progress", comment: "Progress"), 110, 1000),
-     (.time, NSLocalizedString("history_window.col.played_at", comment: "Played at"), 60, 300)].map {
-      let column = NSTableColumn(identifier: $0.0)
-      column.title = $0.1
-      column.minWidth = $0.2
-      column.maxWidth = $0.3
-      return column
-    }.forEach { outlineView.addTableColumn($0) }
-
-    outlineView.delegate = self
-    outlineView.dataSource = self
-    outlineView.menu = NSMenu()
-    outlineView.menu?.delegate = self
-    outlineView.target = self
-    outlineView.doubleAction = #selector(doubleAction)
-    outlineView.expandItem(nil, expandChildren: true)
+    window.contentViewController = NSHostingController(rootView: HistoryTableView(
+      model: model,
+      play: { [weak self] ids in self?.play(ids: ids, newWindow: false) },
+      open: { [weak self] ids in self?.open(ids: ids) },
+      search: { [weak self] in self?.searchToolbarItem?.beginSearchInteraction() },
+      expansionChanged: { [weak self] in self?.updateExpandCollapseSegmentState() },
+      playNew: { [weak self] ids in self?.play(ids: ids, newWindow: true) },
+      reveal: { [weak self] ids in self?.reveal(ids: ids) },
+      remove: { [weak self] ids in self?.remove(ids: ids) },
+      trash: { [weak self] ids in self?.trash(ids: ids) }
+    ))
     reloadData()
   }
 
@@ -199,52 +152,26 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
         guard let self, generation == self.loadGeneration else { return }
         self.rowStates = states
         self.prepareData(fromHistory: rows)
-        self.adjustTimeColumnMinWidth()
-        self.outlineView.reloadData()
-        self.outlineView.expandItem(nil, expandChildren: true)
+        self.publishRows()
         self.updateExpandCollapseSegmentState()
       }
     }
   }
 
   private func updateExpandCollapseSegmentState() {
-    guard let control = expandCollapseControl else { return }
-    // Segment 0 = Expand All, Segment 1 = Collapse All
-    control.setEnabled(hasCollapsedGroup, forSegment: 0)
-    control.setEnabled(hasExpandedGroup, forSegment: 1)
+    expandCollapseControl?.setEnabled(hasCollapsedGroup, forSegment: 0)
+    expandCollapseControl?.setEnabled(hasExpandedGroup, forSegment: 1)
   }
 
-  // Change min width of "Played at" column
-  private func adjustTimeColumnMinWidth() {
-    guard let timeColumn = outlineView.tableColumn(withIdentifier: .time) else { return }
-    let newMinWidth = HistoryWindowController.timeColMinWidths[groupBy]!
-    guard newMinWidth != timeColumn.minWidth else { return }
-    if timeColumn.width < newMinWidth {
-      if let filenameColumn = outlineView.tableColumn(withIdentifier: .filename) {
-        donateColWidth(to: timeColumn, targetWidth: newMinWidth, from: filenameColumn)
-      }
-      if timeColumn.width < timeColumn.minWidth {
-        if let progressColumn = outlineView.tableColumn(withIdentifier: .progress) {
-          donateColWidth(to: timeColumn, targetWidth: newMinWidth, from: progressColumn)
-        }
-      }
+  private func publishRows() {
+    model.groups = historyDataKeys.map { key in
+      HistoryGroup(id: key, entries: (historyData[key] ?? []).map { entry in
+        HistoryRow(entry: entry, state: rowStates[ObjectIdentifier(entry)]!,
+                   time: getTimeString(from: entry))
+      })
     }
-    // Do not set this until after width has been adjusted! Otherwise AppKit will change its width property
-    // but will not actually resize it:
-    timeColumn.minWidth = newMinWidth
-    outlineView.layoutSubtreeIfNeeded()
-    Logger.log("Updated \"\(timeColumn.identifier.rawValue)\" col width: \(timeColumn.width), minWidth: \(timeColumn.minWidth)", level: .verbose)
-  }
-
-  private func donateColWidth(to targetColumn: NSTableColumn, targetWidth: CGFloat, from donorColumn: NSTableColumn) {
-    let extraWidthNeeded = targetWidth - targetColumn.width
-    // Don't take more than needed, or more than possible:
-    let widthToDonate = min(extraWidthNeeded, max(donorColumn.width - donorColumn.minWidth, 0))
-    if widthToDonate > 0 {
-      Logger.log("Donating \(widthToDonate) pts width to col \"\(targetColumn.identifier.rawValue)\" from \"\(donorColumn.identifier.rawValue)\" width (\(donorColumn.width))")
-      donorColumn.width -= widthToDonate
-      targetColumn.width += widthToDonate
-    }
+    model.expanded = Set(historyDataKeys)
+    model.selection = []
   }
 
   private func prepareData(fromHistory historyList: [PlaybackHistory]? = nil) {
@@ -303,156 +230,8 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
     }
   }
 
-  // MARK: Key event
-
-  override func keyDown(with event: NSEvent) {
-    let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-    if flags == .command  {
-      switch event.charactersIgnoringModifiers! {
-      case "f":
-        searchToolbarItem?.beginSearchInteraction()
-      case "a":
-        outlineView.selectAll(nil)
-      case "\r":
-        playInNewWindowAction(nil)
-      case "l":
-        showInFinderAction(nil)
-      default:
-        break
-      }
-    } else {
-      let key = KeyCodeHelper.mpvKeyCode(from: event)
-      switch key {
-      case "DEL", "BS":
-        deleteAction(nil)
-      case "ENTER":
-        playAction(nil)
-      default:
-        break
-      }
-    }
-  }
-
-  // MARK: NSOutlineViewDelegate
-
-  @objc func doubleAction() {
-    if let selected = outlineView.item(atRow: outlineView.clickedRow) as? PlaybackHistory {
-      PlayerCore.activeOrNew.openURL(selected.url)
-    }
-  }
-
-  func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
-    return item is String
-  }
-
-  func outlineView(_ outlineView: NSOutlineView, isGroupItem item: Any) -> Bool {
-    return item is String
-  }
-
-  func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
-    if let item {
-      return historyData[item as! String]!.count
-    } else {
-      return historyData.count
-    }
-  }
-
-  func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
-    if let item {
-      return historyData[item as! String]![index]
-    } else {
-      return historyDataKeys[index]
-    }
-  }
-
-  func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
-    if let identifier = tableColumn?.identifier {
-      guard let entry = item as? PlaybackHistory else { return nil }
-      let isFile = entry.url.isFileURL
-      let state = rowStates[ObjectIdentifier(entry)]
-      let fileExists = state?.exists ?? !isFile
-      switch identifier {
-      case .filename:
-        let cell = (outlineView.makeView(withIdentifier: .filename, owner: nil) as? HistoryFilenameCellView) ?? HistoryFilenameCellView()
-        if let title = entry.title {
-          cell.title.stringValue = title
-          cell.title.textColor = fileExists ? .controlTextColor : .disabledControlTextColor
-          cell.filename.stringValue = entry.url.isFileURL ? entry.name : entry.url.absoluteString
-          cell.filename.textColor = fileExists ? .secondaryLabelColor : .disabledControlTextColor
-          cell.textField?.isHidden = true
-          cell.title.isHidden = false
-          cell.filename.isHidden = false
-        } else {
-          cell.textField?.stringValue = entry.url.isFileURL ? entry.name : entry.url.absoluteString
-          cell.textField?.textColor = fileExists ? .controlTextColor : .disabledControlTextColor
-          cell.title.isHidden = true
-          cell.filename.isHidden = true
-          cell.textField?.isHidden = false
-        }
-        if isFile {
-          cell.docImage.image = NSWorkspace.shared.icon(forFileType: entry.url.pathExtension)
-        } else {
-          cell.docImage.image = .sf("network")
-        }
-        return cell
-      case .progress:
-        // Progress cell
-        let cell = (outlineView.makeView(withIdentifier: .progress, owner: nil) as? HistoryProgressCellView) ?? HistoryProgressCellView()
-        if let progress = state?.progress, let ratio = (progress / entry.duration), ratio.isFinite && fileExists {
-          cell.textField?.stringValue = progress.stringRepresentation
-          cell.indicator.isHidden = false
-          cell.indicator.doubleValue = min(max(ratio, 0), 1)
-        } else {
-          cell.textField?.stringValue = ""
-          cell.indicator.isHidden = true
-        }
-        return cell
-      case .time:
-        let cell = (outlineView.makeView(withIdentifier: .time, owner: nil) as? NSTableCellView) ?? makeTimeCellView()
-        cell.textField?.stringValue = getTimeString(from: entry)
-        return cell
-      default:
-        return nil
-      }
-    } else {
-      // group columns
-      let cell = makeGroupCellView()
-      if let key = item as? String {
-        cell.textField?.stringValue = key
-      }
-      return cell
-    }
-  }
-
-  private func makeTimeCellView() -> NSTableCellView {
-    let cell = NSTableCellView()
-    cell.identifier = .time
-    let textField = NSTextField(labelWithString: "")
-    textField.translatesAutoresizingMaskIntoConstraints = false
-    textField.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
-    cell.addSubview(textField)
-    textField.padding(.leading(4), .trailing)
-    textField.center(.y)
-    textField.textColor = .secondaryLabelColor
-    cell.textField = textField
-    return cell
-  }
-
-  private func makeGroupCellView() -> NSTableCellView {
-    let cell = NSTableCellView()
-    cell.identifier = .group
-    let textField = NSTextField(labelWithString: "")
-    textField.translatesAutoresizingMaskIntoConstraints = false
-    textField.lineBreakMode = .byTruncatingTail
-    cell.addSubview(textField)
-    textField.padding(.leading(4), .trailing)
-    textField.center(.y)
-    cell.textField = textField
-    return cell
-  }
-
   private func getTimeString(from entry: PlaybackHistory) -> String {
-    return (groupBy == .lastPlayed ? Self.shortTimeFormatter : Self.longTimeFormatter).string(from: entry.addedDate)
+    (groupBy == .lastPlayed ? Self.shortTimeFormatter : Self.longTimeFormatter).string(from: entry.addedDate)
   }
 
   // MARK: - Searching
@@ -461,118 +240,58 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
     loadRows()
   }
 
-  // MARK: - Menu
+  private func entries(for ids: Set<String>) -> [PlaybackHistory] {
+    model.rows(for: ids).map(\.entry)
+  }
 
-  func menuNeedsUpdate(_ menu: NSMenu) {
-    let playItem = NSMenuItem(title: NSLocalizedString("history_window.menu.play", comment: "Play"), action: #selector(playAction(_:)), keyEquivalent: "\r")
-    playItem.keyEquivalentModifierMask = []
-    playItem.tag = MenuItemTagPlay
-    let playInNewWindowItem = NSMenuItem(title: NSLocalizedString("history_window.menu.play_new_window", comment: "Play in New Window"), action: #selector(playInNewWindowAction(_:)), keyEquivalent: "\r")
-    playInNewWindowItem.tag = MenuItemTagPlayInNewWindow
+  private func availableEntries(for ids: Set<String>) -> [PlaybackHistory] {
+    model.rows(for: ids, availableOnly: true).map(\.entry)
+  }
 
-    let showInFinderItem = NSMenuItem(title: NSLocalizedString("history_window.menu.show_in_finder", comment: "Show in Finder"), action: #selector(showInFinderAction(_:)), keyEquivalent: "l")
-    showInFinderItem.tag = MenuItemTagShowInFinder
-    let deleteItem = NSMenuItem(title: NSLocalizedString("history_window.menu.delete", comment: "Delete…"), action: #selector(deleteAction(_:)), keyEquivalent: "\u{8}")
-    deleteItem.keyEquivalentModifierMask = []
-    deleteItem.tag = MenuItemTagDelete
-    let deleteFileItem = NSMenuItem(title: NSLocalizedString("history_window.menu.delete_file", comment: "Move to Trash…"), action: #selector(deleteFileAction(_:)), keyEquivalent: "\u{8}")
-    deleteFileItem.tag = MenuItemTagDeleteFile
-
-    menu.identifier = .contextMenu
-    menu.removeAllItems()
-    [playItem, playInNewWindowItem, .separator(), showInFinderItem, .separator(), deleteItem, deleteFileItem].forEach { menu.addItem($0) }
-    if PlayerCore.nonIdle.count == 0 {
-      menu.removeItem(at: 1)
+  private func play(ids: Set<String>, newWindow: Bool) {
+    let urls = availableEntries(for: ids).map(\.url)
+    guard !urls.isEmpty else { return }
+    if newWindow {
+      PlayerCore.newPlayerCore.openURLs(urls, shouldAutoLoad: false)
+    } else {
+      PlayerCore.active.openURLs(urls, shouldAutoLoad: false)
     }
   }
 
-  private var selectedEntries: [PlaybackHistory] {
-    var indexSet = outlineView.selectedRowIndexes
-    indexSet.insert(outlineView.clickedRow)
-    return indexSet.compactMap { outlineView.item(atRow: $0) as? PlaybackHistory }
+  private func open(ids: Set<String>) {
+    guard let entry = availableEntries(for: ids).first else { return }
+    PlayerCore.activeOrNew.openURL(entry.url)
   }
 
-  private var selectedFiles: [URL] {
-    if selectedEntries.isEmpty { return [] }
-    return selectedEntries.filter { rowStates[ObjectIdentifier($0)]?.exists == true }.map(\.url)
+  private func reveal(ids: Set<String>) {
+    let urls = availableEntries(for: ids).map(\.url)
+    guard !urls.isEmpty else { return }
+    NSWorkspace.shared.activateFileViewerSelecting(urls)
   }
 
-  private var selectedPlayableEntries: [URL] {
-    if selectedEntries.isEmpty { return [] }
-    return selectedEntries.filter { rowStates[ObjectIdentifier($0)]?.exists == true }.map(\.url)
+  private func remove(ids: Set<String>) {
+    let selected = entries(for: ids)
+    if !selected.isEmpty { removeAfterConfirmation(selected) }
+  }
+
+  private func trash(ids: Set<String>) {
+    let selected = availableEntries(for: ids)
+    if !selected.isEmpty { removeFileAfterConfirmation(selected) }
   }
 
   func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
     switch menuItem.tag {
-    case MenuItemTagShowInFinder, MenuItemTagDeleteFile:
-      return !selectedFiles.isEmpty
-    case MenuItemTagDelete:
-      return !selectedEntries.isEmpty
-    case MenuItemTagPlay, MenuItemTagPlayInNewWindow:
-      return !selectedPlayableEntries.isEmpty
-    case MenuItemTagExpandAll:
-      return hasCollapsedGroup
-    case MenuItemTagCollapseAll:
-      return hasExpandedGroup
-    default:
-      break
-    }
-    return menuItem.isEnabled
-  }
-
-  private var hasExpandedGroup: Bool {
-    let count = outlineView.numberOfChildren(ofItem: nil)
-    for i in 0..<count {
-      let item = outlineView.child(i, ofItem: nil)
-      if outlineView.isExpandable(item) && outlineView.isItemExpanded(item) {
-        return true
-      }
-    }
-    return false
-  }
-
-  private var hasCollapsedGroup: Bool {
-    let count = outlineView.numberOfChildren(ofItem: nil)
-    for i in 0..<count {
-      let item = outlineView.child(i, ofItem: nil)
-      if outlineView.isExpandable(item) && !outlineView.isItemExpanded(item) {
-        return true
-      }
-    }
-    return false
-  }
-
-  // MARK: - Action
-
-  @objc func playAction(_ sender: Any?) {
-    guard !selectedPlayableEntries.isEmpty else { return }
-    PlayerCore.active.openURLs(selectedPlayableEntries, shouldAutoLoad: false)
-  }
-
-  @objc func playInNewWindowAction(_ sender: Any?) {
-    guard !selectedPlayableEntries.isEmpty else { return }
-    PlayerCore.newPlayerCore.openURLs(selectedPlayableEntries, shouldAutoLoad: false)
-  }
-
-  @objc func showInFinderAction(_ sender: Any?) {
-    guard !selectedFiles.isEmpty else { return }
-    NSWorkspace.shared.activateFileViewerSelecting(selectedFiles)
-  }
-
-  @objc func deleteAction(_ sender: Any?) {
-    if !selectedEntries.isEmpty {
-      removeAfterConfirmation(self.selectedEntries)
+    case MenuItemTagExpandAll: return hasCollapsedGroup
+    case MenuItemTagCollapseAll: return hasExpandedGroup
+    default: return menuItem.isEnabled
     }
   }
+
+  private var hasExpandedGroup: Bool { !model.expanded.isEmpty }
+  private var hasCollapsedGroup: Bool { model.expanded.count < model.groups.count }
 
   @objc func clear(_ sender: Any) {
     removeAllAfterConfirmation()
-  }
-
-  @objc func deleteFileAction(_ sender: Any?) {
-    if !selectedFiles.isEmpty {
-      removeFileAfterConfirmation(self.selectedEntries)
-    }
   }
 
   @objc func searchInOption(_ sender: NSMenuItem) {
@@ -592,9 +311,10 @@ class HistoryWindowController: NSWindowController, NSOutlineViewDelegate, NSOutl
       return
     }
     if shouldExpand {
-      outlineView.expandItem(nil, expandChildren: true)
+      model.expanded = Set(historyDataKeys)
     } else {
-      outlineView.collapseItem(nil, collapseChildren: true)
+      model.expanded = []
+      model.selection = []
     }
     updateExpandCollapseSegmentState()
   }
@@ -732,101 +452,135 @@ extension HistoryWindowController: NSToolbarDelegate {
   }
 }
 
-// MARK: - Other classes
+// MARK: - SwiftUI history table
 
-class HistoryFilenameCellView: NSTableCellView {
-  let docImage = NSImageView()
+private struct HistoryRow: Identifiable {
+  let entry: PlaybackHistory
+  let state: HistoryWindowController.RowState
+  let time: String
+  var id: String { "entry:" + entry.mpvMd5 }
+}
 
-  // When title is available, use title + filename
-  // otherwise, use textField to show the filename
-  let title = NSTextField(labelWithString: "")
-  let filename = NSTextField(labelWithString: "")
+private struct HistoryGroup: Identifiable {
+  let id: String
+  let entries: [HistoryRow]
+}
 
-  init() {
-    super.init(frame: .zero)
-    self.identifier = .filename
+private struct HistoryTableItem: Identifiable {
+  let id: String
+  let group: HistoryGroup?
+  let row: HistoryRow?
+}
 
-    docImage.translatesAutoresizingMaskIntoConstraints = false
-    docImage.imageScaling = .scaleProportionallyDown
-    addSubview(docImage)
+private final class HistoryTableModel: ObservableObject {
+  @Published var groups: [HistoryGroup] = []
+  @Published var expanded: Set<String> = []
+  @Published var selection: Set<String> = []
 
-    let textField = NSTextField(labelWithString: "")
-    textField.translatesAutoresizingMaskIntoConstraints = false
-    textField.lineBreakMode = .byTruncatingMiddle
-    textField.allowsExpansionToolTips = true
-    addSubview(textField)
-    self.textField = textField
-
-    title.translatesAutoresizingMaskIntoConstraints = false
-    title.lineBreakMode = .byTruncatingMiddle
-    title.allowsExpansionToolTips = true
-    addSubview(title)
-
-    filename.translatesAutoresizingMaskIntoConstraints = false
-    filename.lineBreakMode = .byTruncatingMiddle
-    filename.allowsExpansionToolTips = true
-    filename.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-    addSubview(filename)
-
-    textField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    filename.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
-    docImage.size(width: 18, height: 18)
-    docImage.padding(.leading)
-    docImage.spacing(.trailing(8), to: title)
-    docImage.spacing(.trailing(8), to: filename)
-    docImage.spacing(.trailing(8), to: textField)
-    docImage.center(.y)
-    title.padding(.top, .trailing)
-    filename.spacing(.top(1), to: title)
-    filename.padding(.bottom(2), .trailing)
-    textField.center(.y)
-    textField.padding(.trailing)
+  func rows(for ids: Set<String>, availableOnly: Bool = false) -> [HistoryRow] {
+    groups.flatMap(\.entries).filter { ids.contains($0.id) && (!availableOnly || $0.state.exists) }
   }
-  
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) has not been implemented")
+
+  var items: [HistoryTableItem] {
+    groups.flatMap { group in
+      var result = [HistoryTableItem(id: "group:" + group.id, group: group, row: nil)]
+      if expanded.contains(group.id) {
+        result += group.entries.map { HistoryTableItem(id: $0.id, group: nil, row: $0) }
+      }
+      return result
+    }
   }
 }
 
-class ProgressIndicator: NSLevelIndicator {
-  override func hitTest(_ point: NSPoint) -> NSView? {
-    return nil
-  }
-}
+private struct HistoryTableView: View {
+  @ObservedObject var model: HistoryTableModel
+  let play: (Set<String>) -> Void
+  let open: (Set<String>) -> Void
+  let search: () -> Void
+  let expansionChanged: () -> Void
+  let playNew: (Set<String>) -> Void
+  let reveal: (Set<String>) -> Void
+  let remove: (Set<String>) -> Void
+  let trash: (Set<String>) -> Void
 
-class HistoryProgressCellView: NSTableCellView {
-  let indicator = ProgressIndicator()
-
-  init() {
-    super.init(frame: .zero)
-    self.identifier = .progress
-
-    indicator.translatesAutoresizingMaskIntoConstraints = false
-    indicator.userInterfaceLayoutDirection = .leftToRight
-    indicator.minValue = 0
-    indicator.maxValue = 1.0
-    indicator.levelIndicatorStyle = .continuousCapacity
-    indicator.controlSize = .mini
-    indicator.fillColor = .controlAccentColor
-    indicator.warningValue = 2
-    indicator.criticalValue = 2
-    let textField = NSTextField(labelWithString: "")
-    textField.translatesAutoresizingMaskIntoConstraints = false
-    textField.font = .monospacedDigitSystemFont(ofSize: 0, weight: .regular)
-    self.textField = textField
-    addSubview(indicator)
-    addSubview(textField)
-
-    [indicator, textField].forEach { $0.center(.y) }
-    indicator.padding(.leading)
-    indicator.widthAnchor.constraint(greaterThanOrEqualToConstant: 30).isActive = true
-    indicator.spacing(.trailing(6), to: textField)
-    textField.padding(.trailing)
-  }
-  
-  @MainActor required init?(coder: NSCoder) {
-    fatalError("init(coder:) has not been implemented")
+  var body: some View {
+    Table(model.items, selection: $model.selection) {
+      TableColumn(NSLocalizedString("history_window.col.filename", comment: "Media")) { item in
+        if let group = item.group {
+          Button {
+            if model.expanded.contains(group.id) {
+              model.expanded.remove(group.id)
+              model.selection.subtract(group.entries.map(\.id))
+            } else {
+              model.expanded.insert(group.id)
+            }
+          } label: {
+            Label(group.id, systemImage: model.expanded.contains(group.id) ? "chevron.down" : "chevron.right")
+              .lineLimit(1)
+          }
+          .buttonStyle(.plain)
+        } else if let row = item.row {
+          HStack(spacing: 8) {
+            if row.entry.url.isFileURL {
+              Image(nsImage: NSWorkspace.shared.icon(for: UTType(filenameExtension: row.entry.url.pathExtension) ?? .item))
+                .resizable().frame(width: 18, height: 18)
+            } else {
+              Image(systemName: "network").frame(width: 18, height: 18)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+              if let title = row.entry.title {
+                Text(title).lineLimit(1).truncationMode(.middle)
+                Text(row.entry.url.isFileURL ? row.entry.name : row.entry.url.absoluteString)
+                  .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+              } else {
+                Text(row.entry.url.isFileURL ? row.entry.name : row.entry.url.absoluteString)
+                  .lineLimit(1).truncationMode(.middle)
+              }
+            }
+          }
+          .foregroundStyle(row.state.exists ? Color.primary : Color.secondary)
+        }
+      }.width(min: 200, ideal: 400)
+      TableColumn(NSLocalizedString("history_window.col.progress", comment: "Progress")) { item in
+        if let row = item.row, let progress = row.state.progress,
+           let ratio = progress / row.entry.duration, ratio.isFinite, row.state.exists {
+          HStack {
+            ProgressView(value: min(max(ratio, 0), 1)).controlSize(.mini)
+            Text(progress.stringRepresentation).monospacedDigit()
+          }
+        }
+      }.width(min: 110, ideal: 140)
+      TableColumn(NSLocalizedString("history_window.col.played_at", comment: "Played at")) { item in
+        if let row = item.row { Text(row.time).monospaced().foregroundStyle(.secondary) }
+      }.width(min: 60, ideal: 145)
+    }
+    .contextMenu(forSelectionType: String.self) { ids in
+      let entries = model.rows(for: ids)
+      let available = entries.contains { $0.state.exists }
+      Button(NSLocalizedString("history_window.menu.play", comment: "Play")) { play(ids) }
+        .disabled(!available)
+      if !PlayerCore.nonIdle.isEmpty {
+        Button(NSLocalizedString("history_window.menu.play_new_window", comment: "Play in New Window")) { playNew(ids) }
+          .disabled(!available)
+      }
+      Divider()
+      Button(NSLocalizedString("history_window.menu.show_in_finder", comment: "Show in Finder")) { reveal(ids) }
+        .disabled(!available)
+      Divider()
+      Button(NSLocalizedString("history_window.menu.delete", comment: "Delete…")) { remove(ids) }
+        .disabled(entries.isEmpty)
+      Button(NSLocalizedString("history_window.menu.delete_file", comment: "Move to Trash…")) { trash(ids) }
+        .disabled(!available)
+    } primaryAction: { ids in open(ids) }
+    .onChange(of: model.expanded) { expansionChanged() }
+    .onDeleteCommand { remove(model.selection) }
+    .background {
+      Group {
+        Button("") { play(model.selection) }.keyboardShortcut(.return, modifiers: [])
+        Button("") { playNew(model.selection) }.keyboardShortcut(.return, modifiers: .command)
+        Button("") { reveal(model.selection) }.keyboardShortcut("l", modifiers: .command)
+        Button("") { search() }.keyboardShortcut("f", modifiers: .command)
+      }.opacity(0).frame(width: 0, height: 0)
+    }
   }
 }
