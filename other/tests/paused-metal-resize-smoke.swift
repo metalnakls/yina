@@ -1,4 +1,5 @@
 import Cocoa
+import YINAPiPBridge
 import Metal
 
 enum Logger {

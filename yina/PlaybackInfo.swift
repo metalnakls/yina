@@ -47,17 +47,13 @@ class PlaybackInfo {
         SleepPreventer.updateSleepPrevention()
         if player == PlayerCore.lastActive {
           NowPlayingInfoManager.shared.updateInfo()
-          if player.mainWindow.pipStatus == .inPIP {
-            player.mainWindow.pip.playing = true
-          }
+          player.mainWindow.setPiPPlaying(true)
         }
       case .paused:
         SleepPreventer.updateSleepPrevention()
         if player == PlayerCore.lastActive {
           NowPlayingInfoManager.shared.updateInfo()
-          if player.mainWindow.pipStatus == .inPIP {
-            player.mainWindow.pip.playing = false
-          }
+          player.mainWindow.setPiPPlaying(false)
         }
       default: return
       }

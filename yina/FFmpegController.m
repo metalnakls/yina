@@ -20,11 +20,11 @@
 #import <libavutil/mastering_display_metadata.h>
 #pragma clang diagnostic pop
 
-#import "YINA-Swift.h"
+#import "FFmpegLogger.h"
 
-#define LOG_DEBUG(msg, ...) [FFmpegLogger debug:([NSString stringWithFormat:(msg), ##__VA_ARGS__])];
-#define LOG_ERROR(msg, ...) [FFmpegLogger error:([NSString stringWithFormat:(msg), ##__VA_ARGS__])];
-#define LOG_WARN(msg, ...) [FFmpegLogger warn:([NSString stringWithFormat:(msg), ##__VA_ARGS__])];
+#define LOG_DEBUG(msg, ...) YINAFFmpegLogDebug([NSString stringWithFormat:(msg), ##__VA_ARGS__].UTF8String ?: "");
+#define LOG_ERROR(msg, ...) YINAFFmpegLogError([NSString stringWithFormat:(msg), ##__VA_ARGS__].UTF8String ?: "");
+#define LOG_WARN(msg, ...) YINAFFmpegLogWarning([NSString stringWithFormat:(msg), ##__VA_ARGS__].UTF8String ?: "");
 
 #define THUMB_COUNT_DEFAULT 100
 

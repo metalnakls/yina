@@ -8,23 +8,21 @@
 
 import Foundation
 
-/// Logger for the `FFmpegController`.
-///
-/// This class gives the `FFmpegController`, which is implemented in Objective-C, the ability to log messages using the
-/// `Logger`.class.
-@objc class FFmpegLogger: NSObject {
+// C entry points let the Objective-C decoder log without importing the generated
+// interface for every Swift class in the application.
+@c(YINAFFmpegLogDebug)
+func ffmpegLogDebug(_ message: UnsafePointer<CChar>) {
+  Logger.log(String(cString: message), subsystem: Logger.Sub.ffmpeg)
+}
 
-  @objc static func debug(_ message: String) {
-    Logger.log(message, subsystem: Logger.Sub.ffmpeg)
-  }
+@c(YINAFFmpegLogError)
+func ffmpegLogError(_ message: UnsafePointer<CChar>) {
+  Logger.log(String(cString: message), level: .error, subsystem: Logger.Sub.ffmpeg)
+}
 
-  @objc static func error(_ message: String) {
-    Logger.log(message, level: .error, subsystem: Logger.Sub.ffmpeg)
-  }
-
-  @objc static func warn(_ message: String) {
-    Logger.log(message, level: .warning, subsystem: Logger.Sub.ffmpeg)
-  }
+@c(YINAFFmpegLogWarning)
+func ffmpegLogWarning(_ message: UnsafePointer<CChar>) {
+  Logger.log(String(cString: message), level: .warning, subsystem: Logger.Sub.ffmpeg)
 }
 
 extension Logger.Sub {

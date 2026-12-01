@@ -7,6 +7,7 @@
 //
 
 import Cocoa
+import YINAPiPBridge
 import SwiftUI
 import Mustache
 import WebKit
@@ -3674,6 +3675,11 @@ extension MainWindowController: PIPViewControllerDelegate {
   func pipAction(_ pip: PIPViewController, skipInterval interval: TimeInterval) {
     guard isCurrentPiPController(pip) else { return }
     player.seek(relativeSecond: interval, option: .relative)
+  }
+
+  func setPiPPlaying(_ playing: Bool) {
+    guard pipStatus == .inPIP else { return }
+    pip.playing = playing
   }
 
   func syncPIPPlaybackState() {

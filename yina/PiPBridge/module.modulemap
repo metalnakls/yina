@@ -1,0 +1,4 @@
+module YINAPiPBridge {
+  header "PiPBridge.h"
+  export *
+}

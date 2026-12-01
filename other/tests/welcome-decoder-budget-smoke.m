@@ -2,14 +2,10 @@
 #import "FFmpegController.h"
 #import <stdatomic.h>
 static atomic_int running, peak, finished;
-@interface FFmpegLogger:NSObject
-+ (void)debug:(NSString*)value;
-+ (void)warn:(NSString*)value;
-+ (void)error:(NSString*)value;
-@end
-@implementation FFmpegLogger
-+ (void)debug:(NSString*)value {} + (void)warn:(NSString*)value {} + (void)error:(NSString*)value {}
-@end
+#import "FFmpegLogger.h"
+void YINAFFmpegLogDebug(const char *message) { (void)message; }
+void YINAFFmpegLogError(const char *message) { (void)message; }
+void YINAFFmpegLogWarning(const char *message) { (void)message; }
 @interface SlowDecoder:FFmpegController
 @end
 @implementation SlowDecoder

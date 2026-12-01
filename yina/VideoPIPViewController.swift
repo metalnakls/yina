@@ -7,6 +7,7 @@
 //
 
 import Cocoa
+import YINAPiPBridge
 
 class VideoPIPViewController: PIPViewController, NSWindowDelegate {
 

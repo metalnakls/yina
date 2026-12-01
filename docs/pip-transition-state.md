@@ -37,8 +37,27 @@ while actually visible. The Metal visibility guard explicitly accepts that host
 while the session owns it. Do not replace the real-system-PiP regression fixture
 with an ordinary NSWindow reparenting test.
 
+## Native framework boundary
+
+`MainWindowController` owns the PiP lifecycle and playback state. Its system
+controller and host callbacks are implemented by `VideoPIPViewController`.
+The existing private PIP.framework interface is isolated in the
+`yina/PiPBridge` Clang module and imported only by those two owners. The module
+declares only selectors used by this feature; it is not a public macOS API and
+its availability can change. Apple DTS has stated that sample-buffer display
+layer PiP is unsupported on macOS, so this boundary retains the mpv Metal
+surface and system PiP host rather than introducing a second decoder.
+
+`FFmpegController.m` uses the typed `FFmpegLogger.h` C bridge to the Swift logger.
+This avoids importing the application-wide generated Swift header, which would
+otherwise expose unrelated PiP declarations to the decoder.
+
 ## Focused checks
 
+- `pip-boundary-smoke.py`: strict Swift module import and offscreen Objective-C
+  runtime checks for framework methods, argument encodings and delegate selectors.
+- `ffmpeg-logger-bridge-smoke.py`: compile, link and execute the decoder logging
+  bridge without the generated Swift interface.
 - `pip-transition-state-smoke.swift`: pending intent/cancellation, attachment,
   duplicate and stale callbacks, close during entry, missing will-close,
   no-restore policy, reentry during dismissal and media replacement.
@@ -56,10 +75,16 @@ with an ordinary NSWindow reparenting test.
 
 ## Signed-app check
 
-The final signed app passed `YINA_RUN_APP_SMOKE=1 python3
-other/tests/pip-app-startup-smoke.py`: an isolated generated-video process opened
-via `--pip`, released its own startup pause without a test-issued resume, selected
-`videotoolbox`, and recorded 52 positive drawable presentations in the actual
-system PiP host. Every sampled source-window state remained hidden. The fixture
-closed only its own process. Trace:
-`pip-1794168701929-DEF5C4A1-0D1F-49C2-AE71-B96B0F549280.jsonl`.
+On December 1, 2026 the signed local build `202612010418` opened a generated
+640 × 360 H.264 MKV through `--clean-start --pip`. It released its startup
+pause and selected VideoToolbox. The automatic trace recorded 46 positive
+drawable presentations after attachment to the system PiP host. The original
+source window stayed hidden during the capture. The close transition started
+at 3.73 seconds. The external check then observed that same source window
+onscreen and verified that the playback clock continued advancing. It closed
+only the isolated test process.
+
+The entry fixture is `other/tests/pip-app-startup-smoke.py`. This run also
+checked window return outside the entry fixture. The clip had no subtitle track.
+Subtitle restoration and placement were exercised separately with the session
+and geometry fixtures above.

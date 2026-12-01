@@ -4,13 +4,11 @@
 #import <libavutil/pixfmt.h>
 #import <libproc.h>
 #import "FFmpegController.h"
-#import "YINA-Swift.h"
+#import "FFmpegLogger.h"
 
-@implementation FFmpegLogger
-+ (void)debug:(NSString *)message {}
-+ (void)error:(NSString *)message {}
-+ (void)warn:(NSString *)message {}
-@end
+void YINAFFmpegLogDebug(const char *message) { (void)message; }
+void YINAFFmpegLogError(const char *message) { (void)message; }
+void YINAFFmpegLogWarning(const char *message) { (void)message; }
 
 @interface FFmpegController (Testing)
 - (int)getPeeksForFile:(NSString *)file thumbnailsWidth:(int)width requestedTime:(double)time operation:(NSOperation *)operation;

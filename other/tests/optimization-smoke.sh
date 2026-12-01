@@ -3,26 +3,24 @@ set -euo pipefail
 readonly REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 readonly TEST_DIR="$(mktemp -d /tmp/yina-optimization-tests.XXXXXX)"
 trap 'rm -rf "$TEST_DIR"' EXIT
+tmutil addexclusion "$TEST_DIR"
+tmutil isexcluded "$TEST_DIR"
 cd "$REPO_DIR"
 
 swift_flags=(-parse-as-library -target arm64-apple-macos27.0 -module-cache-path "$TEST_DIR/modules")
 xcrun swiftc "${swift_flags[@]}" yina/ThumbnailCache.swift yina/CacheManager.swift other/tests/cache-regression-smoke.swift -o "$TEST_DIR/cache"
 "$TEST_DIR/cache"
 
-cat > "$TEST_DIR/YINA-Swift.h" <<'HEADER'
+# Retention tests use a small Cocoa bridge independently of FFmpeg.
+cat > "$TEST_DIR/RetentionBridge.h" <<'HEADER'
 #import <Cocoa/Cocoa.h>
-@interface FFmpegLogger: NSObject
-+ (void)debug:(NSString *)message;
-+ (void)error:(NSString *)message;
-+ (void)warn:(NSString *)message;
-@end
 HEADER
 cat > "$TEST_DIR/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>tsmc.yina.retention-tests</string></dict></plist>
 PLIST
-xcrun swiftc "${swift_flags[@]}" -import-objc-header "$TEST_DIR/YINA-Swift.h" \
+xcrun swiftc "${swift_flags[@]}" -import-objc-header "$TEST_DIR/RetentionBridge.h" \
   -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$TEST_DIR/Info.plist" \
   yina/Lock.swift yina/Atomic.swift yina/Logger.swift yina/JavascriptPolyfill.swift other/tests/retention-regression-smoke.swift -o "$TEST_DIR/retention"
 "$TEST_DIR/retention"

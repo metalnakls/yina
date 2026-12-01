@@ -1,4 +1,5 @@
 import Cocoa
+import YINAPiPBridge
 
 // Keep app playback out of the test; the controller, AppKit host windows and
 // superclass initializer all come from production or the system framework.
@@ -12,6 +13,7 @@ class PlayerWindowController: NSObject {
 }
 
 class MainWindowController: PlayerWindowController, PIPViewControllerDelegate {
+  var isRetired = false
   private var pipController: VideoPIPViewController?
   var displayedVideoSize: NSSize?
   // PRODUCTION_CONTROLLER_FACTORY
