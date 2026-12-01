@@ -635,47 +635,59 @@ class InitialWindowController: NSWindowController {
 
       let savedFrame = ThumbnailCache.fileIsCached(forName: cacheKey, forVideo: show.resumeURL, allowUnavailableVideo: true)
         ? ThumbnailCache.readOneFrame(forName: cacheKey, nearest: show.position) : nil
-      let fallback = savedFrame == nil && cachedArtwork[show.resumeURL] == nil &&
+      let savedArtwork = savedFrame.flatMap { ShowFolderCardArtwork.make(from: $0.image) }
+        .flatMap { $0.isSuitableCachedArtwork ? $0 : nil }
+      let fallback = savedArtwork == nil && cachedArtwork[show.resumeURL] == nil &&
         ThumbnailCache.fileIsCached(forName: show.thumbnailCacheName, forVideo: show.resumeURL, allowUnavailableVideo: true)
         ? ThumbnailCache.readOne(forName: show.thumbnailCacheName, nearest: show.position) : nil
-      let savedPosition = savedFrame?.position
-      let artwork: ShowFolderCardArtwork?
-      if let savedPosition, cachedArtwork[show.resumeURL]?.position == savedPosition {
-        artwork = nil
-      } else {
-        artwork = (savedFrame?.image ?? fallback).flatMap(ShowFolderCardArtwork.make)
-      }
+      let fallbackArtwork = fallback.flatMap(ShowFolderCardArtwork.make)
+        .flatMap { $0.isSuitableCachedArtwork ? $0 : nil }
+      let artwork = savedArtwork ?? fallbackArtwork
+      let savedPosition = savedArtwork == nil ? nil : savedFrame?.position
       DispatchQueue.main.async { [weak self] in
         guard let self, self.coordinator.isCurrent(generation), self.showFolders.contains(show) else { return }
-        if let artwork {
+        // The disk read began before this main-queue callback. Never let it
+        // replace a frame published by a newer decode in the meantime.
+        let captured = cachedArtwork[show.resumeURL]?.artwork.image
+        let current = self.showFolderArtworkCache[show.resumeURL]?.artwork.image
+        let currentPosition = self.showFolderArtworkCache[show.resumeURL]?.position
+        let diskDistance = savedPosition.map { abs($0 - show.position) }
+        let currentDistance = currentPosition.map { abs($0 - show.position) }
+        let diskIsCloser = current == nil || (diskDistance ?? .infinity) < (currentDistance ?? .infinity)
+        if current === captured, diskIsCloser, let artwork {
           self.showFolderArtworkCache[show.resumeURL] = (savedPosition, artwork)
           self.showFolderShelf.setThumbnail(artwork, for: show)
         }
-        if savedPosition.map({ abs($0 - show.position) <= 1 }) != true {
-          self.requestArtwork(for: show, generation: generation)
+        let position = self.showFolderArtworkCache[show.resumeURL]?.position
+        if position.map({ abs($0 - show.position) <= 1 }) != true {
+          self.requestArtwork(for: show)
         }
       }
     }
   }
 
-  private func requestArtwork(for show: ShowFolder, generation: Int) {
+  private func requestArtwork(for show: ShowFolder) {
     if let existing = artworkRequests[show.identityPath] {
       guard !existing.matches(show) else { return }
       existing.cancel()
       artworkRequests.removeValue(forKey: show.identityPath)
     }
     let requestID = UUID()
-    let request = WelcomeArtworkRequest(id: requestID, show: show) { [weak self] artwork in
+    let request = WelcomeArtworkRequest(id: requestID, show: show) { [weak self] artwork, thumbnail in
       guard let self else { return }
       guard self.artworkRequests[show.identityPath]?.id == requestID else { return }
       defer { self.artworkRequests.removeValue(forKey: show.identityPath) }
-      guard self.coordinator.isCurrent(generation),
-            self.showFolders.contains(where: {
+      guard self.showFolders.contains(where: {
               $0.identityPath == show.identityPath && $0.resumeURL == show.resumeURL && $0.position == show.position
             }),
             let artwork else { return }
       self.showFolderArtworkCache[show.resumeURL] = (show.position, artwork)
       self.showFolderShelf.setThumbnail(artwork, for: show)
+      if let thumbnail {
+        self.artworkQueue.async {
+          ThumbnailCache.write([thumbnail], forName: WelcomeArtworkRequest.cacheName(for: show), forVideo: show.resumeURL)
+        }
+      }
     }
     artworkRequests[show.identityPath] = request
     request.start()
@@ -780,7 +792,6 @@ class InitialWindowController: NSWindowController {
 
   private func reloadData(restoringSnapshot: Bool = false) {
     coordinator.invalidate()
-    cancelArtworkRequests()
     if restoringSnapshot { restoreWelcomeSnapshot() }
     reloadShowFolders()
   }
@@ -823,6 +834,10 @@ class InitialWindowController: NSWindowController {
     let previousCardIdentities = showFolders.map(\.identityPath)
     let cardIdentities = cards.map(\.identityPath)
     showFolders = cards
+    for (identity, request) in artworkRequests where !cards.contains(where: { $0.identityPath == identity && request.matches($0) }) {
+      request.cancel()
+      artworkRequests.removeValue(forKey: identity)
+    }
     if saveSnapshot {
       ShowFolderSnapshotStore.save(cards)
     }
@@ -1379,11 +1394,11 @@ private final class WelcomeFolderClassificationCache {
 private final class WelcomeArtworkRequest: NSObject, FFmpegControllerDelegate {
   let id: UUID
   private let show: ShowFolder
-  private let completion: (ShowFolderCardArtwork?) -> Void
+  private let completion: (ShowFolderCardArtwork?, FFThumbnail?) -> Void
   private let controller = FFmpegController()
   private let lifecycleQueue = DispatchQueue(label: "YINAWelcomeArtworkLifecycle", qos: .utility)
 
-  init(id: UUID, show: ShowFolder, completion: @escaping (ShowFolderCardArtwork?) -> Void) {
+  init(id: UUID, show: ShowFolder, completion: @escaping (ShowFolderCardArtwork?, FFThumbnail?) -> Void) {
     self.id = id
     self.show = show
     self.completion = completion
@@ -1416,13 +1431,10 @@ private final class WelcomeArtworkRequest: NSObject, FFmpegControllerDelegate {
 
   func didGenerate(_ thumbnails: [FFThumbnail], forFile filename: String, succeeded: Bool) {
     let thumbnail = succeeded ? thumbnails.first : nil
-    if let thumbnail {
-      ThumbnailCache.write([thumbnail], forName: Self.cacheName(for: show), forVideo: show.resumeURL)
-    }
     // Finish image preparation before handing immutable pixels to AppKit.
     let artwork = thumbnail?.image.flatMap { ShowFolderCardArtwork.make(from: $0) }
     DispatchQueue.main.async { [completion] in
-      completion(artwork)
+      completion(artwork, thumbnail)
     }
   }
 }

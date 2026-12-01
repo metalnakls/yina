@@ -293,6 +293,14 @@ struct ShowFolderCardArtwork {
     guard let source = image.cgImage(forProposedRect: &proposedRect, context: nil, hints: nil) else { return nil }
     return ShowFolderCardArtwork(image: source)
   }
+
+  // Timeline previews must cover the card at Retina resolution. Dedicated
+  // 960-pixel artwork is already the best frame our decoder requests, even
+  // when an unusually wide aspect ratio leaves it shorter than the card.
+  var isSuitableCachedArtwork: Bool {
+    image.width >= 960 || (image.width >= Int(ShowFolderCardMetrics.size.width * 2) &&
+      image.height >= Int(ShowFolderCardMetrics.size.height * 2))
+  }
 }
 
 private final class ShowFolderCardKeyboardSelectionRingView: NSView {
@@ -550,6 +558,10 @@ final class ShowFolderCardView: NSView {
   }
 
   func update(show: ShowFolder) {
+    if self.show.resumeURL != show.resumeURL {
+      artworkView.artwork = nil
+      hasThumbnail = false
+    }
     self.show = show
     titleLabel.stringValue = show.primaryTitle
     episodeLabel.stringValue = show.secondaryTitle
