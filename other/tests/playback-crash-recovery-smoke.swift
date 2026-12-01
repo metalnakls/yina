@@ -3,7 +3,7 @@ import Cocoa
 enum YINAError: Error { case unsupportedMPVNodeFormat(UInt32) }
 enum Logger { enum Level { case warning } }
 enum MPVProperty {
-  static let timePos = "time-pos", duration = "duration", eofReached = "eof-reached"
+  static let timePos = "time-pos", duration = "duration", eofReached = "eof-reached", pausedForCache = "paused-for-cache"
   static let timeRemainingFull = "time-remaining/full", playtimeRemainingFull = "playtime-remaining/full"
 }
 enum MPVOption { enum WatchLater { static let savePositionOnQuit = "save-position-on-quit" } }
@@ -13,16 +13,22 @@ final class Info {
   var currentURL: URL?
   var videoPosition: VideoTime?
   var videoDuration: VideoTime?
+  var pausedForCache = false
   var isSeeking = false
   var justStartedFile = false
 }
 final class Engine { let asyncClient = MPVAsyncClient() }
+@MainActor final class SharedShowProbe {
+  func playbackObservation(position: Double?, observedAt: Double?, cachePaused: Bool, seeking: Bool) {}
+}
 
 // CHECKPOINT_HELPER
 
 final class PlayerCore {
   let info = Info()
   let mpv = Engine()
+  let sharedShow = MainActor.assumeIsolated { SharedShowProbe() }
+  func publishPlaybackActivity() {}
   var cachedSavePositionOnQuit = true
   var transport: PlaybackTransport = {
     var model = PlaybackTransport()

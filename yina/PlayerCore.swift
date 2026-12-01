@@ -2873,30 +2873,52 @@ class PlayerCore: NSObject {
     let sharedPosition = info.videoPosition?.second
     let sharedDuration = info.videoDuration?.second
     let sharedGeneration = MainActor.assumeIsolated { sharedShow.generationToken }
-    DispatchQueue.main.async { [weak self] in
-      self?.sharedShow.saveFinal(media: sharedMedia, position: sharedPosition,
-                                 duration: sharedDuration, sourceGeneration: sharedGeneration)
+    let checkpointGeneration = playbackCheckpoint.generation
+    let saveShared: (Double?, Double?) -> Void = { [weak self] position, duration in
+      DispatchQueue.main.async { [weak self] in
+        self?.sharedShow.saveFinal(media: sharedMedia, position: position,
+                                   duration: duration, sourceGeneration: sharedGeneration)
+      }
     }
-    guard cachedSavePositionOnQuit else {
-      DispatchQueue.main.async(execute: completion)
-      return
-    }
-    if let url = sharedMedia {
-      Preference.set(url, for: .iinaLastPlayedFilePath)
-      info.setCachedVideoDurationAndProgress(url.path, (duration: sharedDuration, progress: sharedPosition))
-    }
-    if let position = sharedPosition { Preference.set(position, for: .iinaLastPlayedFilePosition) }
-    guard info.state.loaded, !transport.eof, !isWaitingForRemoteMedia,
-          let identity = transport.media else {
+    guard cachedSavePositionOnQuit, info.state.loaded, !transport.eof,
+          !isWaitingForRemoteMedia, let identity = transport.media else {
+      // A disconnected remote session has no live engine position. Its
+      // recovery target is the last confirmed playback position instead.
+      if cachedSavePositionOnQuit, isWaitingForRemoteMedia, let url = sharedMedia,
+         let position = sharedPosition, position.isFinite, position >= 0 {
+        Preference.set(url, for: .iinaLastPlayedFilePath)
+        Preference.set(position, for: .iinaLastPlayedFilePosition)
+        info.setCachedVideoDurationAndProgress(url.path, (duration: sharedDuration, progress: position))
+      }
+      saveShared(sharedPosition, sharedDuration)
       DispatchQueue.main.async(execute: completion)
       return
     }
 
+    // The UI's last observation may precede a pending seek. Read the engine
+    // only after accepted mutations have completed, before stopping the file.
     mpv.asyncClient.flushLatest { [weak self] error in
       guard let self else { completion(); return }
       if error < 0 { self.log("Unable to flush playback settings (\(error))", level: .warning) }
-      self.mpv.getPropertiesAsync([MPVProperty.path], forMedia: identity) { [weak self] values in
-        guard let self, values[MPVProperty.path] != nil else { completion(); return }
+      self.mpv.getPropertiesAsync([MPVProperty.path, MPVProperty.timePos, MPVProperty.duration],
+                                  forMedia: identity) { [weak self] values in
+        guard let self, self.playbackCheckpoint.generation == checkpointGeneration,
+              self.info.currentURL == sharedMedia, values[MPVProperty.path] != nil else {
+          completion()
+          return
+        }
+        let position = (values[MPVProperty.timePos] as? Double).flatMap {
+          $0.isFinite && $0 >= 0 ? $0 : nil
+        }
+        let duration = (values[MPVProperty.duration] as? Double).flatMap {
+          $0.isFinite && $0 >= 0 ? $0 : nil
+        } ?? sharedDuration
+        if let url = sharedMedia, let position {
+          Preference.set(url, for: .iinaLastPlayedFilePath)
+          Preference.set(position, for: .iinaLastPlayedFilePosition)
+          self.info.setCachedVideoDurationAndProgress(url.path, (duration: duration, progress: position))
+        }
+        saveShared(position ?? sharedPosition, duration)
         self.mpv.asyncClient.command(["write-watch-later-config"]) { [weak self] error in
           if error < 0 { self?.log("Unable to save the final playback position (\(error))", level: .warning) }
           completion()
