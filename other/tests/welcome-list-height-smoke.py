@@ -1,15 +1,25 @@
 #!/usr/bin/env python3
-"""Check production window fitting against full remaining scroll content; no app launch."""
+"""Verify welcome window fitting and render its recent rows offscreen."""
 from pathlib import Path
+import os
 import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
 source = (root / 'yina/InitialWindowController.swift').read_text()
 start = source.index('private struct WelcomeRecentScrollGeometry: Equatable {')
-end = source.index('private struct WelcomeRecentItem:', start)
-geometry = source[start:end]
+view_start = source.index('private struct WelcomeRecentsView: View', start)
+end = source.index('\n}\n', view_start) + 3
+recent_list = source[start:end]
 checks = '''
+enum SharedShowLAN {
+  struct Room {
+    let id: UUID
+    let title: String
+    let hostName: String
+    let paused: Bool
+  }
+}
 func height(_ content: CGFloat, _ offset: CGFloat) -> CGFloat {
   WelcomeRecentScrollGeometry(offset: offset, contentHeight: content)
     .windowHeight(minimum: 208, maximum: 560)
@@ -26,11 +36,44 @@ precondition(height(752, 0) == height(752, -20))
 precondition(!WelcomeRecentScrollGeometry(offset: .infinity, contentHeight: 752).isValid)
 precondition(!WelcomeRecentScrollGeometry(offset: 0, contentHeight: .nan).isValid)
 print("PASS: full remaining content, cap, minimum, bottom inset, and rubberband offsets")
+
+@MainActor func checkRecentRows() {
+  let app = NSApplication.shared
+  app.setActivationPolicy(.prohibited)
+  let model = WelcomeRecentsModel()
+  let host = NSHostingView(rootView: WelcomeRecentsView(model: model))
+  let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 208),
+                        styleMask: [.borderless], backing: .buffered, defer: false)
+  window.contentView = host
+  func table(in view: NSView) -> NSTableView? {
+    if let table = view as? NSTableView { return table }
+    return view.subviews.lazy.compactMap { table(in: $0) }.first
+  }
+  for count in [0, 4] {
+    model.items = (0..<count).map {
+      WelcomeRecentItem(id: String($0), title: "Recent " + String($0),
+                        icon: NSImage(size: .init(width: 16, height: 16)), available: true)
+    }
+    host.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    guard let list = table(in: host), list.numberOfRows == count else {
+      fatalError("Recent-list fixture did not render the expected rows")
+    }
+    for row in 0..<count { precondition(list.rect(ofRow: row).height == 34) }
+  }
+  precondition(!window.isVisible)
+  print("PASS: empty list and four 34-point recent rows")
+}
+MainActor.assumeIsolated { checkRecentRows() }
 '''
 with tempfile.TemporaryDirectory(prefix='yina-list-height-') as folder:
     folder = Path(folder)
     swift, binary = folder / 'main.swift', folder / 'smoke'
-    swift.write_text('import Foundation\n' + geometry + checks)
-    subprocess.run(['xcrun', 'swiftc', '-module-cache-path', str(folder / 'modules'),
+    swift.write_text('import SwiftUI\n' + recent_list + checks)
+    cache = os.environ.get('SWIFT_MODULE_CACHE_PATH', str(folder / 'modules'))
+    subprocess.run(['xcrun', 'swiftc', '-module-cache-path', cache,
                     str(swift), '-o', str(binary)], check=True)
-    subprocess.run([str(binary)], check=True)
+    result = subprocess.run([str(binary)], capture_output=True, text=True, check=True)
+    print(result.stdout, end='')
+    if 'Negative values for setRowHeight:' in result.stderr:
+        raise AssertionError(result.stderr)

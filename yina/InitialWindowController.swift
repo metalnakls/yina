@@ -1284,7 +1284,6 @@ private struct WelcomeRecentsView: View {
         }
       }
       .listStyle(.inset)
-      .environment(\.defaultMinListRowHeight, 0)
       .scrollContentBackground(.hidden)
       .scrollIndicators(.hidden)
       .contentMargins(.top, model.topInset, for: .scrollContent)
