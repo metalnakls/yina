@@ -22,6 +22,8 @@ explicit pause. The remote-recovery hook restores file-local start and track
 options before continuing, and a successful reconnect leaves the recovered
 position paused.
 
+Folder enumeration, subtitle matching and the initial Now Playing metadata update begin once the output is ready and the transport has submitted the playback command. A file switch invalidates the previous folder scan immediately.
+
 ## Playback button
 
 The floating and docked controls read `PlaybackControls.button`.

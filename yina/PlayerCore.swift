@@ -346,7 +346,8 @@ class PlayerCore: NSObject {
     case ticketExpired
   }
 
-  private var backgroundTaskInUse = false
+  private var outstandingBackgroundTasks = 0
+  private var backgroundTaskInUse: Bool { outstandingBackgroundTasks > 0 }
 
   var initialWindow: InitialWindowController!
 
@@ -3017,13 +3018,18 @@ class PlayerCore: NSObject {
       }
     }
 
-    NowPlayingInfoManager.shared.updateInfo(withTitle: true)
-
-    // Auto load
+    // Invalidate the previous folder scan immediately when playback switches files.
     $backgroundQueueTicket.withLock { $0 += 1 }
+    events.emit(.fileStarted)
+    runTransport()
+    return true
+  }
+
+  private func loadPlaybackExtras(for identity: PlaybackTransport.Media, url: URL) {
+    NowPlayingInfoManager.shared.updateInfo(withTitle: true)
     let shouldAutoLoadFiles = info.shouldAutoLoadFiles
     let currentTicket = backgroundQueueTicket
-    backgroundTaskInUse = true
+    outstandingBackgroundTasks += 1
     backgroundQueue.async { [self] in
       do {
         // add files in same folder
@@ -3031,9 +3037,9 @@ class PlayerCore: NSObject {
           log("Started auto load")
           try autoLoadFilesInCurrentFolder(ticket: currentTicket)
         }
-        let matched = self.info.getMatchedSubs(path) ?? []
+        let matched = self.info.getMatchedSubs(url.mpvStr) ?? []
         // Restore the previous downloaded selection without contacting a provider.
-        let downloaded = url.map { OnlineSubtitle.cache.subtitles(for: $0) } ?? []
+        let downloaded = OnlineSubtitle.cache.subtitles(for: url)
         try checkTicket(currentTicket)
         DispatchQueue.main.async { [weak self] in
           guard let self, self.transport.media == identity, self.backgroundQueueTicket == currentTicket else { return }
@@ -3047,7 +3053,7 @@ class PlayerCore: NSObject {
       }
       // This code must be queued to the main thread to avoid thread data races.
       DispatchQueue.main.async { [self] in
-        backgroundTaskInUse = false
+        outstandingBackgroundTasks -= 1
         log("Background task has stopped")
         // If the player is stopping then that process has been waiting for this background task to
         // finish. Call stop again to continue with the process of stopping this player. Stop must
@@ -3061,9 +3067,6 @@ class PlayerCore: NSObject {
         }
       }
     }
-    events.emit(.fileStarted)
-    runTransport()
-    return true
   }
 
   private func applyAutoLoadedSubtitles(_ matched: [URL], downloaded: [URL], identity: PlaybackTransport.Media) {
@@ -4045,6 +4048,9 @@ class PlayerCore: NSObject {
       if !pipOwnsPresentation { applyFullScreenWhenOpenPreference() }
       else { keepCurrentFileWindowed = false }
       runTransport()
+      if let media = transport.media, let url = info.currentURL {
+        loadPlaybackExtras(for: media, url: url)
+      }
     }
   }
 

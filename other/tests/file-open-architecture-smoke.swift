@@ -5,29 +5,25 @@ import Foundation
 @main struct FileOpenArchitectureSmoke {
   static func main() throws {
     let playerCore = try String(contentsOfFile: "yina/PlayerCore.swift", encoding: .utf8)
-    let mainWindow = try String(contentsOfFile: "yina/MainWindowController.swift", encoding: .utf8)
+    func body(from signature: String, to nextSignature: String) -> Substring {
+      let start = playerCore.range(of: signature)!.lowerBound
+      let end = playerCore[start...].range(of: nextSignature)!.lowerBound
+      return playerCore[start..<end]
+    }
 
-    precondition(playerCore.contains("transport.beginOpen(path: path"))
-    precondition(playerCore.contains("func startPendingWindowLoad()"))
-    precondition(!mainWindow.contains("player.initVideo()\n    player.startPendingWindowLoad()"),
-                 "mpv must not start while the player window is still being assembled")
+    let open = body(from: "private func openMainWindow", to: "private func prepareWindowLoad")
+    let begin = open.range(of: "transport.beginOpen(")!.lowerBound
+    let window = open.range(of: "let _ = mainWindow.window")!.lowerBound
+    let ready = open.range(of: "mpv.whenRenderingReady")!.lowerBound
+    let submit = open.range(of: "self.prepareWindowLoad(")!.lowerBound
+    precondition(begin < window && window < ready && ready < submit)
 
-    let openStart = playerCore.range(of: "private func openMainWindow")!.lowerBound
-    let openBody = playerCore[openStart...]
-    let pending = openBody.range(of: "transport.beginOpen(path: path")!.lowerBound
-    let loadWindow = openBody.range(of: "let _ = mainWindow.window")!.lowerBound
-    precondition(pending < loadWindow,
-                 "the transport must own the pending media during windowDidLoad")
-
-    let forceWindow = openBody.range(of: "mpv.setString(MPVOption.Window.forceWindow")!.lowerBound
-    precondition(loadWindow < forceWindow,
-                 "force-window must not initialize libmpv's VO before the render context exists")
-
-    let closeWelcome = openBody.range(of: "initialWindow.close()")!.lowerBound
-    let startLoad = openBody.range(of: "startPendingWindowLoad()")!.lowerBound
-    precondition(loadWindow < closeWelcome && closeWelcome < startLoad,
-                 "finish the player window and close the welcome window before loading media")
-
+    let started = body(from: "func fileStarted(", to: "private func loadPlaybackExtras")
+    precondition(!started.contains("NowPlayingInfoManager") && !started.contains("backgroundQueue.async"))
+    let output = body(from: "func notifyWindowVideoSizeChanged()", to: "private func applyFullScreenWhenOpenPreference")
+    let readyOnce = output.range(of: "if becameReady {")!.lowerBound
+    let playback = output[readyOnce...].range(of: "runTransport()")!.upperBound
+    precondition(output[playback...].contains("loadPlaybackExtras(for:"))
     print("PASS: initial media loading starts after AppKit player-window setup.")
   }
 }
