@@ -91,15 +91,20 @@ extension SidebarChaptersPane: NSTableViewDelegate, NSTableViewDataSource {
 
     if identifier == .isChosen {
       let isPlaying = player.info.chapter == row
-      let view = tableView.makeView(withIdentifier: identifier, owner: self) as? PlaylistIsChosenCellView ?? {
-        let cell = PlaylistIsChosenCellView()
+      let view = tableView.makeView(withIdentifier: identifier, owner: self) as? NSTableCellView ?? {
+        let cell = NSTableCellView()
+        let label = NSTextField(labelWithString: "")
+        label.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(label)
+        label.padding(.horizontal(2)).center(.y)
+        cell.textField = label
         cell.identifier = identifier
         return cell
       }()
 
       let pointer = userInterfaceLayoutDirection == .rightToLeft ?
       Constants.String.blackLeftPointingTriangle :  Constants.String.blackRightPointingTriangle
-      view.label.stringValue = isPlaying ? pointer : ""
+      view.textField?.stringValue = isPlaying ? pointer : ""
       return view
     } else if identifier == .trackName {
       let view = tableView.makeView(withIdentifier: identifier, owner: self) as? ChapterTableCellView ?? {

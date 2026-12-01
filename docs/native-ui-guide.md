@@ -22,6 +22,8 @@ Holding Command while launching YINA or reopening it with no visible windows ope
 
 The Settings command opens Quick Settings. The legacy settings host is scoped to the Key Bindings and Plugins windows.
 
+File → Playlist hosts the SwiftUI playlist and episode lists in `SidebarPlaylistPane`. Playback and Shared Show actions stay with their existing player. Verify the watch-together actions with `other/tests/shared-show-menu-smoke.py`.
+
 ## Implementation steps
 
 1. **Record the current behavior.** Identify the system controls, window chrome,

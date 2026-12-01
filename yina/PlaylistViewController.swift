@@ -65,10 +65,5 @@ class PlaylistViewController: SidebarViewController {
       tabButtonsStackView.setVisibilityPriority(.mustHold, for: closeSidebarBtn)
     }
   }
-
-  @IBAction func prefixBtnAction(_ sender: PlaylistPrefixButton) {
-    sender.isFolded = !sender.isFolded
-  }
-
 }
 

@@ -2,20 +2,12 @@
 //  SidebarPlaylistPane.swift
 //  yina
 //
-//  Created by Hechen Li on 2026-06-19.
-//  Copyright © 2026 lhc. All rights reserved.
-//
+
+import SwiftUI
+import AppKit
 
 fileprivate let PrefixMinLength = 7
 fileprivate let FilenameMinLength = 12
-
-fileprivate let MenuItemTagCut = 601
-fileprivate let MenuItemTagCopy = 602
-fileprivate let MenuItemTagPaste = 603
-fileprivate let MenuItemTagDelete = 604
-
-
-fileprivate let ui = UIHelper.shared
 
 fileprivate extension LayoutValue {
   static let toolbarPaddingVertical = LayoutValue(10, 6)
@@ -23,16 +15,40 @@ fileprivate extension LayoutValue {
   static let tableRowHeight = LayoutValue(30, 26)
 }
 
+private struct PlaylistRow: Identifiable {
+  let id: Int
+  let filename: String
+  let playing: Bool
+  var title: String
+  var prefix: String?
+  var artist: String?
+  var duration: String = ""
+  var progress: Double = 0
+}
+
+private struct PlaylistEpisodeRow: Identifiable {
+  let id: Int
+  let title: String
+  let help: String
+}
+
+private final class PlaylistPresentation: ObservableObject {
+  @Published var rows: [PlaylistRow] = []
+  @Published var episodes: [PlaylistEpisodeRow] = []
+  @Published var indexDate = ""
+  @Published var totalLength = ""
+  @Published var selection: Set<Int> = []
+  @Published var rowHeight: CGFloat = LayoutValue.tableRowHeight.get()
+  @Published var toolbarHorizontal: CGFloat = LayoutValue.toolbarPaddingHorizontal.get()
+  @Published var toolbarVertical: CGFloat = LayoutValue.toolbarPaddingVertical.get()
+}
 
 class SidebarPlaylistPane: NSView, SidebarPane {
   let prefObserver = Preference.Observer()
   weak var player: PlayerCore!
-
-  private var scrollView: NSScrollView!
-  private let indexTable = NSTableView()
-  private let indexDate = NSTextField(labelWithString: "")
-  private let indexPane = NSStackView()
-  private let playlistColumn = NSStackView()
+  private let model = PlaylistPresentation()
+  private var visibleRows: Set<Int> = []
+  fileprivate let sharedShowButton = NSPopUpButton(frame: .zero, pullsDown: true)
   private var indexSnapshot: ShowEpisodeIndexReader.Snapshot?
   private var indexEpisodes: [ShowEpisodeIndexReader.Episode] = []
   private var indexExpiry: Timer?
@@ -46,130 +62,32 @@ class SidebarPlaylistPane: NSView, SidebarPane {
     queue.maxConcurrentOperationCount = 1
     return queue
   }()
-  var tableView: NSTableView!
-  private var totalLengthLabel: NSTextField!
-  private let sharedShowButton = NSPopUpButton(frame: .zero, pullsDown: true)
-
   var horizontalScroll: ((Bool) -> Void)?
-
   @Atomic private var playlistTotalLengthIsReady = false
   @Atomic private var playlistTotalLength: Double? = nil
-
   var selectedRows: IndexSet?
 
   init(player: PlayerCore) {
     self.player = player
     super.init(frame: .zero)
-
-    totalLengthLabel = NSTextField(labelWithString: "")
-    totalLengthLabel.textColor = .secondaryLabelColor
-    totalLengthLabel.font = .controlContentFont(ofSize: 11)
-    totalLengthLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
-    hideTotalLength()
-
-    self.scrollView = NSScrollView()
-    scrollView.translatesAutoresizingMaskIntoConstraints = false
-    scrollView.hasHorizontalScroller = false
-    scrollView.autohidesScrollers = true
-    scrollView.drawsBackground = false
-
-    self.tableView = NSTableView()
-    tableView.style = .fullWidth
-    tableView.intercellSpacing = .init(width: 4, height: 2)
-    tableView.allowsColumnResizing = false
-    tableView.allowsEmptySelection = true
-    tableView.allowsMultipleSelection = true
-    tableView.delegate = self
-    tableView.dataSource = self
-    tableView.menu = NSMenu()
-    tableView.menu!.delegate = self
-    tableView.target = self
-    tableView.doubleAction = #selector(doubleAction)
-    tableView.headerView = nil
-    tableView.backgroundColor = .sidebarTableBackground
-    tableView.gridStyleMask = [.solidHorizontalGridLineMask]
-
-    tableView.rowHeight = LayoutValue.tableRowHeight.get()
-    LayoutValue.tableRowHeight.use { [weak self] val in
-      self?.tableView.rowHeight = val
-      self?.tableView.reloadData()
-      self?.indexTable.rowHeight = val
-      self?.indexTable.reloadData()
-    }
-
-    let isChosenColumn = NSTableColumn(identifier: .isChosen)
-    isChosenColumn.width = 16
-    tableView.addTableColumn(isChosenColumn)
-    tableView.addTableColumn(NSTableColumn(identifier: .trackName))
-
-    scrollView.documentView = tableView
-
-    let buttonContainer = NSView()
-    buttonContainer.translatesAutoresizingMaskIntoConstraints = false
-
-    let buttonStack = ui.hStack(spacing: 8)
-    buttonStack.distribution = .gravityAreas
-
     sharedShowButton.bezelStyle = .rounded
     sharedShowButton.controlSize = .small
     sharedShowButton.setAccessibilityLabel("Shared Show")
     sharedShowButton.menu = NSMenu()
     sharedShowButton.menu?.delegate = self
     sharedShowButton.addItem(withTitle: "Shared Show")
-    buttonStack.addView(sharedShowButton, in: .leading)
-    buttonStack.addView(totalLengthLabel, in: .center)
-    buttonContainer.addSubview(buttonStack)
-    buttonStack.padding(.horizontal(.toolbarPaddingHorizontal), .vertical(.toolbarPaddingVertical))
 
-    indexTable.headerView = nil
-    indexTable.addTableColumn(NSTableColumn(identifier: NSUserInterfaceItemIdentifier("inventory")))
-    indexTable.delegate = self
-    indexTable.dataSource = self
-    indexTable.rowHeight = LayoutValue.tableRowHeight.get()
-    indexTable.selectionHighlightStyle = .none
-    indexTable.backgroundColor = .clear
-    indexTable.menu = NSMenu()
-    indexTable.menu?.delegate = self
-    let indexScroll = NSScrollView()
-    indexScroll.translatesAutoresizingMaskIntoConstraints = false
-    indexScroll.documentView = indexTable
-    indexScroll.drawsBackground = false
-    indexScroll.hasVerticalScroller = true
-    indexScroll.autohidesScrollers = true
-    let heading = NSTextField(labelWithString: NSLocalizedString("playlist.unavailable_episodes", value: "Unavailable Episodes", comment: ""))
-    heading.font = .preferredFont(forTextStyle: .headline)
-    indexDate.font = .preferredFont(forTextStyle: .caption1)
-    indexDate.textColor = .secondaryLabelColor
-    indexDate.maximumNumberOfLines = 2
-    indexPane.translatesAutoresizingMaskIntoConstraints = false
-    indexPane.orientation = .vertical
-    indexPane.alignment = .width
-    [heading, indexDate, indexScroll].forEach { indexPane.addArrangedSubview($0) }
-    indexPane.isHidden = true
-    playlistColumn.orientation = .vertical
-    playlistColumn.alignment = .width
-    playlistColumn.distribution = .fillEqually
-    playlistColumn.detachesHiddenViews = true
-    [scrollView!, indexPane].forEach { playlistColumn.addArrangedSubview($0) }
-    playlistColumn.translatesAutoresizingMaskIntoConstraints = false
-    addSubview(playlistColumn)
-    addSubview(buttonContainer)
-    playlistColumn.padding(.top, .horizontal).spacing(.bottom, to: buttonContainer)
-    buttonContainer.padding(.bottom, .horizontal)
+    let host = NSHostingView(rootView: PlaylistContent(model: model, pane: self))
+    host.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(host)
+    host.padding(.all)
 
-    prefObserver.addAll(.playlistShowMetadata, .playlistShowMetadataInMusicMode) { [unowned self] _ in
-      updateTable()
-    }
-    prefObserver.add(.showExtensions) { [weak self] _ in
-      // The filenames are cached already; a display preference must not wait for mpv.
-      self?.tableView.reloadData()
-    }
-
-    player.observe(.yinaFileLoaded) { [unowned self] _ in
-      updateTable()
-      readEpisodeIndex()
-    }
+    LayoutValue.tableRowHeight.use { [weak self] value in self?.model.rowHeight = value }
+    LayoutValue.toolbarPaddingHorizontal.use { [weak self] value in self?.model.toolbarHorizontal = value }
+    LayoutValue.toolbarPaddingVertical.use { [weak self] value in self?.model.toolbarVertical = value }
+    prefObserver.addAll(.playlistShowMetadata, .playlistShowMetadataInMusicMode) { [unowned self] _ in updateTable() }
+    prefObserver.add(.showExtensions) { [weak self] _ in self?.updateTable() }
+    player.observe(.yinaFileLoaded) { [unowned self] _ in updateTable(); readEpisodeIndex() }
     player.observe(.yinaSharedShowChanged) { [weak self] _ in
       guard let self else { return }
       self.updateSharedShowButton()
@@ -182,25 +100,72 @@ class SidebarPlaylistPane: NSView, SidebarPane {
       indexReads.cancelAllOperations()
       showEpisodeIndex(nil)
     }
-
-
-
     player.observe(.yinaPlaylistChanged) { [unowned self] _ in
       playlistTotalLengthIsReady = false
       updateTable()
     }
-
     updateTable()
   }
 
-  private func update() {
-    updateTable()
-  }
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
   private func updateTable() {
     updateSharedShowButton()
     guard player.info.state.active else { return }
-    tableView.reloadData()
+    let items = player.info.$playlist.withLock { $0 }
+    model.selection = model.selection.filter { items.indices.contains($0) }
+    model.rows = items.enumerated().map { index, item in
+      let filename = item.filenameForDisplay
+      let prefix = player.info.currentVideosInfo.first(where: { $0.path == item.filename })?.prefix
+      let validPrefix = prefix.flatMap { value in
+        !value.isEmpty && value.count <= filename.count && value.count >= PrefixMinLength && filename.count > FilenameMinLength ? value : nil
+      }
+      let title = validPrefix.map { String(filename.dropFirst($0.count)) } ?? filename
+      return PlaylistRow(id: index, filename: item.filename, playing: item.isPlaying, title: title, prefix: validPrefix)
+    }
+    for index in visibleRows where items.indices.contains(index) {
+      loadDetails(index: index, item: items[index])
+    }
+  }
+
+  fileprivate func rowVisibilityChanged(_ index: Int, visible: Bool) {
+    if visible {
+      visibleRows.insert(index)
+      let item = player.info.$playlist.withLock { playlist in
+        playlist.indices.contains(index) ? playlist[index] : nil
+      }
+      if let item { loadDetails(index: index, item: item) }
+    } else {
+      visibleRows.remove(index)
+    }
+  }
+
+  private func loadDetails(index: Int, item: MPVPlaylistItem) {
+    player.playlistQueue.async { [weak self] in
+      guard let self else { return }
+      let metadata = Preference.bool(for: .playlistShowMetadata) &&
+        (!Preference.bool(for: .playlistShowMetadataInMusicMode) || self.player.isInMiniPlayer)
+        ? self.player.info.getCachedMetadata(item.filename) : nil
+      var cached = self.player.info.getCachedVideoDurationAndProgress(item.filename)
+      if cached?.duration == nil && Preference.bool(for: .prefetchPlaylistVideoDuration) {
+        self.player.refreshCachedVideoInfo(forVideoPath: item.filename)
+        cached = self.player.info.getCachedVideoDurationAndProgress(item.filename)
+      }
+      let duration = cached?.duration
+      let progress = cached?.progress
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.model.rows.indices.contains(index), self.model.rows[index].filename == item.filename else { return }
+        if let artist = metadata?.artist, let title = metadata?.title {
+          self.model.rows[index].artist = artist
+          self.model.rows[index].title = title
+        }
+        if let duration, duration > 0 {
+          self.model.rows[index].duration = VideoTime(duration).stringRepresentation
+          self.model.rows[index].progress = (progress ?? 0) / duration
+          self.refreshTotalLength()
+        }
+      }
+    }
   }
 
   private func updateSharedShowButton() {
@@ -260,12 +225,11 @@ class SidebarPlaylistPane: NSView, SidebarPane {
       !(!episode.ambiguous && episode.isFresh() && episode.size > 0 && episode.received == episode.size &&
         episode.exists == true && episode.localSize == episode.size)
     } ?? []
-    indexPane.isHidden = indexEpisodes.isEmpty
-    indexTable.reloadData()
-    guard let snapshot else { indexDate.stringValue = ""; return }
+    model.episodes = indexEpisodes.enumerated().map { episodeRow(at: $0.offset) }
+    guard let snapshot else { model.indexDate = ""; return }
     let date = DateFormatter.localizedString(from: snapshot.capturedAt, dateStyle: .short, timeStyle: .short)
-    indexDate.stringValue = snapshot.isFresh() ? "Snapshot from Glass · \(date)" : "Snapshot from Glass · \(date) · status may be out of date"
-    if let requestStatus = player.sharedShow.requestStatus { indexDate.stringValue += "\n\(requestStatus)" }
+    model.indexDate = snapshot.isFresh() ? "Snapshot from Glass · \(date)" : "Snapshot from Glass · \(date) · status may be out of date"
+    if let requestStatus = player.sharedShow.requestStatus { model.indexDate += "\n\(requestStatus)" }
     if snapshot.isFresh() {
       let delay = snapshot.capturedAt.addingTimeInterval(ShowEpisodeIndexReader.freshnessLimit).timeIntervalSinceNow
       indexExpiry = Timer.scheduledTimer(withTimeInterval: max(0, delay), repeats: false) { [weak self] _ in
@@ -274,8 +238,7 @@ class SidebarPlaylistPane: NSView, SidebarPane {
     }
   }
 
-  private func episodeCell(at row: Int) -> NSView? {
-    guard indexEpisodes.indices.contains(row), indexSnapshot != nil else { return nil }
+  private func episodeRow(at row: Int) -> PlaylistEpisodeRow {
     let episode = indexEpisodes[row]
     let status: String
     if episode.ambiguous { status = "Multiple sources; availability unknown" }
@@ -289,34 +252,30 @@ class SidebarPlaylistPane: NSView, SidebarPane {
     else { status = "Status unknown" }
     let received = ByteCountFormatter.string(fromByteCount: Int64(clamping: episode.received), countStyle: .file)
     let size = ByteCountFormatter.string(fromByteCount: Int64(clamping: episode.size), countStyle: .file)
-    let label = NSTextField(labelWithString: "\(episode.path) — \(status) · \(received) of \(size)")
-    label.textColor = .secondaryLabelColor
-    label.lineBreakMode = .byTruncatingMiddle
     let date = DateFormatter.localizedString(from: episode.capturedAt, dateStyle: .short, timeStyle: .short)
-    label.toolTip = "\(episode.path)\n\(status) · \(received) of \(size)\nSnapshot from Glass · \(date)"
-    return label
+    return PlaylistEpisodeRow(id: row, title: "\(episode.path) — \(status) · \(received) of \(size)",
+                              help: "\(episode.path)\n\(status) · \(received) of \(size)\nSnapshot from Glass · \(date)")
   }
 
   // MARK: - Total length
 
   private func showTotalLength() {
     guard let playlistTotalLength, playlistTotalLengthIsReady else { return }
-    totalLengthLabel.isHidden = false
-    if tableView.numberOfSelectedRows > 0 {
+    if !model.selection.isEmpty {
       let info = player.info
-      let selectedDuration = info.calculateTotalDuration(tableView.selectedRowIndexes)
-      totalLengthLabel.stringValue = String(format: NSLocalizedString("playlist.total_length_with_selected", comment: "%@ of %@ selected"),
+      let count = info.$playlist.withLock { $0.count }
+      let selectedDuration = info.calculateTotalDuration(IndexSet(model.selection.filter { $0 < count }))
+      model.totalLength = String(format: NSLocalizedString("playlist.total_length_with_selected", comment: "%@ of %@ selected"),
                                             VideoTime(selectedDuration).stringRepresentation,
                                             VideoTime(playlistTotalLength).stringRepresentation)
     } else {
-      totalLengthLabel.stringValue = String(format: NSLocalizedString("playlist.total_length", comment: "%@ in total"),
+      model.totalLength = String(format: NSLocalizedString("playlist.total_length", comment: "%@ in total"),
                                             VideoTime(playlistTotalLength).stringRepresentation)
     }
   }
 
   private func hideTotalLength() {
-    totalLengthLabel.stringValue = ""
-    totalLengthLabel.isHidden = true
+    model.totalLength = ""
   }
 
   func refreshTotalLength() {
@@ -334,177 +293,74 @@ class SidebarPlaylistPane: NSView, SidebarPane {
     }
   }
 
-  // MARK: - Actions
 
-  @objc func copy(_ sender: NSMenuItem) {
-    copyToPasteboard(tableView, writeRowsWith: tableView.selectedRowIndexes, to: .general)
+  fileprivate func selectionChanged() { showTotalLength() }
+
+  fileprivate func play(_ row: Int) {
+    guard model.rows.indices.contains(row) else { return }
+    player.playFileInPlaylist(row)
+    model.selection.removeAll()
+    updateTable()
   }
 
-  @objc func doubleAction(_ sender: AnyObject) {
-    guard tableView.numberOfSelectedRows > 0 else { return }
-    player.playFileInPlaylist(tableView.selectedRow)
-    tableView.deselectAll(self)
-    tableView.reloadData()
-  }
-
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) has not been implemented")
-  }
-}
-
-// MARK: - Table view
-
-extension SidebarPlaylistPane: NSTableViewDelegate, NSTableViewDataSource {
-  func numberOfRows(in tableView: NSTableView) -> Int {
-    if tableView === indexTable { return indexEpisodes.count }
-    return player.info.$playlist.withLock { $0.count }
-  }
-
-  func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-    return LayoutValue.tableRowHeight.get()
-  }
-
-  func tableViewSelectionDidChange(_ notification: Notification) {
-    guard notification.object as? NSTableView === tableView else { return }
-    showTotalLength()
-  }
-
-
-
-  func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { tableView !== indexTable }
-
-  func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-    if tableView === indexTable { return NSTableRowView() }
-    let identifier = NSUserInterfaceItemIdentifier("PlaylistRowView")
-    if let rowView = tableView.makeView(withIdentifier: identifier, owner: self) as? PlaylistRowView {
-      return rowView
+  fileprivate func dragItem(_ row: Int) -> NSItemProvider {
+    let rows = model.selection.contains(row) ? IndexSet(model.selection) : IndexSet(integer: row)
+    let paths = player.info.$playlist.withLock { playlist in
+      rows.filter { playlist.indices.contains($0) }.map { playlist[$0].filename }
     }
-    let rowView = PlaylistRowView()
-    rowView.identifier = identifier
-    return rowView
-  }
-
-  func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-    if tableView === indexTable { return episodeCell(at: row) }
-
-    guard let identifier = tableColumn?.identifier else { return nil }
-
-    let item: MPVPlaylistItem? = player.info.$playlist.withLock { playlist in
-      guard row < playlist.count else { return nil }
-      return playlist[row]
-    }
-    guard let item else { return nil }
-
-    if identifier == .isChosen {
-      let view = tableView.makeView(withIdentifier: identifier, owner: self) as? PlaylistIsChosenCellView ?? {
-        let cell = PlaylistIsChosenCellView()
-        cell.identifier = identifier
-        return cell
-      }()
-
-      let pointer = userInterfaceLayoutDirection == .rightToLeft ?
-      Constants.String.blackLeftPointingTriangle :  Constants.String.blackRightPointingTriangle
-      view.label.stringValue = item.isPlaying ? pointer : ""
-      return view
-    } else if identifier == .trackName {
-      let view = tableView.makeView(withIdentifier: identifier, owner: self) as? PlaylistTrackCellView ?? {
-        let cell = PlaylistTrackCellView()
-        cell.identifier = identifier
-        return cell
-      }()
-
-      view.update(pane: self, player: player, item: item, row: row)
-      return view
-    }
-
-    return nil
-  }
-
-  // Drag and Drop
-  
-  func tableView(_ tableView: NSTableView, writeRowsWith rowIndexes: IndexSet, to pboard: NSPasteboard) -> Bool {
-    if tableView === self.tableView {
-      copyToPasteboard(tableView, writeRowsWith: rowIndexes, to: pboard)
-      return true
-    }
-    return false
-  }
-
-  func copyToPasteboard(_ tableView: NSTableView, writeRowsWith rowIndexes: IndexSet, to pboard: NSPasteboard) {
-    do {
-      let indexesData = try NSKeyedArchiver.archivedData(withRootObject: rowIndexes, requiringSecureCoding: true)
-      let filePaths = player.info.$playlist.withLock { playlist in
-        rowIndexes.map { playlist[$0].filename }
+    let provider = NSItemProvider()
+    if let data = try? NSKeyedArchiver.archivedData(withRootObject: rows, requiringSecureCoding: true) {
+      provider.registerDataRepresentation(forTypeIdentifier: NSPasteboard.PasteboardType.iinaPlaylistItem.rawValue, visibility: .all) { completion in
+        completion(data, nil)
+        return nil
       }
-      pboard.declareTypes([.iinaPlaylistItem, .nsFilenames], owner: tableView)
-      pboard.setData(indexesData, forType: .iinaPlaylistItem)
-      pboard.setPropertyList(filePaths, forType: .nsFilenames)
-    } catch {
-      // Internal error, archivedData should not fail.
-      Logger.log("Failed to copy from playlist to pasteboard: \(error)", level: .error,
-                 subsystem: player.subsystem)
     }
+    if let data = try? PropertyListSerialization.data(fromPropertyList: paths, format: .binary, options: 0) {
+      provider.registerDataRepresentation(forTypeIdentifier: NSPasteboard.PasteboardType.nsFilenames.rawValue, visibility: .all) { completion in
+        completion(data, nil)
+        return nil
+      }
+    }
+    return provider
   }
 
+  fileprivate func perform(_ item: NSMenuItem, row: Int?) {
+    if let row { selectedRows = model.selection.contains(row) ? IndexSet(model.selection) : IndexSet(integer: row) }
+    guard let action = item.action else { return }
+    NSApp.sendAction(action, to: item.target ?? self, from: item)
+  }
+
+  @objc func copy(_ sender: Any?) {
+    let rows = IndexSet(model.selection)
+    guard !rows.isEmpty else { return }
+    do {
+      let data = try NSKeyedArchiver.archivedData(withRootObject: rows, requiringSecureCoding: true)
+      let paths = player.info.$playlist.withLock { playlist in rows.filter { playlist.indices.contains($0) }.map { playlist[$0].filename } }
+      let pasteboard = NSPasteboard.general
+      pasteboard.declareTypes([.iinaPlaylistItem, .nsFilenames], owner: nil)
+      pasteboard.setData(data, forType: .iinaPlaylistItem)
+      pasteboard.setPropertyList(paths, forType: .nsFilenames)
+    } catch {
+      Logger.log("Failed to copy from playlist to pasteboard: \(error)", level: .error, subsystem: player.subsystem)
+    }
+  }
 }
 
 // MARK: - Context menu
 
-extension SidebarPlaylistPane: NSMenuDelegate, NSMenuItemValidation {
-  func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-
-    switch menuItem.tag {
-    case MenuItemTagCopy:
-      return tableView.selectedRow != -1
-    case MenuItemTagCut, MenuItemTagPaste, MenuItemTagDelete:
-      return false
-    default:
-      return menuItem.isEnabled
-    }
+extension SidebarPlaylistPane: NSMenuDelegate {
+  func menuNeedsUpdate(_ menu: NSMenu) {
+    guard menu === sharedShowButton.menu else { return }
+    let title = sharedShowButton.title
+    menu.removeAllItems()
+    menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
+    buildSharedShowMenu(menu)
   }
 
-  func menuNeedsUpdate(_ menu: NSMenu) {
-    if menu === sharedShowButton.menu {
-      let title = sharedShowButton.title
-      menu.removeAllItems()
-      // A pull-down menu's first item is its native button title.
-      menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
-      buildSharedShowMenu(menu)
-      return
-    }
-    if menu === indexTable.menu {
-      menu.removeAllItems()
-      let row = indexTable.clickedRow
-      guard indexEpisodes.indices.contains(row), let snapshot = indexSnapshot else { return }
-      let episode = indexEpisodes[row]
-      let request = NSMenuItem(title: "Request Download in Glass", action: #selector(requestIndexedEpisode(_:)), keyEquivalent: "")
-      request.target = self
-      request.representedObject = (episode, snapshot)
-      request.isEnabled = snapshot.showID != nil && episode.isFresh() && !episode.ambiguous
-      menu.autoenablesItems = false
-      menu.addItem(request)
-      addDownloadRequestActions(to: menu)
-      return
-    }
-    let selectedRow = tableView.selectedRowIndexes
-    let clickedRow = tableView.clickedRow
-    var target = IndexSet()
-
-    if clickedRow != -1 {
-      if selectedRow.contains(clickedRow) {
-        target = selectedRow
-      } else {
-        target.insert(clickedRow)
-      }
-    }
-
-    selectedRows = target
-    menu.removeAllItems()
-    let items = buildMenu(forRows: target).items
-    for item in items {
-      menu.addItem(item)
-    }
-    let targetsCurrent = target.isEmpty || player.info.$playlist.withLock { playlist in
+  fileprivate func playlistMenu(for row: Int) -> NSMenu {
+    let target = model.selection.contains(row) ? IndexSet(model.selection) : IndexSet(integer: row)
+    let menu = buildMenu(forRows: target)
+    let targetsCurrent = player.info.$playlist.withLock { playlist in
       target.count == 1 && target.first.map { playlist.indices.contains($0) && playlist[$0].isCurrent } == true
     }
     if targetsCurrent && player.info.currentURL?.isFileURL == true {
@@ -515,6 +371,20 @@ extension SidebarPlaylistPane: NSMenuDelegate, NSMenuItemValidation {
       sharing.submenu = choices
       menu.addItem(sharing)
     }
+    return menu
+  }
+
+  fileprivate func episodeMenu(for row: Int) -> NSMenu {
+    let menu = NSMenu()
+    guard indexEpisodes.indices.contains(row), let snapshot = indexSnapshot else { return menu }
+    let episode = indexEpisodes[row]
+    let request = NSMenuItem(title: "Request Download in Glass", action: #selector(requestIndexedEpisode(_:)), keyEquivalent: "")
+    request.target = self
+    request.representedObject = (episode, snapshot)
+    request.isEnabled = snapshot.showID != nil && episode.isFresh() && !episode.ambiguous
+    menu.addItem(request)
+    addDownloadRequestActions(to: menu)
+    return menu
   }
 
   private func buildSharedShowMenu(_ menu: NSMenu) {
@@ -596,7 +466,7 @@ extension SidebarPlaylistPane: NSMenuDelegate, NSMenuItemValidation {
         }
       }
     }
-    tableView.deselectAll(nil)
+    model.selection.removeAll()
     NSWorkspace.shared.activateFileViewerSelecting(urls)
   }
 
@@ -609,7 +479,7 @@ extension SidebarPlaylistPane: NSMenuDelegate, NSMenuItemValidation {
         guard Utility.supportedFileExt[.sub]!.contains(subURL.pathExtension.lowercased()) else { return }
         self.player.info.$matchedSubs.withLock { $0[filename, default: []].append(subURL) }
       }
-      self.tableView.reloadData(forRowIndexes: selectedRows, columnIndexes: IndexSet(integersIn: 0...1))
+      self.updateTable()
     }
   }
 
@@ -618,7 +488,7 @@ extension SidebarPlaylistPane: NSMenuDelegate, NSMenuItemValidation {
     for index in selectedRows {
       let filename = player.info.$playlist.withLock { $0[index].filename }
       player.info.$matchedSubs.withLock { $0[filename]?.removeAll() }
-      tableView.reloadData(forRowIndexes: selectedRows, columnIndexes: IndexSet(integersIn: 0...1))
+      updateTable()
     }
   }
 
@@ -755,212 +625,96 @@ extension SidebarPlaylistPane: NSMenuDelegate, NSMenuItemValidation {
 }
 
 
-class PlaylistIsChosenCellView: NSTableCellView {
-  let label: NSTextField
+private struct PlaylistContent: View {
+  @ObservedObject var model: PlaylistPresentation
+  unowned let pane: SidebarPlaylistPane
 
-  override init(frame frameRect: NSRect) {
-    self.label = NSTextField(labelWithString: "")
-    label.translatesAutoresizingMaskIntoConstraints = false
-    super.init(frame: frameRect)
-    addSubview(label)
-    label.padding(.horizontal(2)).center(.y)
-  }
-  
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) has not been implemented")
+  var body: some View {
+    VStack(spacing: 0) {
+      VStack(spacing: 0) {
+        List(selection: $model.selection) {
+          ForEach(model.rows) { row in
+            PlaylistRowContent(row: row, height: model.rowHeight)
+              .tag(row.id)
+              .onDrag { pane.dragItem(row.id) }
+              .onAppear { pane.rowVisibilityChanged(row.id, visible: true) }
+              .onDisappear { pane.rowVisibilityChanged(row.id, visible: false) }
+              .simultaneousGesture(TapGesture(count: 2).onEnded { pane.play(row.id) })
+              .contextMenu { PlaylistMenuItems(menu: pane.playlistMenu(for: row.id), pane: pane, row: row.id) }
+          }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Color(nsColor: .sidebarTableBackground))
+        .onChange(of: model.selection) { pane.selectionChanged() }
+        if !model.episodes.isEmpty {
+          VStack(alignment: .leading) {
+            Text(NSLocalizedString("playlist.unavailable_episodes", value: "Unavailable Episodes", comment: "")).font(.headline)
+            Text(model.indexDate).font(.caption).foregroundStyle(.secondary)
+            List(model.episodes) { episode in
+              Text(episode.title).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                .help(episode.help)
+                .contextMenu { PlaylistMenuItems(menu: pane.episodeMenu(for: episode.id), pane: pane, row: nil) }
+            }.listStyle(.plain)
+          }.frame(maxHeight: .infinity)
+        }
+      }
+      HStack(spacing: 8) {
+        PlaylistSharedShowButton(button: pane.sharedShowButton)
+        Spacer()
+        Text(model.totalLength).font(.system(size: 11)).foregroundStyle(.secondary)
+        Spacer()
+      }.padding(.horizontal, model.toolbarHorizontal).padding(.vertical, model.toolbarVertical)
+    }
   }
 }
 
+private struct PlaylistSharedShowButton: NSViewRepresentable {
+  let button: NSPopUpButton
+  func makeNSView(context: Context) -> NSPopUpButton { button }
+  func updateNSView(_ nsView: NSPopUpButton, context: Context) {}
+}
 
-class PlaylistTrackCellView: NSTableCellView {
-  private var stackView: NSStackView!
-  private var prefixBtn: PlaylistPrefixButton!
-  private var trackNameLabel: NSTextField!
-  private var infoLabel: NSTextField!
-  private var durationLabel: NSTextField!
-
-  override init(frame frameRect: NSRect) {
-    super.init(frame: frameRect)
-
-    self.prefixBtn = PlaylistPrefixButton()
-    self.trackNameLabel = ui.label("")
-    trackNameLabel.lineBreakMode = .byTruncatingMiddle
-    trackNameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    self.infoLabel = ui.label("", font: .boldSystemFont(ofSize: 11), isSecondary: true)
-    self.durationLabel = ui.label("", isSmall: true, isSecondary: true, canCompress: false)
-    self.stackView = ui.hStack(
-      spacing: 4,
-      prefixBtn,
-      trackNameLabel,
-      ui.flexibleSpace(),
-      infoLabel,
-      durationLabel,
-    )
-    stackView.setCustomSpacing(0, after: prefixBtn)
-
-    addSubview(stackView)
-    stackView.padding(.horizontal(2), .vertical)
-  }
-
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) has not been implemented")
-  }
-
-  private func setPrefix(_ prefix: String?) {
-    if let prefix {
-      stackView.setVisibilityPriority(.mustHold, for: prefixBtn)
-      prefixBtn.text = prefix
-    } else {
-      stackView.setVisibilityPriority(.notVisible, for: prefixBtn)
-    }
-  }
-
-  private func setAdditionalInfo(_ string: String?) {
-    if let string {
-      stackView.setVisibilityPriority(.mustHold, for: infoLabel)
-      infoLabel.stringValue = string
-      infoLabel.toolTip = string
-    } else {
-      stackView.setVisibilityPriority(.notVisible, for: infoLabel)
-      infoLabel.stringValue = ""
-    }
-  }
-
-  private func setTitle(_ title: String) {
-    trackNameLabel.stringValue = title
-    trackNameLabel.toolTip = title
-  }
-
-  override func prepareForReuse() {
-    super.prepareForReuse()
-    setPrefix(nil)
-    setAdditionalInfo(nil)
-  }
-
-  func update(pane: SidebarPlaylistPane, player: PlayerCore, item: MPVPlaylistItem, row: Int) {
-    // file name
-    let filename = item.filenameForDisplay
-    let displayStr = Preference.bool(for: .showExtensions) ? NSString(string: filename).deletingPathExtension : filename
-
-    func getCachedMetadata() -> (artist: String, title: String)? {
-      guard Preference.bool(for: .playlistShowMetadata) else { return nil }
-      if Preference.bool(for: .playlistShowMetadataInMusicMode) && !player.isInMiniPlayer {
-        return nil
-      }
-      guard let metadata = player.info.getCachedMetadata(item.filename) else { return nil }
-      guard let artist = metadata.artist, let title = metadata.title else { return nil }
-      return (artist, title)
-    }
-
-    if let prefix = player.info.currentVideosInfo.first(where: { $0.path == item.filename })?.prefix,
-       !prefix.isEmpty,
-       prefix.count <= displayStr.count,  // check whether prefix length > filename length
-       prefix.count >= PrefixMinLength,
-       filename.count > FilenameMinLength {
-      setPrefix(prefix)
-      setTitle(String(filename[filename.index(filename.startIndex, offsetBy: prefix.count)...]))
-    } else {
-      setPrefix(nil)
-      setTitle(filename)
-    }
-    // playback progress and duration
-    durationLabel.font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
-    durationLabel.stringValue = ""
-    player.playlistQueue.async { [weak self] in
-      guard let self else { return }
-      if let (artist, title) = getCachedMetadata() {
-        DispatchQueue.main.async {
-          self.setTitle(title)
-          self.setAdditionalInfo(artist)
+private struct PlaylistRowContent: View {
+  let row: PlaylistRow
+  let height: CGFloat
+  @State private var folded = true
+  var body: some View {
+    VStack(spacing: 0) {
+      HStack(spacing: 4) {
+        Text(row.playing ? "▶" : "").frame(width: 16)
+        if let prefix = row.prefix {
+          Button(folded ? "…" : prefix) { folded.toggle() }.buttonStyle(.plain)
         }
-      }
-      if let cached = player.info.getCachedVideoDurationAndProgress(item.filename),
-         let duration = cached.duration {
-        // if it's cached
-        if duration > 0 {
-          // if FFmpeg got the duration successfully
-          DispatchQueue.main.async {
-            self.durationLabel.stringValue = VideoTime(duration).stringRepresentation
-            if let progress = cached.progress,
-               let rowView = self.superview as? PlaylistRowView {
-              rowView.percentage = progress / duration
-              rowView.needsDisplay = true
-            }
-          }
-          pane.refreshTotalLength()
-        }
+        Text(row.title).lineLimit(1).truncationMode(.middle).help(row.title)
+        Spacer(minLength: 0)
+        if let artist = row.artist { Text(artist).font(.system(size: 11, weight: .bold)).foregroundStyle(.secondary).help(artist) }
+        Text(row.duration).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+      }.frame(minHeight: max(0, height - 3))
+      GeometryReader { geometry in
+        Rectangle().fill(Color.accentColor).frame(width: max(0, min(1, row.progress)) * geometry.size.width)
+      }.frame(height: 3)
+    }
+  }
+}
+
+private struct PlaylistMenuItems: View {
+  let menu: NSMenu
+  unowned let pane: SidebarPlaylistPane
+  let row: Int?
+  var body: some View {
+    ForEach(Array(menu.items.enumerated()), id: \.offset) { _, item in
+      if item.isSeparatorItem {
+        Divider()
+      } else if let submenu = item.submenu {
+        Menu(item.title) { PlaylistMenuItems(menu: submenu, pane: pane, row: row) }.disabled(!item.isEnabled)
+      } else if item.action != nil {
+        Button { pane.perform(item, row: row) } label: {
+          if item.state == .on { Label(item.title, systemImage: "checkmark") } else { Text(item.title) }
+        }.disabled(!item.isEnabled)
       } else {
-        // get related data and schedule a reload
-        if Preference.bool(for: .prefetchPlaylistVideoDuration) {
-          player.refreshCachedVideoInfo(forVideoPath: item.filename)
-          // Only schedule a reload if data was obtained and cached to avoid looping
-          if let cached = player.info.getCachedVideoDurationAndProgress(item.filename),
-             let duration = cached.duration, duration > 0 {
-            // if FFmpeg got the duration successfully
-            pane.refreshTotalLength()
-            DispatchQueue.main.async {
-              pane.tableView.reloadData(forRowIndexes: IndexSet(integer: row), columnIndexes: IndexSet(integersIn: 0...1))
-            }
-          }
-        }
+        Text(item.title)
       }
     }
-  }
-}
-
-
-class PlaylistRowView: NSTableRowView {
-  var percentage: Double = 0
-  private static let barHeight: CGFloat = 3
-
-  override func draw(_ dirtyRect: NSRect) {
-    super.draw(dirtyRect)
-    let width = bounds.width * CGFloat(percentage)
-    guard width > 0 else { return }
-    let rect = NSRect(x: 0, y: bounds.height - Self.barHeight, width: width, height: Self.barHeight)
-    let fillColor = NSColor.controlAccentColor.blended(withFraction: 0.2, of: .white) ?? .controlAccentColor
-    fillColor.setFill()
-    NSBezierPath(rect: rect).fill()
-  }
-
-  override func prepareForReuse() {
-    super.prepareForReuse()
-    percentage = 0
-    needsDisplay = true
-  }
-}
-
-
-class PlaylistPrefixButton: NSButton {
-  override init(frame frameRect: NSRect) {
-    super.init(frame: frameRect)
-
-    bezelStyle = .smallSquare
-    isBordered = false
-  }
-  
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) has not been implemented")
-  }
-  
-  var text = "" {
-    didSet {
-      refresh()
-    }
-  }
-
-  var isFolded = true {
-    didSet {
-      refresh()
-    }
-  }
-
-  override func sendAction(_ action: Selector?, to target: Any?) -> Bool {
-    isFolded = !isFolded
-    return true
-  }
-
-  private func refresh() {
-    self.title = isFolded ? "…" : text
   }
 }
