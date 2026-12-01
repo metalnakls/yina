@@ -25,8 +25,10 @@ class MPVPlaylistItem: NSObject, Identifiable {
   var isNetworkResource: Bool
 
   var title: String?
+  let playlistEntryID: Int64?
 
-  init(filename: String, isCurrent: Bool, isPlaying: Bool, title: String?) {
+  init(filename: String, isCurrent: Bool, isPlaying: Bool, title: String?, playlistEntryID: Int64? = nil) {
+    self.playlistEntryID = playlistEntryID
     self.filename = filename
     self.isCurrent = isCurrent
     self.isPlaying = isPlaying

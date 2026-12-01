@@ -15,8 +15,30 @@ fileprivate extension LayoutValue {
   static let tableRowHeight = LayoutValue(30, 26)
 }
 
+private enum PlaylistRowID: Hashable {
+  case entry(Int64)
+  case fallback(String, Int)
+}
+
+private func playlistRowIDs(_ items: [(entryID: Int64?, filename: String)]) -> [PlaylistRowID] {
+  var occurrences: [String: Int] = [:]
+  return items.map { item in
+    if let id = item.entryID { return .entry(id) }
+    let occurrence = occurrences[item.filename, default: 0]
+    occurrences[item.filename] = occurrence + 1
+    return .fallback(item.filename, occurrence)
+  }
+}
+
+private func playlistTargetIndexes(selected: Set<PlaylistRowID>, clicked: PlaylistRowID,
+                                   displayed: [PlaylistRowID], current: [PlaylistRowID]) -> IndexSet? {
+  guard displayed == current, let index = displayed.firstIndex(of: clicked) else { return nil }
+  guard selected.contains(clicked) else { return IndexSet(integer: index) }
+  return IndexSet(displayed.enumerated().compactMap { selected.contains($0.element) ? $0.offset : nil })
+}
+
 private struct PlaylistRow: Identifiable {
-  let id: Int
+  let id: PlaylistRowID
   let filename: String
   let playing: Bool
   var title: String
@@ -24,6 +46,29 @@ private struct PlaylistRow: Identifiable {
   var artist: String?
   var duration: String = ""
   var progress: Double = 0
+}
+
+private func playlistDragProvider(paths: [String], rows: IndexSet) -> NSItemProvider {
+    let provider: NSItemProvider
+    if let first = paths.first {
+      let url = URL(string: first).flatMap { $0.scheme == nil ? nil : $0 } ?? URL(fileURLWithPath: first)
+      provider = NSItemProvider(object: url as NSURL)
+    } else {
+      provider = NSItemProvider()
+    }
+    if let data = try? NSKeyedArchiver.archivedData(withRootObject: rows, requiringSecureCoding: true) {
+      provider.registerDataRepresentation(forTypeIdentifier: NSPasteboard.PasteboardType.iinaPlaylistItem.rawValue, visibility: .all) { completion in
+        completion(data, nil)
+        return nil
+      }
+    }
+    if let data = try? PropertyListSerialization.data(fromPropertyList: paths, format: .binary, options: 0) {
+      provider.registerDataRepresentation(forTypeIdentifier: NSPasteboard.PasteboardType.nsFilenames.rawValue, visibility: .all) { completion in
+        completion(data, nil)
+        return nil
+      }
+    }
+    return provider
 }
 
 private struct PlaylistEpisodeRow: Identifiable {
@@ -37,7 +82,7 @@ private final class PlaylistPresentation: ObservableObject {
   @Published var episodes: [PlaylistEpisodeRow] = []
   @Published var indexDate = ""
   @Published var totalLength = ""
-  @Published var selection: Set<Int> = []
+  @Published var selection: Set<PlaylistRowID> = []
   @Published var rowHeight: CGFloat = LayoutValue.tableRowHeight.get()
   @Published var toolbarHorizontal: CGFloat = LayoutValue.toolbarPaddingHorizontal.get()
   @Published var toolbarVertical: CGFloat = LayoutValue.toolbarPaddingVertical.get()
@@ -47,7 +92,7 @@ class SidebarPlaylistPane: NSView, SidebarPane {
   let prefObserver = Preference.Observer()
   weak var player: PlayerCore!
   private let model = PlaylistPresentation()
-  private var visibleRows: Set<Int> = []
+  private var visibleRows: Set<PlaylistRowID> = []
   fileprivate let sharedShowButton = NSPopUpButton(frame: .zero, pullsDown: true)
   private var indexSnapshot: ShowEpisodeIndexReader.Snapshot?
   private var indexEpisodes: [ShowEpisodeIndexReader.Episode] = []
@@ -113,7 +158,8 @@ class SidebarPlaylistPane: NSView, SidebarPane {
     updateSharedShowButton()
     guard player.info.state.active else { return }
     let items = player.info.$playlist.withLock { $0 }
-    model.selection = model.selection.filter { items.indices.contains($0) }
+    let ids = playlistRowIDs(items.map { ($0.playlistEntryID, $0.filename) })
+    model.selection.formIntersection(ids)
     model.rows = items.enumerated().map { index, item in
       let filename = item.filenameForDisplay
       let prefix = player.info.currentVideosInfo.first(where: { $0.path == item.filename })?.prefix
@@ -121,26 +167,27 @@ class SidebarPlaylistPane: NSView, SidebarPane {
         !value.isEmpty && value.count <= filename.count && value.count >= PrefixMinLength && filename.count > FilenameMinLength ? value : nil
       }
       let title = validPrefix.map { String(filename.dropFirst($0.count)) } ?? filename
-      return PlaylistRow(id: index, filename: item.filename, playing: item.isPlaying, title: title, prefix: validPrefix)
+      return PlaylistRow(id: ids[index], filename: item.filename, playing: item.isPlaying, title: title, prefix: validPrefix)
     }
-    for index in visibleRows where items.indices.contains(index) {
-      loadDetails(index: index, item: items[index])
+    for (index, id) in ids.enumerated() where visibleRows.contains(id) {
+      loadDetails(id: id, item: items[index])
     }
   }
 
-  fileprivate func rowVisibilityChanged(_ index: Int, visible: Bool) {
+  fileprivate func rowVisibilityChanged(_ id: PlaylistRowID, visible: Bool) {
     if visible {
-      visibleRows.insert(index)
+      visibleRows.insert(id)
+      guard let index = currentIndex(for: id) else { return }
       let item = player.info.$playlist.withLock { playlist in
         playlist.indices.contains(index) ? playlist[index] : nil
       }
-      if let item { loadDetails(index: index, item: item) }
+      if let item { loadDetails(id: id, item: item) }
     } else {
-      visibleRows.remove(index)
+      visibleRows.remove(id)
     }
   }
 
-  private func loadDetails(index: Int, item: MPVPlaylistItem) {
+  private func loadDetails(id: PlaylistRowID, item: MPVPlaylistItem) {
     player.playlistQueue.async { [weak self] in
       guard let self else { return }
       let metadata = Preference.bool(for: .playlistShowMetadata)
@@ -153,7 +200,8 @@ class SidebarPlaylistPane: NSView, SidebarPane {
       let duration = cached?.duration
       let progress = cached?.progress
       DispatchQueue.main.async { [weak self] in
-        guard let self, self.model.rows.indices.contains(index), self.model.rows[index].filename == item.filename else { return }
+        guard let self, let index = self.model.rows.firstIndex(where: { $0.id == id }),
+              self.model.rows[index].filename == item.filename else { return }
         if let artist = metadata?.artist, let title = metadata?.title {
           self.model.rows[index].artist = artist
           self.model.rows[index].title = title
@@ -165,6 +213,27 @@ class SidebarPlaylistPane: NSView, SidebarPane {
         }
       }
     }
+  }
+
+  // Refuse stale actions if mpv's snapshot changed before its UI notification.
+  private func currentIDs() -> [PlaylistRowID] {
+    let items = player.info.$playlist.withLock { $0 }
+    return playlistRowIDs(items.map { ($0.playlistEntryID, $0.filename) })
+  }
+
+  private func currentIndex(for id: PlaylistRowID) -> Int? {
+    let displayed = model.rows.map(\.id)
+    guard currentIDs() == displayed else { return nil }
+    return displayed.firstIndex(of: id)
+  }
+
+  private func targetIndexes(for id: PlaylistRowID) -> IndexSet? {
+    playlistTargetIndexes(selected: model.selection, clicked: id,
+                          displayed: model.rows.map(\.id), current: currentIDs())
+  }
+
+  private func indexes(for ids: Set<PlaylistRowID>) -> IndexSet {
+    IndexSet(model.rows.enumerated().compactMap { ids.contains($0.element.id) ? $0.offset : nil })
   }
 
   private func updateSharedShowButton() {
@@ -262,8 +331,8 @@ class SidebarPlaylistPane: NSView, SidebarPane {
     guard let playlistTotalLength, playlistTotalLengthIsReady else { return }
     if !model.selection.isEmpty {
       let info = player.info
-      let count = info.$playlist.withLock { $0.count }
-      let selectedDuration = info.calculateTotalDuration(IndexSet(model.selection.filter { $0 < count }))
+      guard let first = model.selection.first, currentIndex(for: first) != nil else { return }
+      let selectedDuration = info.calculateTotalDuration(indexes(for: model.selection))
       model.totalLength = String(format: NSLocalizedString("playlist.total_length_with_selected", comment: "%@ of %@ selected"),
                                             VideoTime(selectedDuration).stringRepresentation,
                                             VideoTime(playlistTotalLength).stringRepresentation)
@@ -295,43 +364,33 @@ class SidebarPlaylistPane: NSView, SidebarPane {
 
   fileprivate func selectionChanged() { showTotalLength() }
 
-  fileprivate func play(_ row: Int) {
-    guard model.rows.indices.contains(row) else { return }
-    player.playFileInPlaylist(row)
+  fileprivate func play(_ row: PlaylistRowID) {
+    guard let index = currentIndex(for: row) else { return }
+    player.playFileInPlaylist(index)
     model.selection.removeAll()
     updateTable()
   }
 
-  fileprivate func dragItem(_ row: Int) -> NSItemProvider {
-    let rows = model.selection.contains(row) ? IndexSet(model.selection) : IndexSet(integer: row)
+  fileprivate func dragItem(_ row: PlaylistRowID) -> NSItemProvider {
+    guard let rows = targetIndexes(for: row) else { return NSItemProvider() }
     let paths = player.info.$playlist.withLock { playlist in
       rows.filter { playlist.indices.contains($0) }.map { playlist[$0].filename }
     }
-    let provider = NSItemProvider()
-    if let data = try? NSKeyedArchiver.archivedData(withRootObject: rows, requiringSecureCoding: true) {
-      provider.registerDataRepresentation(forTypeIdentifier: NSPasteboard.PasteboardType.iinaPlaylistItem.rawValue, visibility: .all) { completion in
-        completion(data, nil)
-        return nil
-      }
-    }
-    if let data = try? PropertyListSerialization.data(fromPropertyList: paths, format: .binary, options: 0) {
-      provider.registerDataRepresentation(forTypeIdentifier: NSPasteboard.PasteboardType.nsFilenames.rawValue, visibility: .all) { completion in
-        completion(data, nil)
-        return nil
-      }
-    }
-    return provider
+    return playlistDragProvider(paths: paths, rows: rows)
   }
 
-  fileprivate func perform(_ item: NSMenuItem, row: Int?) {
-    if let row { selectedRows = model.selection.contains(row) ? IndexSet(model.selection) : IndexSet(integer: row) }
+  fileprivate func perform(_ item: NSMenuItem, row: PlaylistRowID?, snapshot: [PlaylistRowID]) {
+    if let row {
+      guard snapshot == model.rows.map(\.id), let rows = targetIndexes(for: row) else { return }
+      selectedRows = rows
+    }
     guard let action = item.action else { return }
     NSApp.sendAction(action, to: item.target ?? self, from: item)
   }
 
   @objc func copy(_ sender: Any?) {
-    let rows = IndexSet(model.selection)
-    guard !rows.isEmpty else { return }
+    guard let first = model.selection.first, currentIndex(for: first) != nil else { return }
+    let rows = indexes(for: model.selection)
     do {
       let data = try NSKeyedArchiver.archivedData(withRootObject: rows, requiringSecureCoding: true)
       let paths = player.info.$playlist.withLock { playlist in rows.filter { playlist.indices.contains($0) }.map { playlist[$0].filename } }
@@ -356,8 +415,8 @@ extension SidebarPlaylistPane: NSMenuDelegate {
     buildSharedShowMenu(menu)
   }
 
-  fileprivate func playlistMenu(for row: Int) -> NSMenu {
-    let target = model.selection.contains(row) ? IndexSet(model.selection) : IndexSet(integer: row)
+  fileprivate func playlistMenu(for row: PlaylistRowID) -> NSMenu {
+    guard let target = targetIndexes(for: row) else { return NSMenu() }
     let menu = buildMenu(forRows: target)
     let targetsCurrent = player.info.$playlist.withLock { playlist in
       target.count == 1 && target.first.map { playlist.indices.contains($0) && playlist[$0].isCurrent } == true
@@ -639,7 +698,7 @@ private struct PlaylistContent: View {
               .onAppear { pane.rowVisibilityChanged(row.id, visible: true) }
               .onDisappear { pane.rowVisibilityChanged(row.id, visible: false) }
               .simultaneousGesture(TapGesture(count: 2).onEnded { pane.play(row.id) })
-              .contextMenu { PlaylistMenuItems(menu: pane.playlistMenu(for: row.id), pane: pane, row: row.id) }
+              .contextMenu { PlaylistMenuItems(menu: pane.playlistMenu(for: row.id), pane: pane, row: row.id, snapshot: model.rows.map(\.id)) }
           }
         }
         .listStyle(.plain)
@@ -653,7 +712,7 @@ private struct PlaylistContent: View {
             List(model.episodes) { episode in
               Text(episode.title).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
                 .help(episode.help)
-                .contextMenu { PlaylistMenuItems(menu: pane.episodeMenu(for: episode.id), pane: pane, row: nil) }
+                .contextMenu { PlaylistMenuItems(menu: pane.episodeMenu(for: episode.id), pane: pane, row: nil, snapshot: []) }
             }.listStyle(.plain)
           }.frame(maxHeight: .infinity)
         }
@@ -700,15 +759,16 @@ private struct PlaylistRowContent: View {
 private struct PlaylistMenuItems: View {
   let menu: NSMenu
   unowned let pane: SidebarPlaylistPane
-  let row: Int?
+  let row: PlaylistRowID?
+  let snapshot: [PlaylistRowID]
   var body: some View {
     ForEach(Array(menu.items.enumerated()), id: \.offset) { _, item in
       if item.isSeparatorItem {
         Divider()
       } else if let submenu = item.submenu {
-        Menu(item.title) { PlaylistMenuItems(menu: submenu, pane: pane, row: row) }.disabled(!item.isEnabled)
+        Menu(item.title) { PlaylistMenuItems(menu: submenu, pane: pane, row: row, snapshot: snapshot) }.disabled(!item.isEnabled)
       } else if item.action != nil {
-        Button { pane.perform(item, row: row) } label: {
+        Button { pane.perform(item, row: row, snapshot: snapshot) } label: {
           if item.state == .on { Label(item.title, systemImage: "checkmark") } else { Text(item.title) }
         }.disabled(!item.isEnabled)
       } else {

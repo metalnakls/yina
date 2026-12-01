@@ -4331,10 +4331,11 @@ class PlayerCore: NSObject {
       return MPVPlaylistItem(filename: filename,
                              isCurrent: entry["current"] as? Bool ?? false,
                              isPlaying: entry["playing"] as? Bool ?? false,
-                             title: entry["title"] as? String)
+                             title: entry["title"] as? String,
+                             playlistEntryID: entry["id"] as? Int64)
     }
     guard !zip(info.playlist, playlist).allSatisfy({ first, second in
-      first.filename == second.filename && first.isCurrent == second.isCurrent &&
+      first.playlistEntryID == second.playlistEntryID && first.filename == second.filename && first.isCurrent == second.isCurrent &&
         first.isPlaying == second.isPlaying && first.title == second.title
     }) || info.playlist.count != playlist.count else { return }
     info.playlist = playlist
