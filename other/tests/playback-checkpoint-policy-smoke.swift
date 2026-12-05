@@ -58,8 +58,11 @@ import Foundation
     }
     precondition(client.commands.count == 3, "A paused player must retry a rejected save without a UI timer")
     client.completions[2](0)
+    Preference.lastURL = player.info.currentURL
+    Preference.position = 21
     player.updateObservedPlayback(["eof-reached": true], identity: nil)
     precondition(client.commands.last == ["delete-watch-later-config", "/generated.wav"])
+    precondition(Preference.position == 0, "Finishing the last closed file must clear its resume fallback")
     let count = client.commands.count
     player.checkpointPlaybackPosition(force: true)
     precondition(client.commands.count == count, "Completed files must be cleared once")

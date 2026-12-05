@@ -7,6 +7,12 @@ enum MPVProperty {
   static let timeRemainingFull = "time-remaining/full", playtimeRemainingFull = "playtime-remaining/full"
 }
 enum MPVOption { enum WatchLater { static let savePositionOnQuit = "save-position-on-quit" } }
+enum Preference {
+  enum Key { case iinaLastPlayedFilePath, iinaLastPlayedFilePosition }
+  static var lastURL: URL?, position = 0.0
+  static func url(for key: Key) -> URL? { lastURL }
+  static func set(_ value: Double, for key: Key) { position = value }
+}
 struct VideoTime { var second: Double; init(_ second: Double) { self.second = second } }
 final class Info {
   var state = PlayerState.paused

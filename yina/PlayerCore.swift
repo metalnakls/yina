@@ -1428,6 +1428,36 @@ class PlayerCore: NSObject {
     }
   }
 
+  /// mpv consumes its watch-later file on open. The final close position
+  /// remains available if another open happens before the next checkpoint.
+  private func loadWithResumeFallback(_ path: String, generation: UInt64,
+                                      completion: @escaping (Int32) -> Void) {
+    let load = ["loadfile", path]
+    let position = Preference.double(for: .iinaLastPlayedFilePosition)
+    guard let url = info.currentURL, url.isFileURL,
+          Preference.url(for: .iinaLastPlayedFilePath)?.standardizedFileURL == url.standardizedFileURL,
+          position.isFinite, position > 0, let key = info.mpvMd5 else {
+      mpv.asyncClient.command(load, completion: completion)
+      return
+    }
+
+    let names = ["resume-playback", "start", "watch-later-directory", "watch-later-options"]
+    mpv.getStringsAsync(names) { [weak self] options in
+      guard let self, self.transport.generation == generation, self.info.currentURL == url else {
+        completion(MPV_ERROR_COMMAND.rawValue)
+        return
+      }
+      var arguments = load
+      if options["resume-playback"] == "yes", options["start"] == "none",
+         options["watch-later-options"]?.split(separator: ",").contains("start") == true,
+         let directory = options["watch-later-directory"], directory.hasPrefix("/"),
+         Utility.playbackProgressFromWatchLater(key, in: URL(fileURLWithPath: directory)) == nil {
+        arguments += ["replace", "-1", "start=\(position)"]
+      }
+      self.mpv.asyncClient.command(arguments, completion: completion)
+    }
+  }
+
   private func runTransport() {
     publishTransport()
     if mainWindow.loaded, info.state.active, publishedEffectivePause != effectivePaused {
@@ -1445,7 +1475,7 @@ class PlayerCore: NSObject {
       playbackTrace?.record("pause-submit", "paused=\(paused) generation=\(request.generation)")
       mpv.asyncClient.set(MPVOption.PlaybackControl.pause, .flag(paused), completion: complete)
     case .load(let path):
-      mpv.asyncClient.command(["loadfile", path], completion: complete)
+      loadWithResumeFallback(path, generation: request.generation, completion: complete)
     case .playlist(let arguments):
       mpv.asyncClient.command(arguments, completion: complete)
     case .seek(let arguments, _):
@@ -2894,6 +2924,9 @@ class PlayerCore: NSObject {
   func clearCompletedPlaybackCheckpoint() {
     guard cachedSavePositionOnQuit, info.state != .shuttingDown, info.state != .shutDown,
           let url = info.currentURL, playbackCheckpoint.finishMedia() else { return }
+    if Preference.url(for: .iinaLastPlayedFilePath)?.standardizedFileURL == url.standardizedFileURL {
+      Preference.set(0.0, for: .iinaLastPlayedFilePosition)
+    }
     // Use the explicit path: the engine may already be advancing the playlist.
     let path = url.isFileURL ? url.path : url.absoluteString
     mpv.asyncClient.command(["delete-watch-later-config", path])

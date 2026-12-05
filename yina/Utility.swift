@@ -549,8 +549,8 @@ class Utility {
     return url.absoluteString.md5
   }
 
-  static func playbackProgressFromWatchLater(_ mpvMd5: String) -> VideoTime? {
-    let fileURL = Utility.watchLaterURL.appendingPathComponent(mpvMd5)
+  static func playbackProgressFromWatchLater(_ mpvMd5: String, in directory: URL? = nil) -> VideoTime? {
+    let fileURL = (directory ?? Utility.watchLaterURL).appendingPathComponent(mpvMd5)
     guard let reader = StreamReader(path: fileURL.path) else { return nil }
     // mpv can prepend a filename comment, and a custom option list can move start.
     while let line = reader.nextLine() {
