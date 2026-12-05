@@ -3,8 +3,9 @@ The real AVFoundation renderer stays muted; storage and yina are never opened.
 """
 from pathlib import Path
 import subprocess, tempfile, sys, os
-source = (Path(os.environ.get('YINA_TEST_MPV_SOURCE', 'build/metal-deps/sources/mpv')) / 'audio/out/ao_avfoundation.m').read_text()
-body = source[source.index('struct priv {'):source.index('static int control(')]
+from avfoundation_pcm import pcm_source
+state, times, callbacks, _, _ = pcm_source()
+body = state + times + callbacks
 prelude = r'''
 #import <AVFoundation/AVFoundation.h>
 #import <Foundation/Foundation.h>
@@ -33,7 +34,7 @@ int main(void) { @autoreleasepool {
     struct priv p = {0};
     struct ao ao = {.priv=&p, .samplerate=48000, .sstride=8};
     p.queue = dispatch_queue_create("fixture.audio", DISPATCH_QUEUE_SERIAL);
-    dispatch_queue_set_specific(p.queue, &queue_key, &queue_key, NULL);
+    dispatch_queue_set_specific(p.queue, &queue_key, &p, NULL);
     p.renderer = [AVSampleBufferAudioRenderer new];
     p.renderer.muted = YES;
     p.synchronizer = [AVSampleBufferRenderSynchronizer new];
@@ -42,35 +43,35 @@ int main(void) { @autoreleasepool {
         .mFormatFlags=kAudioFormatFlagIsFloat|kAudioFormatFlagIsPacked,
         .mBytesPerPacket=8, .mFramesPerPacket=1, .mBytesPerFrame=8, .mChannelsPerFrame=2, .mBitsPerChannel=32};
     NSCAssert(CMAudioFormatDescriptionCreate(NULL, &asbd, 0, NULL, 0, NULL, NULL, &p.format_description)==noErr, @"format");
-    dispatch_sync(p.queue, ^{ ao.streaming=true; start(&ao); });
+    dispatch_sync(p.queue, ^{ ao.streaming=true; pcm_start(&ao); });
     [NSThread sleepForTimeInterval:0.1];
     __block int afterEmpty;
     dispatch_sync(p.queue, ^{ afterEmpty=ao.reads; NSCAssert(!ao.streaming && ao.stops==1, @"empty read stops requests"); });
     [NSThread sleepForTimeInterval:0.1];
     dispatch_sync(p.queue, ^{ NSCAssert(ao.reads==afterEmpty, @"empty renderer must not spin"); });
-    dispatch_sync(p.queue, ^{ ao.available=4800; ao.streaming=true; start(&ao); });
+    dispatch_sync(p.queue, ^{ ao.available=4800; ao.streaming=true; pcm_start(&ao); });
     [NSThread sleepForTimeInterval:0.1];
     dispatch_sync(p.queue, ^{ NSCAssert(ao.available==0 && p.end_time_av>=0 && ao.reloads==0, @"returned data was enqueued"); });
-    stop(&ao);
-    dispatch_sync(p.queue, ^{ ao.available=4800; ao.streaming=true; start(&ao); });
+    pcm_stop(&ao);
+    dispatch_sync(p.queue, ^{ ao.available=4800; ao.streaming=true; pcm_start(&ao); });
     [NSThread sleepForTimeInterval:0.1];
-    set_pause(&ao, true);
+    pcm_pause(&ao, true);
     dispatch_sync(p.queue, ^{ afterEmpty=ao.reads; });
     [NSThread sleepForTimeInterval:0.1];
     dispatch_sync(p.queue, ^{ NSCAssert(ao.reads==afterEmpty, @"pause stops callbacks"); ao.available=4800; });
     // mpv ao_reset clears hw_paused. A later unpause invokes start(), not
     // set_pause(false). Reset itself must remain stopped.
-    stop(&ao);
+    pcm_stop(&ao);
     [NSThread sleepForTimeInterval:0.1];
     dispatch_sync(p.queue, ^{ NSCAssert(ao.reads==afterEmpty, @"paused reset remains paused"); });
-    start(&ao);
+    pcm_start(&ao);
     [NSThread sleepForTimeInterval:0.1];
     dispatch_sync(p.queue, ^{ NSCAssert(ao.available==0 && ao.reads>afterEmpty, @"start after paused reset must resume without another set_pause callback"); });
-    stop(&ao);
-    dispatch_sync(p.queue, ^{ ao.eof=true; ao.streaming=true; start(&ao); });
+    pcm_stop(&ao);
+    dispatch_sync(p.queue, ^{ ao.eof=true; ao.streaming=true; pcm_start(&ao); });
     [NSThread sleepForTimeInterval:0.1];
     dispatch_sync(p.queue, ^{ NSCAssert(!ao.streaming, @"EOF stops streaming"); });
-    stop(&ao);
+    pcm_stop(&ao);
     dispatch_sync(p.queue, ^{ afterEmpty=ao.reads; });
     [NSThread sleepForTimeInterval:0.1];
     dispatch_sync(p.queue, ^{ NSCAssert(ao.reads==afterEmpty, @"shutdown stops callbacks"); });

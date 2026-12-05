@@ -139,7 +139,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
       let names: [Notification.Name] = [
         .yinaTracklistChanged, .yinaVIDChanged, .yinaAIDChanged, .yinaSIDChanged,
         .yinaVideoEqualizerChanged, .yinaAFChanged, .yinaSubVisibilityChanged, .yinaSubDelayChanged,
-        .yinaHDRChanged, .yinaAutoGainChanged, .yinaSubtitleTextChanged, .yinaSubScaleChanged,
+        .yinaHDRChanged, .yinaAtmosChanged, .yinaAutoGainChanged, .yinaSubtitleTextChanged, .yinaSubScaleChanged,
         .yinaFileLoaded, .yinaPlayerStopped, .yinaPlayerShutdown,
       ]
       for name in names {
@@ -159,6 +159,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
       }
       refreshDevices()
     }
+    player.mpv.refreshAtmosAvailability()
     refresh()
   }
 
@@ -206,6 +207,8 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
       (info.currentTrack(.secondSub)?.isImageSub == true ||
        !player.secondarySubtitleText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     snapshot.imageSubtitles = info.currentTrack(.sub)?.isImageSub == true
+    snapshot.atmosAvailable = info.state.loaded && player.mpv.atmosAvailable
+    snapshot.atmosEnabled = Preference.bool(for: .atmosSpatialization)
     snapshot.hdrAvailable = player.mainWindow.menuActionHandler?.canToggleHDR == true
     snapshot.hdrEnabled = snapshot.hdrAvailable && info.hdrEnabled
     snapshot.crop = info.unsureCrop
@@ -306,6 +309,9 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     case .audioDevice(let device): refreshDevices(selecting: device)
     case .subtitleDelay(let delay): player.setSubDelay(delay)
     case .toggleAutoGain: player.toggleAutoGain()
+    case .toggleAtmos:
+      guard player.mpv.atmosAvailable else { return }
+      Preference.set(!Preference.bool(for: .atmosSpatialization), for: .atmosSpatialization)
     case .toggleHDR: player.mainWindow.menuActionHandler.menuToggleHDR(.dummy)
     case .onlineSubtitles:
       player.mainWindow.menuActionHandler.menuFindOnlineSub(.dummy)

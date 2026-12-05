@@ -1,45 +1,674 @@
+diff --git a/audio/decode/ad_spdif.c b/audio/decode/ad_spdif.c
+index 0bce4c603..562d78828 100644
+--- a/audio/decode/ad_spdif.c
++++ b/audio/decode/ad_spdif.c
+@@ -309 +309 @@ static int init_filter(struct mp_filter *da)
+-        samplerate                      = 192000;
++        samplerate                      = (c_rate > 0 ? c_rate : 48000) * 4;
+diff --git a/audio/out/ao.h b/audio/out/ao.h
+index ce044fdc4..e44c546e6 100644
+--- a/audio/out/ao.h
++++ b/audio/out/ao.h
+@@ -103,0 +104 @@ bool ao_is_playing(struct ao *ao);
++bool ao_reports_device_drain(struct ao *ao);
 diff --git a/audio/out/ao_avfoundation.m b/audio/out/ao_avfoundation.m
-index 09f3ef0..a1c98a2 100644
+index 09f3ef002..f86278f24 100644
 --- a/audio/out/ao_avfoundation.m
 +++ b/audio/out/ao_avfoundation.m
-@@ -38,0 +39 @@
+@@ -23,0 +24 @@
++#include "common/global.h"
+@@ -25,0 +27 @@
++#include "options/m_option.h"
+@@ -27,0 +30,3 @@
++#include <stdatomic.h>
++#include <errno.h>
++
+@@ -38,0 +44,10 @@
 +- (void)invalidate;
-@@ -47,0 +49 @@ struct priv {
++@end
++
++@interface AVPLoader : NSObject <AVAssetResourceLoaderDelegate> {
++    struct ao *ao;
++@public
++    NSMutableArray<AVAssetResourceLoadingRequest *> *requests;
++}
++- (instancetype)initWithAO:(struct ao*)_ao;
++- (void)invalidate;
+@@ -47,0 +63,55 @@ struct priv {
++    // Compressed AC3/EAC3 sink. The raw elementary stream is served to an
++    // AVPlayer through an AVAssetResourceLoader; the system's own Dolby
++    // pipeline decodes it and, on Atmos-capable routes, renders the JOC
++    // object audio (Dolby MAT over HDMI on tvOS). This is the only
++    // Atmos-capable output path on tvOS: feeding compressed sample buffers
++    // to AVSampleBufferAudioRenderer decodes only the channel bed.
++    bool spdif;
++    bool native_atmos;
++    int spdif_rate;              // audio rate of the elementary stream
++    int spdif_burst_size;        // IEC 61937 burst repetition period, bytes
++    int spdif_data_type;         // IEC 61937 Pc data type for this format
++    const char *spdif_uti;       // UTI declared to AVPlayer
++    const char *spdif_ext;       // fake stream file extension
++    bool spdif_reload_requested;
++    uint8_t *stash;              // carries partial IEC bursts between pulls
++    int stash_len;
++    int stash_size;
++
++    AVPlayer *player;
++    AVPlayerItem *item;
++    AVURLAsset *asset;
++    AVPLoader *loader;
++    // Periodic driver for the compressed sink: pulls from mpv, serves the
++    // loader, and applies transport state. Created once, idle at
++    // DISPATCH_TIME_FOREVER when not streaming; releasing a suspended
++    // source traps, so it stays resumed for its whole life.
++    dispatch_source_t avp_timer;
++    // Elementary-stream window served to AVPlayer, indexed by stream byte
++    // offset. Bytes behind the loader's read position are retained
++    // (bounded) so a player-initiated restart from offset 0 can be served.
++    uint8_t *es_buf;
++    int es_size;
++    int es_len;
++    int64_t es_head;             // stream offset of es_buf[0]
++    int64_t es_pts;              // ns of audio appended since the item epoch
++    int64_t pulled_samples;      // IEC samples handed over by ao_read_data
++    int64_t es_dropped_ns;       // AU periods pulled but never appended
++    bool avp_playing;            // desired transport state
++    bool avp_rate_applied;       // rate 1 has been handed to AVPlayer
++    bool avp_start_seeked;       // seek-to-start workaround already tried
++    bool avp_eof;
++    bool avp_loader_asked;       // the current item's loader has been called
++    int64_t avp_start_deadline;  // mp_time_ns() deadline; -1 = healthy
++    int64_t avp_primed_pts;      // es_pts at the last observed priming progress
++    int avp_last_item_status;    // last logged AVPlayerItemStatus
++    int avp_last_tcs;            // last logged AVPlayerTimeControlStatus
++    int avp_heartbeat;           // verbose position log divider
++    int64_t avp_lead_ns;         // steady-state ES feed lead (from option)
++#if TARGET_OS_OSX
++    // Player volume last applied by avp_apply_volume(); only touched on
++    // p->queue. The --ao-volume share is set from control() off the queue.
++    float avp_volume;
++    _Atomic float avp_ao_volume;
++#endif
 +    bool paused;
-@@ -49,0 +52,2 @@ struct priv {
+@@ -49,0 +120,25 @@ struct priv {
++#define IEC61937_HEADER_SIZE 8
++#define IEC61937_EAC3 0x15
++
++// One IEC 61937 burst carries 1536 samples of audio at the base rate.
++#define SPDIF_FRAMES_PER_BURST 1536
++
++#define AVP_TICK_NS         MP_TIME_MS_TO_NS(50)
++// Startup allowance while the playhead has not moved yet: preroll consumes
++// several seconds before the transport engages, and capping it at the
++// steady-state lead deadlocks the start against a frozen playhead.
++#define AVP_START_LEAD_NS(p) (2 * (p)->avp_lead_ns)
++// Minimum priming before the transport is started.
++#define AVP_START_MIN_NS    MP_TIME_S_TO_NS(1)
++// Deadline for the playhead to move once the rate is applied.
++#define AVP_START_GRACE_NS  MP_TIME_S_TO_NS(2)
++// History kept behind the loader's read position for offset-0 restarts.
++#define AVP_ES_HISTORY_BYTES (2 * 1024 * 1024)
++// Byte budget per second of lead when sizing the ES window: the highest
++// legal E-AC-3 rate (6.144 Mb/s) is 768 KiB/s.
++#define AVP_ES_LEAD_BYTES_PER_S (768 * 1024)
++
++static void feed_avp(struct ao *ao);
++
 +static char queue_key;
 +
-@@ -81 +85,3 @@ static void feed(struct ao *ao)
+@@ -60,0 +156,522 @@ static CMTime CMTimeFromNanoseconds(int64_t time)
++#if TARGET_OS_OSX
++// A bitstream has no samples for mpv's software gain (--volume, --mute,
++// replaygain) to scale: ao_post_process_data() passes it through untouched,
++// so the volume control would do nothing while the system decodes the
++// stream. Scale the player instead. On macOS this sink always decodes
++// locally -- coreaudio_exclusive takes the bitstream first wherever a
++// device can carry it. tvOS may be feeding a receiver here, and the
++// hardware volume is the control there and on iOS, so they keep the player
++// at unity. Runs on p->queue.
++static void avp_apply_volume(struct ao *ao)
++{
++    struct priv *p = ao->priv;
++
++    float gain = atomic_load_explicit(&ao->gain, memory_order_relaxed);
++    float volume = MPCLAMP(gain * atomic_load(&p->avp_ao_volume), 0.0f, 1.0f);
++    if (volume == p->avp_volume)
++        return;
++    [p->player setVolume:volume];
++    p->avp_volume = volume;
++    MP_VERBOSE(ao, "player volume: %.3f\n", volume);
++}
++#endif
++
++static void avp_timer_idle(struct priv *p)
++{
++    dispatch_source_set_timer(p->avp_timer, DISPATCH_TIME_FOREVER,
++                              DISPATCH_TIME_FOREVER, 0);
++}
++
++static void avp_timer_arm(struct priv *p)
++{
++    dispatch_source_set_timer(
++        p->avp_timer,
++        dispatch_time(DISPATCH_TIME_NOW, AVP_TICK_NS),
++        AVP_TICK_NS, AVP_TICK_NS / 2);
++}
++
++// Latch the failing format and force a reinit; init() will then reject the
++// format and the player core falls back to PCM decoding.
++static void spdif_reload(struct ao *ao)
++{
++    struct priv *p = ao->priv;
++
++    if (p->spdif_reload_requested)
++        return;
++    p->spdif_reload_requested = true;
++    atomic_store(&ao->global->native_eac3_failed, true);
++    [p->player setRate:0];
++    avp_timer_idle(p);
++    ao_request_reload(ao);
++}
++
++// Playhead position on the elementary-stream timeline. AVPlayerItem's
++// currentTime can update in chunks when a custom resource loader backs
++// compressed audio; reading the item's public timebase instead follows its
++// audio-device clock correlation continuously, without feeding that chunk
++// jitter into mpv's delay estimate. Clamp to the written range: an idle item
++// reports 0, and nothing can play past the write head.
++static int64_t avp_current_time_ns(struct ao *ao)
++{
++    struct priv *p = ao->priv;
++
++    if (!p->item)
++        return 0;
++    CMTime t = kCMTimeInvalid;
++    CMTimebaseRef timebase = p->item.timebase;
++    if (timebase)
++        t = CMTimebaseGetTime(timebase);
++    if (!CMTIME_IS_NUMERIC(t))
++        t = [p->item currentTime];
++    if (!CMTIME_IS_NUMERIC(t))
++        return 0;
++    return MPCLAMP(CMTimeGetNanoseconds(t), 0, p->es_pts);
++}
++
++// Most-advanced playhead estimate, used only to pace the feed. The item's
++// timebase and its chunk-updated currentTime can disagree by a constant
++// offset on some HDMI routes; pacing the 2s feed lead against the laggier
++// reading silently thins AVPlayer's real buffer by that offset until
++// playback reaches the write head and audibly stalls on a seconds-scale
++// cadence. Feeding against the most-advanced reading can only add bounded
++// extra lead, which the ES window already absorbs.
++static int64_t avp_feed_position_ns(struct ao *ao)
++{
++    struct priv *p = ao->priv;
++
++    if (!p->item)
++        return 0;
++    int64_t pos = avp_current_time_ns(ao);
++    CMTime t = [p->item currentTime];
++    if (CMTIME_IS_NUMERIC(t))
++        pos = MPMAX(pos, CMTimeGetNanoseconds(t));
++    return MPCLAMP(pos, 0, p->es_pts);
++}
++
++// Append one burst payload (byte-swapped back to the raw bitstream) to the
++// elementary-stream window.
++static void avp_append_es(struct ao *ao, const uint8_t *payload, int payload_len)
++{
++    struct priv *p = ao->priv;
++
++    if (payload_len & 1) {
++        // (E-)AC-3 frame sizes are counted in 16-bit words
++        MP_WARN(ao, "discarding burst with odd payload length\n");
++        p->es_dropped_ns += CMTimeGetNanoseconds(
++            CMTimeMake(SPDIF_FRAMES_PER_BURST, p->spdif_rate));
++        return;
++    }
++    if (p->es_len + payload_len > p->es_size) {
++        // cannot happen while the lead and history bounds hold
++        MP_ERR(ao, "elementary stream window overflow; falling back to PCM\n");
++        spdif_reload(ao);
++        return;
++    }
++    uint8_t *dst = p->es_buf + p->es_len;
++    // the spdif muxer emits 16-bit LE words; swap back to the raw bitstream
++    for (int i = 0; i < payload_len; i += 2) {
++        dst[i]     = payload[i + 1];
++        dst[i + 1] = payload[i];
++    }
++    if (dst[0] != 0x0b || dst[1] != 0x77) {
++        MP_WARN(ao, "discarding burst without syncframe\n");
++        p->es_dropped_ns += CMTimeGetNanoseconds(
++            CMTimeMake(SPDIF_FRAMES_PER_BURST, p->spdif_rate));
++        return;
++    }
++    p->es_len += payload_len;
++    p->es_pts += CMTimeGetNanoseconds(
++        CMTimeMake(SPDIF_FRAMES_PER_BURST, p->spdif_rate));
++}
++
++// Stream time of the IEC 61937 samples pulled from mpv, minus AU periods that
++// never reached the ES. The IEC 61937 stream is isochronous, so samples pulled
++// measure written stream time exactly. es_pts is unusable as the clock's end
++// point: it is credited a whole burst period the moment a payload lands,
++// which sawtooths the clock by up to 32 ms, and video retires every wrap as a
++// visible skip/hold pair (plezy#1776).
++static int64_t avp_written_ns(struct ao *ao)
++{
++    struct priv *p = ao->priv;
++
++    return CMTimeGetNanoseconds(CMTimeMake(p->pulled_samples, ao->samplerate)) -
++           p->es_dropped_ns;
++}
++
++// Anchor mpv's audio clock to the observed playhead. The clock is the output
++// time of the last sample pulled (buffer_state.end_time_ns), and audio-slaved
++// video follows it frame by frame. ao_read_data() only sets it on a read, and
++// between reads the core extrapolates it in host time. The startup lead is fed
++// while AVPlayer prerolls with its playhead at 0, and nothing is read again
++// until the playhead has consumed a full lead: the clock ran ahead by the
++// preroll latency for that long (~8 s), then stepped back and held a frame for
++// 0.2-0.3 s (plezy#2736). Anchored on every tick instead, the clock stands
++// still while the playhead is parked, so video waits for the audio to start,
++// and a stall or a resume reads the same way. This also replaces the end time
++// a short read leaves behind, which covers the unread part of its request.
++static void avp_anchor_clock(struct ao *ao)
++{
++    ao_set_end_time_ns(ao, mp_time_ns() + avp_written_ns(ao) -
++                           avp_current_time_ns(ao));
++}
++
++// One read/unwrap pass: pull IEC 61937 data from mpv and append every
++// complete burst's payload to the elementary stream. Returns false when out
++// of data, at EOF, or reloading.
++static bool avp_pull(struct ao *ao)
++{
++    struct priv *p = ao->priv;
++    int samplerate = ao->samplerate;
++    int sstride = ao->sstride;
++    bool eof = false;
++
++    int request_sample_count = samplerate / 10;
++    if ((p->stash_size - p->stash_len) / sstride < request_sample_count)
++        request_sample_count = (p->stash_size - p->stash_len) / sstride;
++    if (request_sample_count <= 0)
++        return false;
++
++    int64_t cur_time_av = avp_current_time_ns(ao);
++    int64_t cur_time_mp = mp_time_ns();
++    int64_t time_delta = CMTimeGetNanoseconds(CMTimeMake(request_sample_count, samplerate));
++    // Anchors the clock for this read; avp_anchor_clock() corrects it once
++    // the pull loop is done.
++    int64_t written_ns = avp_written_ns(ao);
++    void *data[] = {p->stash + p->stash_len};
++    int real_sample_count = ao_read_data(ao, data, request_sample_count,
++        written_ns - cur_time_av + cur_time_mp + time_delta, &eof, false, true);
++    if (eof)
++        p->avp_eof = true;
++    if (real_sample_count == 0)
++        return false;
++    p->stash_len += real_sample_count * sstride;
++    p->pulled_samples += real_sample_count;
++
++    // extract every complete IEC 61937 burst
++    int pos = 0;
++    while (true) {
++        while (pos + IEC61937_HEADER_SIZE <= p->stash_len &&
++               !(p->stash[pos] == 0x72 && p->stash[pos + 1] == 0xf8 &&
++                 p->stash[pos + 2] == 0x1f && p->stash[pos + 3] == 0x4e))
++            pos++;
++        if (pos + IEC61937_HEADER_SIZE > p->stash_len)
++            break;
++        int data_type = p->stash[pos + 4] & 0x7f;
++        int pd = p->stash[pos + 6] | (p->stash[pos + 7] << 8);
++        if (data_type != p->spdif_data_type) {
++            MP_WARN(ao, "skipping unexpected IEC 61937 data type 0x%x\n", data_type);
++            pos++;
++            continue;
++        }
++        int payload_len = pd; // IEC 61937 specifies bytes for E-AC-3.
++        if (payload_len < 8 || payload_len > p->spdif_burst_size - IEC61937_HEADER_SIZE) {
++            MP_WARN(ao, "skipping burst with invalid payload length %d\n", payload_len);
++            pos++;
++            continue;
++        }
++        if (pos + IEC61937_HEADER_SIZE + MP_ALIGN_UP(payload_len, 2) > p->stash_len)
++            break; // incomplete burst; wait for more data
++        avp_append_es(ao, p->stash + pos + IEC61937_HEADER_SIZE, payload_len);
++        if (p->spdif_reload_requested)
++            return false;
++        pos += IEC61937_HEADER_SIZE + MP_ALIGN_UP(payload_len, 2);
++    }
++    if (pos > 0) {
++        memmove(p->stash, p->stash + pos, p->stash_len - pos);
++        p->stash_len -= pos;
++    }
++    if (p->stash_len > p->spdif_burst_size * 3) {
++        MP_ERR(ao, "no IEC 61937 sync found in %d bytes; falling back to PCM\n",
++               p->stash_len);
++        p->stash_len = 0;
++        spdif_reload(ao);
++        return false;
++    }
++    return !eof;
++}
++
++// Serve the pending loading requests from the elementary-stream window and
++// trim history the loader has moved past.
++static void avp_serve_requests(struct ao *ao)
++{
++    struct priv *p = ao->priv;
++    NSMutableArray<AVAssetResourceLoadingRequest *> *reqs = p->loader->requests;
++
++    for (NSUInteger i = 0; i < reqs.count; ) {
++        AVAssetResourceLoadingRequest *req = reqs[i];
++        AVAssetResourceLoadingDataRequest *dr = req.dataRequest;
++        int64_t off = dr.currentOffset;
++        if (off < p->es_head) {
++            // trimmed past; the item will fail and the poll falls back to PCM
++            MP_ERR(ao, "loader requested offset %lld below the retained "
++                   "window at %lld\n", (long long)off, (long long)p->es_head);
++            [req finishLoadingWithError:
++                [NSError errorWithDomain:NSPOSIXErrorDomain code:ESPIPE userInfo:nil]];
++            [reqs removeObjectAtIndex:i];
++            continue;
++        }
++        int64_t req_end = dr.requestsAllDataToEndOfResource
++            ? INT64_MAX
++            : dr.requestedOffset + (int64_t)dr.requestedLength;
++        int64_t write_head = p->es_head + p->es_len;
++        if (off < write_head) {
++            // real stream data
++            int64_t n = MPMIN(write_head - off, req_end - off);
++            NSData *chunk = [NSData dataWithBytes:p->es_buf + (off - p->es_head)
++                                           length:n];
++            [dr respondWithData:chunk];
++            MP_TRACE(ao, "served %lld bytes at offset %lld\n",
++                     (long long)n, (long long)off);
++        } else if (off > write_head) {
++            // Read past the write head: the duration/bitrate probe the
++            // system issues against the fake endless resource during
++            // preroll (a fixed ~183 MiB offset, independent of the declared
++            // contentLength). Never fabricate bytes for it: the system
++            // caches whatever is served here by stream offset, plans its
++            // sequential reads around the cached range, and once playback
++            // reaches that byte offset (~30-40 min at DD+ rates) it plays
++            // the fabricated frames and then reads on past the write head,
++            // turning the audio into a repeating stale access unit
++            // (plezy#1776). Refusing makes the system fall back to plain
++            // sequential reads from the write head instead.
++            MP_VERBOSE(ao, "refusing read at %lld past the write head %lld\n",
++                       (long long)off, (long long)write_head);
++            [req finishLoadingWithError:
++                [NSError errorWithDomain:NSPOSIXErrorDomain code:ENOTSUP userInfo:nil]];
++            [reqs removeObjectAtIndex:i];
++            continue;
++        }
++        if (!dr.requestsAllDataToEndOfResource && dr.currentOffset >= req_end) {
++            [req finishLoading];
++            [reqs removeObjectAtIndex:i];
++            continue;
++        }
++        i++;
++    }
++
++    // drop history beyond the retention bound
++    int64_t low = p->es_head + p->es_len;
++    for (AVAssetResourceLoadingRequest *req in reqs)
++        low = MPMIN(low, req.dataRequest.currentOffset);
++    int64_t drop = (low - AVP_ES_HISTORY_BYTES) - p->es_head;
++    if (drop > 0) {
++        memmove(p->es_buf, p->es_buf + drop, p->es_len - drop);
++        p->es_head += drop;
++        p->es_len -= drop;
++    }
++}
++
++// AVPlayer attaches an item on the main thread: a host that never services
++// the main dispatch queue gets no resource-loader call at all, and nothing
++// plays. The startup timeouts cannot tell that apart from a stalled decode.
++static void avp_report_unasked_loader(struct ao *ao, int msgl)
++{
++    struct priv *p = ao->priv;
++
++    if (!p->avp_loader_asked)
++        MP_MSG(ao, msgl, "AVPlayer has made no resource requests; this usually "
++               "means the host is not servicing the main dispatch queue\n");
++}
++
++// Apply the desired transport state, with the startup workaround: prime the
++// player, and when the playhead refuses to move, first seek to the stream
++// start, then give up and fall back to PCM.
++static void avp_update_transport(struct ao *ao)
++{
++    struct priv *p = ao->priv;
++
++    if (!p->avp_playing || !p->item || p->spdif_reload_requested)
++        return;
++    int64_t now = mp_time_ns();
++    if (!p->avp_rate_applied) {
++        bool primed = p->es_pts >= AVP_START_MIN_NS || p->avp_eof;
++        if (!primed) {
++            // the startup clock starts once the stream is primed
++            p->avp_start_deadline = now + AVP_START_GRACE_NS;
++            return;
++        }
++        // Not gated on the item becoming ready: while prerolling, the
++        // system may still be waiting on reads (refused probes, a fresh
++        // sequential request) and readiness can lag; the seek-to-start
++        // workaround below breaks any residual park.
++        [p->player setRate:1];
++        p->avp_rate_applied = true;
++        p->avp_start_deadline = now + AVP_START_GRACE_NS;
++        return;
++    }
++    if (p->avp_start_deadline < 0)
++        return;
++    if (avp_current_time_ns(ao) > 0) {
++        p->avp_start_deadline = -1; // playing; nothing left to supervise
++        return;
++    }
++    // A source that cannot outpace realtime (a realtime-pinned or
++    // CPU-bound server transcode) trickles preroll in slowly; a hard
++    // deadline would abandon it for PCM within seconds. Keep waiting while
++    // priming is still making progress, like a blocking loader would: the
++    // pipeline engages once preroll is satisfied, just late. The startup
++    // gate bounds this -- a parked player keeps pulling at full speed,
++    // tops the gate out quickly, progress stops, and the deadline below
++    // resumes its work.
++    if (p->es_pts > p->avp_primed_pts && p->es_pts < AVP_START_LEAD_NS(p)) {
++        p->avp_primed_pts = p->es_pts;
++        p->avp_start_deadline = now + AVP_START_GRACE_NS;
++        return;
++    }
++    if (now < p->avp_start_deadline)
++        return;
++    if (!p->avp_start_seeked) {
++        MP_WARN(ao, "playback did not engage; seeking to the stream start\n");
++        avp_report_unasked_loader(ao, MSGL_WARN);
++        p->avp_start_seeked = true;
++        p->avp_start_deadline = now + AVP_START_GRACE_NS;
++        [p->item seekToTime:kCMTimeZero completionHandler:nil];
++        [p->player setRate:1];
++        return;
++    }
++    MP_ERR(ao, "native compressed playback did not start; falling back to PCM\n");
++    avp_report_unasked_loader(ao, MSGL_ERR);
++    spdif_reload(ao);
++}
++
++// Main driver for the compressed sink; runs on p->queue (timer tick or a
++// new loading request).
++static void feed_avp(struct ao *ao)
++{
++    struct priv *p = ao->priv;
++
++    if (p->spdif_reload_requested || !p->item)
++        return;
++
++#if TARGET_OS_OSX
++    avp_apply_volume(ao);
++#endif
++
++    // surface player/item state transitions while diagnosing startup
++    int item_status = (int)[p->item status];
++    int tcs = (int)[p->player timeControlStatus];
++    if (item_status != p->avp_last_item_status || tcs != p->avp_last_tcs) {
++        MP_VERBOSE(ao, "item status %d -> %d, time control %d -> %d, "
++                   "pos %.3fs, fed %.3fs\n",
++                   p->avp_last_item_status, item_status,
++                   p->avp_last_tcs, tcs,
++                   avp_current_time_ns(ao) / 1e9, p->es_pts / 1e9);
++        p->avp_last_item_status = item_status;
++        p->avp_last_tcs = tcs;
++    }
++    if (++p->avp_heartbeat % 100 == 0) {
++        CMTime t = [p->item currentTime];
++        int64_t write_head = p->es_head + p->es_len;
++        int64_t reader_gap = -1;
++        for (AVAssetResourceLoadingRequest *req in p->loader->requests) {
++            AVAssetResourceLoadingDataRequest *dr = req.dataRequest;
++            if (!dr || dr.currentOffset > write_head)
++                continue;
++            int64_t gap = write_head - dr.currentOffset;
++            if (reader_gap < 0 || gap < reader_gap)
++                reader_gap = gap;
++        }
++        MP_VERBOSE(ao, "heartbeat: raw pos %.3fs, clamped %.3fs, fed %.3fs, "
++                   "status %d, tc %d, reader gap %lld B\n",
++                   CMTIME_IS_NUMERIC(t) ? CMTimeGetNanoseconds(t) / 1e9 : -1.0,
++                   avp_current_time_ns(ao) / 1e9, p->es_pts / 1e9,
++                   item_status, tcs, (long long)reader_gap);
++    }
++    if ([p->item status] == AVPlayerItemStatusFailed || [p->player error]) {
++        NSError *error = [p->item error] ? [p->item error] : [p->player error];
++        MP_ERR(ao, "player rejected the compressed stream: %s (%s:%ld)\n",
++               error ? error.localizedDescription.UTF8String : "unknown",
++               error ? error.domain.UTF8String : "-",
++               error ? (long)error.code : 0);
++        MP_ERR(ao, "falling back to PCM\n");
++        spdif_reload(ao);
++        return;
++    }
++
++    for (int guard = 0; guard < 64 && !p->avp_eof; guard++) {
++        int64_t cur = avp_feed_position_ns(ao);
++        if (p->es_pts - cur >= (cur > 0 ? p->avp_lead_ns : AVP_START_LEAD_NS(p)))
++            break;
++        // One pull can extract every burst buffered in the stash, so demand
++        // room for a full stash's worth of payload before pulling.
++        if (p->es_size - p->es_len < p->stash_size)
++            break; // backpressure; serving will trim the window
++        if (!avp_pull(ao))
++            break;
++    }
++    if (p->spdif_reload_requested)
++        return;
++    avp_anchor_clock(ao);
++    avp_serve_requests(ao);
++    avp_update_transport(ao);
++    if (p->avp_eof && p->avp_playing &&
++        avp_current_time_ns(ao) >= p->es_pts - MP_TIME_MS_TO_NS(20)) {
++        avp_timer_idle(p);
++        ao_report_device_drain(ao);
++    }
++}
++
++// Build a fresh asset/item pair. An elementary stream cannot signal
++// discontinuities, so every stream restart (seek, track change) starts a
++// new item at offset 0 / time 0.
++static void avp_create_item(struct ao *ao)
++{
++    struct priv *p = ao->priv;
++
++    NSString *urlstr = [NSString stringWithFormat:@"mpv-passthrough://stream/audio.%s",
++                        p->spdif_ext];
++    NSURL *url = [NSURL URLWithString:urlstr];
++    p->asset = [[AVURLAsset alloc] initWithURL:url options:nil];
++    [p->asset.resourceLoader setDelegate:p->loader queue:p->queue];
++    p->item = [[AVPlayerItem alloc] initWithAsset:p->asset];
++    p->item.allowedAudioSpatializationFormats = AVAudioSpatializationFormatMultichannel;
++    [p->player replaceCurrentItemWithPlayerItem:p->item];
++
++    p->stash_len = 0;
++    p->es_len = 0;
++    p->es_head = 0;
++    p->es_pts = 0;
++    p->pulled_samples = 0;
++    p->es_dropped_ns = 0;
++    p->avp_eof = false;
++    p->avp_rate_applied = false;
++    p->avp_start_seeked = false;
++    p->avp_primed_pts = 0;
++    p->avp_loader_asked = false;
++    p->avp_start_deadline = 0; // armed by avp_update_transport
++    p->avp_last_item_status = -1;
++    p->avp_last_tcs = -1;
++}
++
++static void avp_teardown_item(struct ao *ao)
++{
++    struct priv *p = ao->priv;
++
++    if (!p->item)
++        return;
++    [p->player setRate:0];
++    for (AVAssetResourceLoadingRequest *req in p->loader->requests) {
++        if (!req.finished && !req.cancelled)
++            [req finishLoadingWithError:
++                [NSError errorWithDomain:NSURLErrorDomain
++                                    code:NSURLErrorCancelled userInfo:nil]];
++    }
++    [p->loader->requests removeAllObjects];
++    [p->asset.resourceLoader setDelegate:nil queue:nil];
++    [p->player replaceCurrentItemWithPlayerItem:nil];
++    [p->item release];
++    p->item = nil;
++    [p->asset release];
++    p->asset = nil;
++    p->stash_len = 0;
++    p->es_len = 0;
++    p->es_head = 0;
++    p->es_pts = 0;
++    p->pulled_samples = 0;
++    p->es_dropped_ns = 0;
++    p->avp_eof = false;
++    p->avp_rate_applied = false;
++    p->avp_start_seeked = false;
++    p->avp_primed_pts = 0;
++}
++
+@@ -81 +698,3 @@ static void feed(struct ao *ao)
 -    if (eof) {
 +    // An empty read leaves the renderer ready, causing an immediate callback loop.
 +    // Use the same restart contract as EOF when audio becomes available again.
 +    if (eof || real_sample_count == 0) {
-@@ -143 +149 @@ finish:
+@@ -143 +762 @@ finish:
 -static void start(struct ao *ao)
 +static void request_media_data(struct ao *ao)
-@@ -147,2 +152,0 @@ static void start(struct ao *ao)
+@@ -147,2 +765,0 @@ static void start(struct ao *ao)
 -    p->end_time_av = -1;
 -    [p->synchronizer setRate:1];
-@@ -154 +158 @@ static void start(struct ao *ao)
+@@ -154 +771 @@ static void start(struct ao *ao)
 -static void stop(struct ao *ao)
 +static void start_on_queue(struct ao *ao)
-@@ -158,5 +162,5 @@ static void stop(struct ao *ao)
+@@ -158,4 +775,53 @@ static void stop(struct ao *ao)
 -    dispatch_sync(p->queue, ^{
 -        [p->renderer stopRequestingMediaData];
 -        [p->renderer flush];
 -        [p->synchronizer setRate:0];
--    });
 +    p->end_time_av = -1;
 +    if (!p->paused) {
 +        [p->synchronizer setRate:1];
 +        request_media_data(ao);
 +    }
-@@ -165 +169 @@ static void stop(struct ao *ao)
--static bool set_pause(struct ao *ao, bool paused)
++}
++
 +static void stop_on_queue(struct ao *ao)
-@@ -169,2 +173,10 @@ static bool set_pause(struct ao *ao, bool paused)
--    if (paused) {
--        [p->synchronizer setRate:0];
++{
++    struct priv *p = ao->priv;
++
 +    [p->renderer stopRequestingMediaData];
 +    [p->renderer flush];
 +    [p->synchronizer setRate:0];
@@ -48,18 +677,16 @@ index 09f3ef0..a1c98a2 100644
 +static void on_queue_sync(struct ao *ao, dispatch_block_t block)
 +{
 +    struct priv *p = ao->priv;
-+    if (dispatch_get_specific(&queue_key) == &queue_key) {
++    if (dispatch_get_specific(&queue_key) == p) {
 +        block();
-@@ -172 +184 @@ static bool set_pause(struct ao *ao, bool paused)
--        [p->synchronizer setRate:1];
++    } else {
 +        dispatch_sync(p->queue, block);
-@@ -173,0 +186,32 @@ static bool set_pause(struct ao *ao, bool paused)
++    }
 +}
 +
-+static void start(struct ao *ao)
++static void pcm_start(struct ao *ao)
 +{
-+    // mpv calls start only when logically unpaused. After ao_reset it clears
-+    // hw_paused, so resume may arrive here without set_pause(false).
++    // ao_reset clears hw_paused, so resume can arrive here without set_pause().
 +    on_queue_sync(ao, ^{
 +        struct priv *p = ao->priv;
 +        p->paused = false;
@@ -67,15 +694,14 @@ index 09f3ef0..a1c98a2 100644
 +    });
 +}
 +
-+static void stop(struct ao *ao)
++static void pcm_stop(struct ao *ao)
 +{
 +    on_queue_sync(ao, ^{ stop_on_queue(ao); });
 +}
 +
-+static bool set_pause(struct ao *ao, bool paused)
++static void pcm_pause(struct ao *ao, bool paused)
 +{
 +    struct priv *p = ao->priv;
-+
 +    on_queue_sync(ao, ^{
 +        p->paused = paused;
 +        if (paused) {
@@ -85,8 +711,168 @@ index 09f3ef0..a1c98a2 100644
 +            [p->synchronizer setRate:1];
 +            request_media_data(ao);
 +        }
-+    });
-@@ -209,6 +253,13 @@ static int control(struct ao *ao, enum aocontrol cmd, void *arg)
+@@ -164,0 +831,37 @@ static void stop(struct ao *ao)
++static void start(struct ao *ao)
++{
++    struct priv *p = ao->priv;
++    if (p->spdif) {
++        void (^start_block)(void) = ^{
++            p->avp_playing = true;
++            if (!p->item)
++                avp_create_item(ao);
++            else if (p->avp_rate_applied)
++                [p->player setRate:1];
++            avp_timer_arm(p);
++            feed_avp(ao);
++        };
++        if (dispatch_get_specific(&queue_key) == p)
++            start_block();
++        else
++            dispatch_sync(p->queue, start_block);
++        return;
++    }
++
++    pcm_start(ao);
++}
++
++static void stop(struct ao *ao)
++{
++    struct priv *p = ao->priv;
++    if (p->spdif) {
++        on_queue_sync(ao, ^{
++            p->avp_playing = false;
++            avp_timer_idle(p);
++            avp_teardown_item(ao);
++        });
++        return;
++    }
++    pcm_stop(ao);
++}
++
+@@ -169,4 +872,21 @@ static bool set_pause(struct ao *ao, bool paused)
+-    if (paused) {
+-        [p->synchronizer setRate:0];
+-    } else {
+-        [p->synchronizer setRate:1];
++    if (p->spdif) {
++        void (^pause_block)(void) = ^{
++            p->avp_playing = !paused;
++            if (paused) {
++                avp_timer_idle(p);
++                [p->player setRate:0];
++            } else {
++                if (p->avp_rate_applied) {
++                    [p->player setRate:1];
++                    if (p->avp_start_deadline >= 0)
++                        p->avp_start_deadline = mp_time_ns() + AVP_START_GRACE_NS;
++                }
++                avp_timer_arm(p);
++                feed_avp(ao);
++            }
++        };
++        if (dispatch_get_specific(&queue_key) == p)
++            pause_block();
++        else
++            dispatch_sync(p->queue, pause_block);
++        return true;
+@@ -174,0 +895 @@ static bool set_pause(struct ao *ao, bool paused)
++    pcm_pause(ao, paused);
+@@ -181,0 +903,27 @@ static int control(struct ao *ao, enum aocontrol cmd, void *arg)
++    if (p->spdif) {
++        switch (cmd) {
++        case AOCONTROL_GET_MUTE:
++            *(bool*)arg = [p->player isMuted];
++            return CONTROL_OK;
++        case AOCONTROL_GET_VOLUME:
++#if TARGET_OS_OSX
++            *(float*)arg = atomic_load(&p->avp_ao_volume) * 100;
++#else
++            *(float*)arg = [p->player volume] * 100;
++#endif
++            return CONTROL_OK;
++        case AOCONTROL_SET_MUTE:
++            [p->player setMuted:*(bool*)arg];
++            return CONTROL_OK;
++        case AOCONTROL_SET_VOLUME:
++#if TARGET_OS_OSX
++            // combined with the software gain by the next feed tick
++            atomic_store(&p->avp_ao_volume, *(float*)arg / 100);
++#else
++            [p->player setVolume:*(float*)arg / 100];
++#endif
++            return CONTROL_OK;
++        default:
++            return CONTROL_UNKNOWN;
++        }
++    }
+@@ -199,0 +948,66 @@ static int control(struct ao *ao, enum aocontrol cmd, void *arg)
++@implementation AVPLoader
++- (instancetype)initWithAO:(struct ao*)_ao {
++    self = [super init];
++    if (self) {
++        ao = _ao;
++        requests = [[NSMutableArray alloc] init];
++    }
++    return self;
++}
++// Called on p->queue (the delegate queue), like the feed timer, so no state
++// here needs further locking.
++- (BOOL)resourceLoader:(AVAssetResourceLoader *)resourceLoader
++    shouldWaitForLoadingOfRequestedResource:(AVAssetResourceLoadingRequest *)request {
++    @synchronized(self) {
++        if (!ao)
++            return NO;
++        struct priv *p = ao->priv;
++        // Only the current item's loader counts: a call queued by a loader
++        // torn down since must not vouch for its replacement.
++        if (p->asset && resourceLoader == p->asset.resourceLoader)
++            p->avp_loader_asked = true;
++        AVAssetResourceLoadingContentInformationRequest *info =
++            request.contentInformationRequest;
++        if (info) {
++            // Declaring the UTI is what routes the stream into the system's
++            // own (E-)AC-3 parser and Dolby decode path. The stream is
++            // endless and strictly sequential.
++            info.contentType = [NSString stringWithUTF8String:p->spdif_uti];
++            info.contentLength = INT32_MAX;
++            info.byteRangeAccessSupported = NO;
++        }
++        AVAssetResourceLoadingDataRequest *dr = request.dataRequest;
++        MP_VERBOSE(ao, "loading request: info=%d data=%d offset=%lld "
++                   "length=%ld allToEnd=%d\n", !!info, !!dr,
++                   dr ? (long long)dr.requestedOffset : -1,
++                   dr ? (long)dr.requestedLength : -1,
++                   dr ? dr.requestsAllDataToEndOfResource : 0);
++        if (dr) {
++            [requests addObject:request];
++            feed_avp(ao);
++        } else {
++            [request finishLoading];
++        }
++        return YES;
++    }
++}
++- (void)resourceLoader:(AVAssetResourceLoader *)resourceLoader
++    didCancelLoadingRequest:(AVAssetResourceLoadingRequest *)request {
++    @synchronized(self) {
++        [requests removeObjectIdenticalTo:request];
++        if (ao)
++            MP_VERBOSE((struct ao *)ao, "loading request cancelled\n");
++    }
++}
++- (void)invalidate {
++    @synchronized(self) {
++        ao = NULL;
++        [requests removeAllObjects];
++    }
++}
++- (void)dealloc {
++    [requests release];
++    [super dealloc];
++}
++@end
++
+@@ -209,6 +1023,13 @@ static int control(struct ao *ao, enum aocontrol cmd, void *arg)
 -    char *name = cfstr_get_cstr((CFStringRef)notification.name);
 -    MP_WARN(ao, "restarting due to system notification; this will cause desync\n");
 -    MP_VERBOSE(ao, "notification name: %s\n", name);
@@ -106,13 +892,221 @@ index 09f3ef0..a1c98a2 100644
 +}
 +- (void)invalidate {
 +    @synchronized (self) { ao = NULL; }
-@@ -250,0 +302 @@ static int init(struct ao *ao)
-+    dispatch_queue_set_specific(p->queue, &queue_key, &queue_key, NULL);
-@@ -335,0 +388,2 @@ static void uninit(struct ao *ao)
+@@ -232,0 +1054,75 @@ static int init(struct ao *ao)
++    if ((p->queue = dispatch_queue_create(
++        "avfoundation event",
++        dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0)
++    )) == NULL) {
++        MP_FATAL(ao, "failed to create dispatch queue\n");
++        MP_VERBOSE(ao, "dispatch_queue_create failed\n");
++        goto error;
++    }
++    dispatch_queue_set_specific(p->queue, &queue_key, p, NULL);
++
++    bool spdif = af_fmt_is_spdif(ao->format);
++    if (!spdif) {
++        atomic_store(&ao->global->native_eac3_failed, false);
++    }
++    if (spdif) {
++        if (!p->native_atmos || ao->format != AF_FORMAT_S_EAC3)
++            goto error;
++        p->spdif_data_type = IEC61937_EAC3;
++        p->spdif_rate = ao->samplerate / 4;
++        p->spdif_burst_size = 24576;
++        p->spdif_uti = "public.enhanced-ac3-audio";
++        p->spdif_ext = "eac3";
++        if (atomic_load(&ao->global->native_eac3_failed)) {
++            MP_FATAL(ao, "%s passthrough disabled after an earlier player failure\n",
++                     af_fmt_to_str(ao->format));
++            goto error;
++        }
++        p->spdif = true;
++        ao->reports_device_drain = true;
++
++        if ((p->player = [[AVPlayer alloc] init]) == nil) {
++            MP_FATAL(ao, "failed to create AVPlayer\n");
++            goto error;
++        }
++        // Transport is supervised here (priming, start workaround); the
++        // player must not second-guess it against a fake endless resource.
++        p->player.automaticallyWaitsToMinimizeStalling = NO;
++        p->player.allowsExternalPlayback = NO;
++        if (ao->device && ao->device[0])
++            p->player.audioOutputDeviceUniqueID = [NSString stringWithUTF8String:ao->device];
++#if TARGET_OS_OSX
++        p->avp_volume = 1.0f; // AVPlayer's own default
++        atomic_store(&p->avp_ao_volume, 1.0f);
++#endif
++        p->loader = [[AVPLoader alloc] initWithAO:ao];
++        if ((p->avp_timer = dispatch_source_create(
++                DISPATCH_SOURCE_TYPE_TIMER, 0, 0, p->queue)) == NULL) {
++            MP_FATAL(ao, "failed to create feed timer\n");
++            goto error;
++        }
++        dispatch_source_set_event_handler(p->avp_timer, ^{
++            feed_avp(ao);
++        });
++        avp_timer_idle(p);
++        // Left resumed for its whole life: releasing a suspended source
++        // traps, and an idle timer costs nothing.
++        dispatch_resume(p->avp_timer);
++
++        p->avp_lead_ns = (int64_t)(8 * 1e9);
++
++        // 100ms of IEC data per pull plus room for carried-over bursts
++        p->stash_size = (ao->samplerate / 10) * af_fmt_to_bytes(ao->format) *
++                        ao->channels.num + p->spdif_burst_size * 4;
++        p->stash = talloc_size(ao, p->stash_size);
++        // history + the time-bounded startup lead at the highest legal
++        // EAC3 rate + slack
++        p->es_size = AVP_ES_HISTORY_BYTES + 1024 * 1024 +
++                     (int)(2 * 8 * AVP_ES_LEAD_BYTES_PER_S);
++        p->es_buf = talloc_size(ao, p->es_size);
++        // the lead bound is what actually paces the stream
++        ao->device_buffer = ao->samplerate * 2;
++
++        return CONTROL_OK;
++    }
++
+@@ -243,9 +1138,0 @@ static int init(struct ao *ao)
+-    if ((p->queue = dispatch_queue_create(
+-        "avfoundation event",
+-        dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0)
+-    )) == NULL) {
+-        MP_FATAL(ao, "failed to create dispatch queue\n");
+-        MP_VERBOSE(ao, "dispatch_queue_create failed\n");
+-        goto error;
+-    }
+-
+@@ -263,8 +1149,0 @@ static int init(struct ao *ao)
+-    if (af_fmt_is_spdif(ao->format)) {
+-        MP_FATAL(ao, "avfoundation does not support SPDIF\n");
+-#if HAVE_COREAUDIO
+-        MP_FATAL(ao, "please use coreaudio_exclusive instead\n");
+-#endif
+-        goto error;
+-    }
+-
+@@ -316,0 +1196,3 @@ error:
++    [p->loader invalidate];
++    [p->loader release];
++    [p->player release];
+@@ -335,0 +1218,18 @@ static void uninit(struct ao *ao)
++    if (p->spdif) {
++        stop(ao);
++        // The timer handler dereferences the AO, and ao_uninit() frees it as
++        // soon as this returns. Cancelling on p->queue means no handler is
++        // mid-flight and none can start afterwards.
++        dispatch_sync(p->queue, ^{
++            dispatch_source_cancel(p->avp_timer);
++            [p->loader invalidate];
++        });
++        dispatch_release(p->avp_timer);
++        [p->loader release];
++        [p->player release];
++        dispatch_release(p->queue);
++        return;
++    }
++
 +    [[NSNotificationCenter defaultCenter] removeObserver:p->observer];
 +    [p->observer invalidate];
-@@ -343 +396,0 @@ static void uninit(struct ao *ao)
+@@ -343 +1242,0 @@ static void uninit(struct ao *ao)
 -    [[NSNotificationCenter defaultCenter] removeObserver:p->observer];
+@@ -366,0 +1266,6 @@ const struct ao_driver audio_out_avfoundation = {
++    .priv_defaults   = &(const struct priv){.native_atmos = true},
++    .options_prefix  = "ao-avfoundation",
++    .options         = (const struct m_option[]) {
++        {"native-atmos", OPT_BOOL(native_atmos)},
++        {0}
++    },
+diff --git a/audio/out/buffer.c b/audio/out/buffer.c
+index 3e80b2b23..edb409698 100644
+--- a/audio/out/buffer.c
++++ b/audio/out/buffer.c
+@@ -189 +189 @@ static int ao_read_data_locked(struct ao *ao, void **data, int samples,
+-    if (pos < samples && p->playing && !p->paused) {
++    if (pos < samples && p->playing && !p->paused && !ao->reports_device_drain) {
+@@ -229,0 +230,27 @@ int ao_read_data(struct ao *ao, void **data, int samples, int64_t out_time_ns, b
++// Set the output time of the last sample handed out by ao_read_data(), without
++// reading more. out_time_ns has the same meaning as in ao_read_data().
++void ao_set_end_time_ns(struct ao *ao, int64_t out_time_ns)
++{
++    struct buffer_state *p = ao->buffer_state;
++    mp_assert(!ao->driver->write);
++
++    mp_mutex_lock(&p->lock);
++    // ao_reset() and ao_set_paused() clear streaming under the lock before
++    // they reach the driver, so a call racing either leaves nothing behind.
++    if (p->streaming)
++        p->end_time_ns = out_time_ns;
++    mp_mutex_unlock(&p->lock);
++}
++
++// A prefetched stream can retain seconds of audio after the final demux packet.
++void ao_report_device_drain(struct ao *ao)
++{
++    struct buffer_state *p = ao->buffer_state;
++    mp_mutex_lock(&p->lock);
++    p->playing = false;
++    p->streaming = false;
++    mp_cond_broadcast(&p->wakeup);
++    mp_mutex_unlock(&p->lock);
++    ao->wakeup_cb(ao->wakeup_ctx);
++}
++
+@@ -473,0 +501,5 @@ bool ao_is_playing(struct ao *ao)
++bool ao_reports_device_drain(struct ao *ao)
++{
++    return ao->reports_device_drain;
++}
++
+diff --git a/audio/out/internal.h b/audio/out/internal.h
+index 85fa77757..ac378ab54 100644
+--- a/audio/out/internal.h
++++ b/audio/out/internal.h
+@@ -72,0 +73 @@ struct ao {
++    bool reports_device_drain;  // A pull AO reports when its retained media finishes.
+@@ -204,0 +206,8 @@ int ao_read_data(struct ao *ao, void **data, int samples, int64_t out_time_ns, b
++// Pull AOs only: set the output time of the last sample handed out by
++// ao_read_data() without reading more, for drivers that observe their device's
++// playhead. Between reads the core extrapolates that time in host time, which
++// is wrong whenever the device clock does not run at rate 1 (a transport still
++// prerolling, a stall, a resume). Ignored unless the AO is streaming.
++void ao_set_end_time_ns(struct ao *ao, int64_t out_time_ns);
++void ao_report_device_drain(struct ao *ao);
++
+diff --git a/common/global.h b/common/global.h
+index 6cdbea552..1659c539b 100644
+--- a/common/global.h
++++ b/common/global.h
+@@ -14,0 +15,2 @@ struct mpv_global {
++    // Reject a failed AVPlayer stream on this core until its PCM fallback opens.
++    _Atomic int native_eac3_failed;
+diff --git a/player/audio.c b/player/audio.c
+index 553873b6e..46b26d147 100644
+--- a/player/audio.c
++++ b/player/audio.c
+@@ -996 +996,2 @@ void fill_audio_out_buffers(struct MPContext *mpctx)
+-        if (!ao_c->ao || (!ao_is_playing(ao_c->ao) || opts->gapless_audio))
++        if (!ao_c->ao || (!ao_is_playing(ao_c->ao) ||
++                          (opts->gapless_audio && !ao_reports_device_drain(ao_c->ao))))
+diff --git a/player/command.c b/player/command.c
+index 981fe47a4..f8cf4a740 100644
+--- a/player/command.c
++++ b/player/command.c
+@@ -8559,0 +8560,9 @@ void mp_option_run_callback(struct MPContext *mpctx, struct mp_option_callback *
++        double resume = MP_NOPTS_VALUE;
++        if (co && strcmp(co->name, "audio-spdif") == 0 && mpctx->ao &&
++            strcmp(ao_get_name(mpctx->ao), "avfoundation") == 0 &&
++            mpctx->demuxer && mpctx->demuxer->seekable) {
++            // The native renderer may have prefetched several seconds. Restart
++            // the decoder at the presentation position when switching formats.
++            resume = get_playback_time(mpctx);
++            ao_reset(mpctx->ao);
++        }
+@@ -8561,0 +8571,2 @@ void mp_option_run_callback(struct MPContext *mpctx, struct mp_option_callback *
++        if (resume != MP_NOPTS_VALUE)
++            queue_seek(mpctx, MPSEEK_ABSOLUTE, resume, MPSEEK_EXACT, 0);
 diff --git a/include/mpv/render.h b/include/mpv/render.h
 index 0b59982..01d9c2f 100644
 --- a/include/mpv/render.h

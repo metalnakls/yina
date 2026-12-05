@@ -252,6 +252,7 @@ class MPVController: NSObject {
     MPVProperty.videoParamsPrimaries: MPV_FORMAT_STRING,
     MPVProperty.videoParamsGamma: MPV_FORMAT_STRING,
     MPVProperty.idleActive: MPV_FORMAT_FLAG,
+    "current-tracks/audio/codec-profile": MPV_FORMAT_NONE,
     MPVProperty.currentAo: MPV_FORMAT_STRING
   ]
 
@@ -459,15 +460,9 @@ class MPVController: NSObject {
                   level: .verbose)
     chkErr(setOptionInt(MPVOption.Audio.volumeMax, Int(PlayerCore.maximumVolume), level: .verbose))
 
-    let spdifValue = { (key: Preference.Key) -> String in
-      var spdif: [String] = []
-      if Preference.bool(for: PK.spdifAC3) { spdif.append("ac3") }
-      if Preference.bool(for: PK.spdifDTS){ spdif.append("dts") }
-      if Preference.bool(for: PK.spdifDTSHD) { spdif.append("dts-hd") }
-      if Preference.bool(for: PK.spdifEAC3) { spdif.append("eac3") }
-      if Preference.bool(for: PK.spdifTRUEHD) { spdif.append("truehd") }
-      return spdif.joined(separator: ",")
-    }
+    let spdifValue: OptionObserverInfo.Transformer = { [weak self] _ in self?.audioPassthroughCodecs() }
+    setUserOption(PK.atmosSpatialization, type: .other, forName: MPVOption.Audio.audioSpdif,
+                  verboseIfDefault: true, transformer: spdifValue)
     setUserOption(PK.spdifAC3, type: .other, forName: MPVOption.Audio.audioSpdif,
                   verboseIfDefault: true, transformer: spdifValue)
     setUserOption(PK.spdifDTS, type: .other, forName: MPVOption.Audio.audioSpdif,
@@ -747,6 +742,7 @@ class MPVController: NSObject {
         return
       }
       asyncClient.activate(handle)
+      AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &outputAddress, queue, outputChanged)
       // Set a custom function that should be called when there are new events.
       mpv_set_wakeup_callback(self.mpv, { (ctx) in
         let mpvController = unsafeBitCast(ctx, to: MPVController.self)
@@ -917,6 +913,7 @@ class MPVController: NSObject {
 
   func mpvUninitRendering(completion: @escaping () -> Void = {}) {
     destructionRequested = true
+    AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &outputAddress, queue, outputChanged)
     asyncClient.invalidate()
     if let context = mpvRenderContext {
       mpv_render_context_set_update_callback(context, nil, nil)
@@ -1389,7 +1386,7 @@ class MPVController: NSObject {
         handlePropertyChange(propertyName, property)
       }
 
-    case MPV_EVENT_AUDIO_RECONFIG: break
+    case MPV_EVENT_AUDIO_RECONFIG: updateAtmosOutput()
 
     case MPV_EVENT_VIDEO_RECONFIG:
       let identity = engineMedia
@@ -1566,6 +1563,7 @@ class MPVController: NSObject {
       DispatchQueue.main.async { self.player.audioDeviceListChanged() }
 
     case MPVProperty.audioDevice:
+      updateAtmosOutput()
       DispatchQueue.main.async { self.player.audioDeviceChanged() }
 
     case MPVProperty.videoParams:
@@ -1858,7 +1856,11 @@ class MPVController: NSObject {
       let identity = engineMedia
       DispatchQueue.main.async { self.player.idleActiveChanged(identity) }
 
+    case "current-tracks/audio/codec-profile":
+      updateAtmosOutput()
+
     case MPVProperty.currentAo:
+      updateAtmosOutput()
       DispatchQueue.main.async { self.player.currentAoChanged() }
 
     default:
@@ -1919,6 +1921,52 @@ class MPVController: NSObject {
       self.valueType = valueType
       self.transformer = transformer
     }
+  }
+
+  @Atomic private(set) var atmosAvailable = false
+
+  private func audioPassthroughCodecs() -> String {
+    var codecs: [String] = []
+    if Preference.bool(for: .spdifAC3) { codecs.append("ac3") }
+    if Preference.bool(for: .spdifDTS) { codecs.append("dts") }
+    if Preference.bool(for: .spdifDTSHD) { codecs.append("dts-hd") }
+    let useEAC3 = atmosAvailable ? Preference.bool(for: .atmosSpatialization) : Preference.bool(for: .spdifEAC3)
+    if useEAC3 { codecs.append("eac3") }
+    if Preference.bool(for: .spdifTRUEHD) { codecs.append("truehd") }
+    return codecs.joined(separator: ",")
+  }
+
+  func refreshAtmosAvailability() {
+    queue.async { [weak self] in self?.updateAtmosOutput() }
+  }
+
+  // Runs on the engine event queue after track detection or an output change.
+  private func updateAtmosOutput() {
+    guard !destructionRequested, mpv != nil else { return }
+    let eligible = getString("current-tracks/audio/codec") == "eac3"
+      && getString("current-tracks/audio/codec-profile")?.localizedCaseInsensitiveContains("Atmos") == true
+      && getString(MPVProperty.currentAo) == "avfoundation"
+      && getFlag("options/ao-avfoundation-native-atmos")
+      && !userOptionsContains(MPVOption.Audio.audioSpdif)
+    let device = getString(MPVProperty.audioDevice) ?? "auto"
+    let prefix = "avfoundation/"
+    let uid = device.hasPrefix(prefix) ? String(device.dropFirst(prefix.count)) : nil
+    let available = eligible && (device == "auto" || uid != nil)
+      && YINAOutputSupportsSpatialMovies(uid as CFString?)
+    guard available != atmosAvailable else { return }
+    atmosAvailable = available
+    DispatchQueue.main.async { self.player.postNotification(.yinaAtmosChanged) }
+    let codecs = audioPassthroughCodecs()
+    if getString(MPVOption.Audio.audioSpdif) != codecs {
+      setString(MPVOption.Audio.audioSpdif, codecs)
+    }
+  }
+
+  private var outputAddress = AudioObjectPropertyAddress(
+    mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+    mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+  private lazy var outputChanged: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+    self?.updateAtmosOutput()
   }
 
   private var optionObservers: [String: [OptionObserverInfo]] = [:]
@@ -2067,6 +2115,9 @@ class MPVController: NSObject {
       // `push` leaves `subStyle` untouched, so this cannot re-trigger itself.
       SubtitleStyles.push(SubtitleStyleID(key: .subStyle) ?? .bitchy)
       return
+    }
+    if keyPath == Preference.Key.atmosSpatialization.rawValue {
+      DispatchQueue.main.async { self.player.postNotification(.yinaAtmosChanged) }
     }
     guard let infos = optionObservers[keyPath] else { return }
 

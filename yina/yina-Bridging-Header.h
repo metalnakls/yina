@@ -19,6 +19,7 @@
 #import "ObjcUtils.h"
 #import "FFmpegController.h"
 #import "AudioGainScan.h"
+#import "AtmosOutput.h"
 
 #import <CommonCrypto/CommonCrypto.h>
 

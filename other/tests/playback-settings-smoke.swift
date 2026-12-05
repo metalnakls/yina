@@ -37,11 +37,11 @@ struct PlaybackSettingsSmoke {
     precondition(!NSScreen.screens.isEmpty,
                  "Run this native panel fixture with WindowServer access; restoration checks require a display")
     NSApp.appearance = NSAppearance(named: darkRender ? .darkAqua : .aqua)
-    for name in ["drop.fill", "chart.xyaxis.line", "sun.max.fill", "chevron.left", "chevron.right", "dots", "curve"] {
+    for name in ["drop.fill", "chart.xyaxis.line", "sun.max.fill", "person.spatialaudio.fill", "chevron.left", "chevron.right", "dots", "curve"] {
       for headroom: CGFloat in [1, 4] {
-        let badge = name == "sun.max.fill"
+        let badge = ["sun.max.fill", "person.spatialaudio.fill"].contains(name)
         let content = Group {
-          if badge { PlaybackHDRBadge(enabled: true, headroom: headroom) }
+          if badge { PlaybackFeatureBadge(symbol: name, enabled: true, headroom: headroom) }
           else if name == "dots" { PlaybackAudioDots(phase: 0.2, headroom: headroom) }
           else if name == "curve" { PlaybackEQCurve(headroom: headroom) { _ in 0 } }
           else { AdjustmentGlyph(symbol: name, headroom: headroom).font(.system(size: name.contains("arrow") || name.contains("chevron") ? 24 : 12)) }
@@ -58,7 +58,13 @@ struct PlaybackSettingsSmoke {
           context.scaleBy(x: 2, y: 2)
           renderer.render(rasterizationScale: 2) { _, draw in draw(context) }
         }
-        if badge {
+        if name == "person.spatialaudio.fill" {
+          precondition(NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil)
+          let ink = (22..<58).flatMap { y in (22..<58).map { x in 4 * (y * 80 + x) } }
+          precondition(ink.contains { rgba[$0 + 3] > 0.99 && rgba[$0] < 0.1 },
+                       "The Atmos glyph must be visible inside its badge")
+        }
+        if name == "sun.max.fill" {
           let core = 4 * (40 * 80 + 40)
           precondition(rgba[core + 3] > 0.99 && rgba[core..<core + 3].allSatisfy { abs($0) < 0.01 },
                        "The filled sun must render opaque black inside the HDR-white circle")
@@ -185,11 +191,24 @@ struct PlaybackSettingsSmoke {
     precondition(abs(center - 541.5) <= 5, "Windowed chevron at \(center) for mpv ink at 541.5")
     titled.close()
     state.cue = SubtitleCueLayout()
+    func formatRow(available: Bool) -> NSSize {
+      state.atmosAvailable = available
+      model.receive(state)
+      let row = PlaybackSettingsCards(model: model, isPlaying: { false }).formatToggles
+      return NSHostingView(rootView: row).fittingSize
+    }
+    let hdrOnly = formatRow(available: false)
+    let both = formatRow(available: true)
+    precondition(abs(hdrOnly.width - 198.8) < 1 && abs(both.width - 2 * hdrOnly.width - 6) < 1 &&
+                 hdrOnly.height == 66 && both.height == 66, "Both format controls must keep the original HDR size")
     let transport = TestTransport()
     state.audioTracks = [PlaybackSettingsChoice(id: 1, title: "Test surround audio track", locale: "ENG")]
     state.audioID = 1
     model.receive(state)
     var outsideClicks = 0
+    state.atmosAvailable = true
+    state.atmosEnabled = true
+    model.receive(state)
     let cardHost = NSHostingView(rootView: PlaybackSettingsCards(model: model, dismissOutside: { outsideClicks += 1 }, displayHeadroom: { 4 }, isPlaying: { transport.playing }))
     cardHost.frame = NSRect(x: 0, y: 40, width: 900, height: 540)
     playerWindow.contentView!.addSubview(cardHost)

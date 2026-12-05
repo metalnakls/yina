@@ -141,6 +141,7 @@ extension Notification.Name {
   static let yinaVideoEqualizerChanged = Notification.Name("yinaVideoEqualizerChanged")
   static let yinaDeinterlaceChanged = Notification.Name("yinaDeinterlaceChanged")
   static let yinaHwdecChanged = Notification.Name("yinaHwdecChanged")
+  static let yinaAtmosChanged = Notification.Name("yinaAtmosChanged")
   static let yinaHDRChanged = Notification.Name("yinaHDRChanged")
   static let yinaAutoGainChanged = Notification.Name("yinaAutoGainChanged")
   static let yinaAFChanged = Notification.Name("YINAAfChanged")

@@ -110,6 +110,8 @@ struct PlaybackSettingsSnapshot: Equatable {
   var imageSubtitles = false
   var hdrEnabled = false
   var hdrAvailable = false
+  var atmosAvailable = false
+  var atmosEnabled = false
   var crop = "None"
 }
 
@@ -145,7 +147,7 @@ enum PlaybackSettingsAction {
   case style(Int), subtitleOverride(Int), subtitleVisibility(Bool)
   case externalAudio, externalSubtitles, onlineSubtitles
   case audioDevice(String)
-  case subtitleDelay(Double), toggleHDR, toggleAutoGain
+  case subtitleDelay(Double), toggleHDR, toggleAtmos, toggleAutoGain
 }
 
 @MainActor
@@ -517,7 +519,9 @@ struct PlaybackSettingsView: View {
 
 
 /// The same card layout is used by every embedded OSC location.
-struct PlaybackHDRBadge: View {
+struct PlaybackFeatureBadge: View {
+  let symbol: String
+  var size: CGFloat = 40
   let enabled: Bool
   let headroom: CGFloat
 
@@ -526,12 +530,12 @@ struct PlaybackHDRBadge: View {
       Circle().fill(enabled
                     ? Color(nsColor: NSColor(red: 1, green: 1, blue: 1, alpha: 1, linearExposure: max(1, headroom)))
                     : Color.white.opacity(0.3))
-      Image(systemName: enabled ? "sun.max.fill" : "sun.max")
+      Image(systemName: symbol)
         .symbolRenderingMode(.monochrome)
-        .font(.system(size: 18, weight: .semibold))
+        .font(.system(size: size * 0.45, weight: .semibold))
         .foregroundStyle(Color.black)
     }
-    .frame(width: 40, height: 40)
+    .frame(width: size, height: size)
     .allowedDynamicRange(.high)
     .accessibilityHidden(true)
   }
@@ -895,17 +899,43 @@ struct PlaybackSettingsCards: View {
     }
   }
 
+  private func featureToggle(_ title: String, symbol: String, enabled: Bool, available: Bool,
+                             action: PlaybackSettingsAction) -> some View {
+    let status = available ? (enabled ? "On" : "Off") : "Unavailable"
+    return bubble(Button { model.perform(action) } label: {
+      HStack(spacing: 8) {
+        PlaybackFeatureBadge(symbol: symbol, enabled: enabled, headroom: displayHeadroom())
+        VStack(alignment: .leading, spacing: 1) {
+          Text(title)
+          Text(status).foregroundStyle(foreground)
+        }.lineLimit(1).minimumScaleFactor(0.75)
+        Spacer(minLength: 0)
+      }
+      .padding(.horizontal, 12)
+      .frame(width: cardWidth, height: 66)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(PlaybackFeatureButtonStyle()).disabled(!available)
+    .accessibilityLabel(title).accessibilityValue(status)
+    .allowedDynamicRange(displayHeadroom() > 1 ? .high : .standard))
+  }
+
+  var formatToggles: some View {
+    HStack(spacing: 6) {
+      if model.snapshot.atmosAvailable {
+        featureToggle("Atmos", symbol: "person.spatialaudio.fill", enabled: model.snapshot.atmosEnabled,
+                      available: true, action: .toggleAtmos)
+      }
+      featureToggle("HDR", symbol: model.snapshot.hdrEnabled ? "sun.max.fill" : "sun.max",
+                    enabled: model.snapshot.hdrEnabled, available: model.snapshot.hdrAvailable,
+                    action: .toggleHDR)
+    }
+  }
+
   private var videoColumn: some View {
-    VStack(spacing: 6) {
+    VStack(alignment: .trailing, spacing: 6) {
       trackCard("Video", kind: .video, tracks: model.snapshot.videoTracks, selected: model.snapshot.videoID, height: 69)
-      bubble(Button { model.perform(.toggleHDR) } label: {
-            HStack(spacing: 8) {
-              PlaybackHDRBadge(enabled: model.snapshot.hdrEnabled, headroom: displayHeadroom())
-              VStack(alignment: .leading, spacing: 1) { Text("HDR"); Text(!model.snapshot.hdrAvailable ? "Unavailable" : (model.snapshot.hdrEnabled ? "On" : "Off")).foregroundStyle(foreground) }
-              Spacer(minLength: 0)
-            }.padding(12).frame(width: cardWidth, height: 66).contentShape(Rectangle())
-          }.buttonStyle(HDRButtonStyle()).disabled(!model.snapshot.hdrAvailable)
-            .allowedDynamicRange(displayHeadroom() > 1 ? .high : .standard))
+      formatToggles
       neutralSlider("Brightness", symbol: "sun.max", index: 0)
       neutralSlider("Contrast", symbol: "circle.lefthalf.filled", index: 1)
       neutralSlider("Saturation", symbol: "drop.fill", index: 2)
@@ -952,7 +982,7 @@ struct PlaybackSettingsCards: View {
   var body: some View {
     GeometryReader { viewport in
       let size = viewport.size
-      let scale = min(1, max(1, size.height - 80) / 440, max(1, size.width - 2 * edgeInset) / (3 * cardWidth))
+      let scale = min(1, max(1, size.height - 80) / 440, max(1, size.width - 2 * edgeInset) / (3 * cardWidth + (model.snapshot.atmosAvailable ? 6 : 0)))
       ZStack {
         if expanded { SettingsVideoBackground(dismiss: dismissOutside).transition(.identity) }
         subtitleControls(in: size, scale: scale)
@@ -962,7 +992,7 @@ struct PlaybackSettingsCards: View {
             .offset(x: expanded ? 0 : -(cardWidth * scale + edgeInset))
           Spacer(minLength: 0)
           fitColumn(videoColumn, scale: scale).padding(.trailing, edgeInset)
-            .offset(x: expanded ? 0 : cardWidth * scale + edgeInset)
+            .offset(x: expanded ? 0 : (model.snapshot.atmosAvailable ? 2 * cardWidth + 6 : cardWidth) * scale + edgeInset)
         }
       }.font(.system(size: 12)).foregroundStyle(foreground)
         .accessibilityHidden(!expanded).allowsHitTesting(expanded)
@@ -999,7 +1029,7 @@ struct AutoGainButton: View {
   }
 }
 
-private struct HDRButtonStyle: ButtonStyle {
+private struct PlaybackFeatureButtonStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     configuration.label.opacity(configuration.isPressed ? 0.8 : 1)
   }

@@ -232,6 +232,7 @@ struct Preference {
     static let spdifAC3 = Key("spdifAC3")
     static let spdifDTS = Key("spdifDTS")
     static let spdifDTSHD = Key("spdifDTSHD")
+    static let atmosSpatialization = Key("atmosSpatialization")
     static let spdifEAC3 = Key("spdifEAC3")
     static let spdifTRUEHD = Key("spdifTRUEHD")
 
@@ -1184,6 +1185,7 @@ struct Preference {
     .spdifAC3: false,
     .spdifDTS: false,
     .spdifDTSHD: false,
+    .atmosSpatialization: true,
     .spdifEAC3: false,
     .spdifTRUEHD: false,
     .audioDevice: "auto",

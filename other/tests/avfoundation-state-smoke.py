@@ -3,11 +3,10 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-source = Path('build/metal-deps/sources/mpv/audio/out/ao_avfoundation.m').read_text()
-header = source[source.index('@interface AVObserver'):source.index('static int64_t CMTimeGetNanoseconds')]
-transitions = source[source.index('static void request_media_data'):source.index('static int control(')]
-observer = source[source.index('@implementation AVObserver'):source.index('static int init(')]
-body = (header + transitions + observer).replace('AVSampleBufferAudioRenderer', 'FakeRenderer').replace('AVSampleBufferRenderSynchronizer', 'FakeSync')
+from avfoundation_pcm import pcm_source
+state, _, callbacks, observer, observer_impl = pcm_source()
+transitions = callbacks[callbacks.index('static void request_media_data'):]
+body = (observer + state + transitions + observer_impl).replace('AVSampleBufferAudioRenderer', 'FakeRenderer').replace('AVSampleBufferRenderSynchronizer', 'FakeSync')
 fixture = r'''#import <Foundation/Foundation.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -38,29 +37,29 @@ int main(void) { @autoreleasepool {
     static struct priv p = {0};
     static struct ao ao = {.priv=&p};
     p.queue = dispatch_queue_create("audio.fixture", DISPATCH_QUEUE_SERIAL);
-    dispatch_queue_set_specific(p.queue, &queue_key, &queue_key, NULL);
+    dispatch_queue_set_specific(p.queue, &queue_key, &p, NULL);
     p.renderer = [FakeRenderer new];
     p.synchronizer = [FakeSync new];
     p.observer = [[AVObserver alloc] initWithAO:&ao];
     NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
     [center addObserver:p.observer selector:@selector(handleRestartNotification:) name:@"reset" object:p.renderer];
-    dispatch_sync(p.queue, ^{ start(&ao); });
+    dispatch_sync(p.queue, ^{ pcm_start(&ao); });
     NSCAssert(p.renderer.requesting && p.synchronizer.rate == 1, @"start");
-    set_pause(&ao, true);
+    pcm_pause(&ao, true);
     NSCAssert(!p.renderer.requesting && p.synchronizer.rate == 0, @"pause");
-    dispatch_sync(p.queue, ^{ stop(&ao); start(&ao); });
+    dispatch_sync(p.queue, ^{ pcm_stop(&ao); });
     NSCAssert(p.paused && !p.renderer.requesting && p.synchronizer.rate == 0, @"reset preserves pause");
     dispatch_sync(p.queue, ^{ [center postNotificationName:@"reset" object:p.renderer]; });
     dispatch_sync(p.queue, ^{});
     NSCAssert(p.paused && !p.renderer.requesting && p.synchronizer.rate == 0, @"queue notification preserves pause");
-    set_pause(&ao, false);
+    pcm_pause(&ao, false);
     NSCAssert(!p.paused && p.renderer.requesting && p.synchronizer.rate == 1, @"resume");
     dispatch_sync(p.queue, ^{ [center postNotificationName:@"reset" object:p.renderer]; });
     dispatch_sync(p.queue, ^{});
     NSCAssert(p.renderer.requesting && p.synchronizer.rate == 1, @"active reset restarts");
     [center removeObserver:p.observer];
     [p.observer invalidate];
-    stop(&ao);
+    pcm_stop(&ao);
     NSCAssert(!p.renderer.requesting && p.synchronizer.rate == 0, @"stop");
     [center postNotificationName:@"reset" object:p.renderer];
     dispatch_sync(p.queue, ^{});

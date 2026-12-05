@@ -87,3 +87,23 @@ The test scripts accept `YINA_TEST_MPV_LIBRARY` for isolated package validation;
 the audio-driver fixture also accepts `YINA_TEST_MPV_SOURCE`. Do not infer real
 system PiP behavior from an ordinary replacement NSWindow: the actual PiP host
 can report itself occluded while visibly presenting video.
+
+## Native Dolby Atmos audio
+
+YINA's AVFoundation output uses AVPlayer for E-AC-3 JOC on eligible macOS outputs.
+The compressed resource-loader integration is adapted from [mpv-build's Apple audio patches](https://github.com/edde746/mpv-build/tree/9de3e20b86a7af260e9c7c4c16258729fa77d38a/patches/mpv/pool).
+The in-memory loader retains the original Dolby frames and a bounded read window.
+The output reports its device playhead and drains the final audio before EOF.
+The existing sample-buffer renderer handles PCM.
+
+Quick Settings checks the selected output with the optional AudioToolbox spatial preferences query
+[used by WebKit](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/platform/audio/mac/SpatialAudioPlaybackHelperMac.cpp).
+If the query is unavailable or the selected track lacks the Atmos profile the control stays hidden.
+
+Run the muted playback regression against a video of at least 20 seconds containing E-AC-3 JOC audio.
+
+```sh
+clang -fobjc-arc -I deps/include other/tests/mpv-atmos-smoke.m -Ldeps/lib -lmpv.2 \
+  -Wl,-rpath,"$PWD/deps/lib" -framework Foundation -framework CoreFoundation -o /tmp/yina-atmos-smoke
+/tmp/yina-atmos-smoke "$ATMOS_FIXTURE"
+```
