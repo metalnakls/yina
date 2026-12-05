@@ -30,14 +30,16 @@ struct PlaybackAudioDots: View {
 
 struct PlaybackEQCurve: View {
   let headroom: CGFloat
-  let gain: (Int) -> Double
+  let bass: Double
+  let mid: Double
+  let treble: Double
 
   var body: some View {
     LinearGradient(colors: [graphColor(0, 1, 0, headroom: headroom), graphColor(1, 0.85, 0, headroom: headroom)],
                    startPoint: .leading, endPoint: .trailing)
       .mask { Canvas { context, size in
           func y(_ gain: Double) -> CGFloat { size.height / 2 - CGFloat(gain / 12) * size.height * 0.425 }
-          let a = y(gain(0)), b = y(gain(1)), c = y(gain(2))
+          let a = y(bass), b = y(mid), c = y(treble)
           var line = Path()
           line.move(to: CGPoint(x: 0, y: a))
           line.addCurve(to: CGPoint(x: size.width / 2, y: b), control1: CGPoint(x: size.width * 0.2, y: a), control2: CGPoint(x: size.width * 0.3, y: b))
@@ -872,7 +874,8 @@ struct PlaybackSettingsCards: View {
         if model.snapshot.audioID > 0 {
           PlaybackDotAnimation(playing: isPlaying(), headroom: displayHeadroom())
         }
-        PlaybackEQCurve(headroom: displayHeadroom(), gain: model.gain)
+        PlaybackEQCurve(headroom: displayHeadroom(), bass: model.gain(0),
+                          mid: model.gain(1), treble: model.gain(2))
         HStack(spacing: 0) {
           ForEach(0..<3) { band in
             Color.clear.contentShape(Rectangle())

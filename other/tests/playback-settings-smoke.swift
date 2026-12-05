@@ -25,6 +25,13 @@ private struct GainActionProbeBody: View {
   }
 }
 
+private struct LiveEQCurve: View {
+  @ObservedObject var model: PlaybackSettingsModel
+  var body: some View {
+    PlaybackEQCurve(headroom: 1, bass: model.gain(0), mid: model.gain(1), treble: model.gain(2))
+  }
+}
+
 @main
 struct PlaybackSettingsSmoke {
   @MainActor static func main() throws {
@@ -43,7 +50,7 @@ struct PlaybackSettingsSmoke {
         let content = Group {
           if badge { PlaybackFeatureBadge(symbol: name, enabled: true, headroom: headroom) }
           else if name == "dots" { PlaybackAudioDots(phase: 0.2, headroom: headroom) }
-          else if name == "curve" { PlaybackEQCurve(headroom: headroom) { _ in 0 } }
+          else if name == "curve" { PlaybackEQCurve(headroom: headroom, bass: 0, mid: 0, treble: 0) }
           else { AdjustmentGlyph(symbol: name, headroom: headroom).font(.system(size: name.contains("arrow") || name.contains("chevron") ? 24 : 12)) }
         }.frame(width: 40, height: 40).environment(\.colorScheme, darkRender ? .dark : .light)
         let renderer = ImageRenderer(content: content)
@@ -331,6 +338,24 @@ struct PlaybackSettingsSmoke {
       }
       return (dots, CGFloat(bottom) * area.height / CGFloat(height))
     }
+    let curveHost = NSHostingView(rootView: LiveEQCurve(model: model))
+    curveHost.frame = CGRect(x: 0, y: 0, width: 199, height: 70)
+    let curveWindow = NSWindow(contentRect: curveHost.frame, styleMask: .borderless, backing: .buffered, defer: false)
+    curveWindow.contentView = curveHost
+    model.gainBinding(2).wrappedValue = 0
+    func curvePixels() -> Data {
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15))
+      curveHost.layoutSubtreeIfNeeded()
+      let bitmap = curveHost.bitmapImageRepForCachingDisplay(in: curveHost.bounds)!
+      curveHost.cacheDisplay(in: curveHost.bounds, to: bitmap)
+      return bitmap.representation(using: .png, properties: [:])!
+    }
+    let flat = curvePixels()
+    model.gainBinding(2).wrappedValue = 9
+    precondition(curvePixels() != flat, "The same mounted EQ curve must redraw when gain changes")
+    model.gainBinding(2).wrappedValue = 0
+    precondition(curvePixels() == flat, "Resetting gain must restore the flat curve")
+    curveWindow.contentView = nil
     let paused = renderedGrid()
     transport.playing = true
     let playing = renderedGrid(), later = renderedGrid()
