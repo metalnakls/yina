@@ -894,9 +894,13 @@ struct PlaybackSettingsCards: View {
     }.frame(width: cardWidth, height: 70).frame(width: cardWidth, height: 138))
   }
 
-  private var audioColumn: some View {
+  var audioColumn: some View {
     VStack(spacing: 6) {
       trackCard("Audio", kind: .audio, tracks: model.snapshot.audioTracks, selected: model.snapshot.audioID)
+      if model.snapshot.atmosAvailable {
+        featureToggle("Atmos", symbol: "person.spatialaudio.fill", enabled: model.snapshot.atmosEnabled,
+                      available: true, action: .toggleAtmos)
+      }
       trackCard("Subtitle", kind: .subtitles, tracks: model.snapshot.subtitleTracks, selected: model.snapshot.subtitleID)
       equalizer
     }
@@ -923,22 +927,12 @@ struct PlaybackSettingsCards: View {
     .allowedDynamicRange(displayHeadroom() > 1 ? .high : .standard))
   }
 
-  var formatToggles: some View {
-    HStack(spacing: 6) {
-      if model.snapshot.atmosAvailable {
-        featureToggle("Atmos", symbol: "person.spatialaudio.fill", enabled: model.snapshot.atmosEnabled,
-                      available: true, action: .toggleAtmos)
-      }
+  var videoColumn: some View {
+    VStack(alignment: .trailing, spacing: 6) {
+      trackCard("Video", kind: .video, tracks: model.snapshot.videoTracks, selected: model.snapshot.videoID, height: 69)
       featureToggle("HDR", symbol: model.snapshot.hdrEnabled ? "sun.max.fill" : "sun.max",
                     enabled: model.snapshot.hdrEnabled, available: model.snapshot.hdrAvailable,
                     action: .toggleHDR)
-    }
-  }
-
-  private var videoColumn: some View {
-    VStack(alignment: .trailing, spacing: 6) {
-      trackCard("Video", kind: .video, tracks: model.snapshot.videoTracks, selected: model.snapshot.videoID, height: 69)
-      formatToggles
       neutralSlider("Brightness", symbol: "sun.max", index: 0)
       neutralSlider("Contrast", symbol: "circle.lefthalf.filled", index: 1)
       neutralSlider("Saturation", symbol: "drop.fill", index: 2)
@@ -985,17 +979,18 @@ struct PlaybackSettingsCards: View {
   var body: some View {
     GeometryReader { viewport in
       let size = viewport.size
-      let scale = min(1, max(1, size.height - 80) / 440, max(1, size.width - 2 * edgeInset) / (3 * cardWidth + (model.snapshot.atmosAvailable ? 6 : 0)))
+      let scale = min(1, max(1, size.height - 80) / 440, max(1, size.width - 2 * edgeInset) / (3 * cardWidth))
+      let columnScale = model.snapshot.atmosAvailable ? min(scale, max(1, size.height - 2 * edgeInset) / 498) : scale
       ZStack {
         if expanded { SettingsVideoBackground(dismiss: dismissOutside).transition(.identity) }
         subtitleControls(in: size, scale: scale)
           .modifier(SubtitleControlsVisibility(hidden: !expanded, blurRadius: reduceMotion ? 0 : dissolveRadius))
         HStack(spacing: 0) {
-          fitColumn(audioColumn, scale: scale).padding(.leading, edgeInset)
-            .offset(x: expanded ? 0 : -(cardWidth * scale + edgeInset))
+          fitColumn(audioColumn, scale: columnScale).padding(.leading, edgeInset)
+            .offset(x: expanded ? 0 : -(cardWidth * columnScale + edgeInset))
           Spacer(minLength: 0)
-          fitColumn(videoColumn, scale: scale).padding(.trailing, edgeInset)
-            .offset(x: expanded ? 0 : (model.snapshot.atmosAvailable ? 2 * cardWidth + 6 : cardWidth) * scale + edgeInset)
+          fitColumn(videoColumn, scale: columnScale).padding(.trailing, edgeInset)
+            .offset(x: expanded ? 0 : cardWidth * columnScale + edgeInset)
         }
       }.font(.system(size: 12)).foregroundStyle(foreground)
         .accessibilityHidden(!expanded).allowsHitTesting(expanded)

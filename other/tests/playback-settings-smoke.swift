@@ -198,16 +198,18 @@ struct PlaybackSettingsSmoke {
     precondition(abs(center - 541.5) <= 5, "Windowed chevron at \(center) for mpv ink at 541.5")
     titled.close()
     state.cue = SubtitleCueLayout()
-    func formatRow(available: Bool) -> NSSize {
-      state.atmosAvailable = available
+    func columnSizes(atmos: Bool) -> (audio: NSSize, video: NSSize) {
+      state.atmosAvailable = atmos
       model.receive(state)
-      let row = PlaybackSettingsCards(model: model, isPlaying: { false }).formatToggles
-      return NSHostingView(rootView: row).fittingSize
+      let cards = PlaybackSettingsCards(model: model, isPlaying: { false })
+      return (NSHostingView(rootView: cards.audioColumn).fittingSize,
+              NSHostingView(rootView: cards.videoColumn).fittingSize)
     }
-    let hdrOnly = formatRow(available: false)
-    let both = formatRow(available: true)
-    precondition(abs(hdrOnly.width - 198.8) < 1 && abs(both.width - 2 * hdrOnly.width - 6) < 1 &&
-                 hdrOnly.height == 66 && both.height == 66, "Both format controls must keep the original HDR size")
+    let plain = columnSizes(atmos: false)
+    let spatial = columnSizes(atmos: true)
+    precondition(plain.video == spatial.video && plain.audio.width == spatial.audio.width &&
+                 abs(spatial.audio.width - 198.8) < 1 && spatial.audio.height - plain.audio.height == 72,
+                 "Only the left audio column should gain a full-width 66-point Atmos control and its spacing")
     let transport = TestTransport()
     state.audioTracks = [PlaybackSettingsChoice(id: 1, title: "Test surround audio track", locale: "ENG")]
     state.audioID = 1
