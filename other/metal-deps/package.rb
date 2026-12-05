@@ -46,10 +46,9 @@ roots = ARGV
 abort "usage: package.rb <output-lib-dir> <root-dylib>..." if output_dir.nil? || roots.empty?
 
 output_dir = File.expand_path(output_dir)
-allowed_output_parent = File.expand_path(File.join(__dir__, "../../build/metal-deps"))
-unless output_dir.start_with?(allowed_output_parent + File::SEPARATOR)
-  abort "refusing output outside #{allowed_output_parent}: #{output_dir}"
-end
+build_root = ENV.fetch("IINA_METAL_BUILD_ROOT", File.join(__dir__, "../../build/metal-deps"))
+expected_output = File.expand_path("package/lib", build_root)
+abort "expected package output #{expected_output}" unless output_dir == expected_output
 
 FileUtils.rm_rf(output_dir)
 FileUtils.mkdir_p(output_dir)

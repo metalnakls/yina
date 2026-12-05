@@ -7,7 +7,7 @@ are removed from our patch. The existing OpenGL libmpv fallback remains availabl
 The portable upstream trees still contain other platforms' declarations and
 compile-time Vulkan headers/stubs; no Vulkan/MoltenVK runtime is used by YINA.
 
-Run on Apple Silicon with Xcode 27 and the pinned Rust toolchain installed:
+Run on Apple Silicon with the macOS 27.2 SDK and the pinned Rust toolchain installed:
 
 ```sh
 IINA_METAL_BUILD_ROOT="$PWD/build/metal-deps/release-042" other/metal-deps/build.sh
@@ -31,7 +31,7 @@ is `$IINA_METAL_BUILD_ROOT/package/lib` (the default root is `build/metal-deps`)
 an application. `manifest.json` records the primary-source hashes
 for FFmpeg, shaderc, and SPIRV-Cross; `homebrew.lock` records the exact bottles
 and transitive versions used by the build. The update records the current supporting
-FFmpeg 9.0.2, shaderc 2026.4 and SPIRV-Cross 1.4.363.0 inputs. Dependency drift
+FFmpeg 9.1, shaderc 2026.4 and SPIRV-Cross 1.4.363.0 inputs. Dependency drift
 fails closed. Rust is selected by `target.rustToolchainVersion`; the builder
 never installs a toolchain or replaces the caller's HOME.
 

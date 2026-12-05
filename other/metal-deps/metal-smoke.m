@@ -22,24 +22,11 @@ int main(int argc, const char **argv)
     }
 
     @autoreleasepool {
-        [NSApplication sharedApplication];
-        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
-
-        NSRect rect = NSMakeRect(0, 0, 320, 180);
-        NSWindow *window = [[NSWindow alloc]
-            initWithContentRect:rect
-                      styleMask:NSWindowStyleMaskBorderless
-                        backing:NSBackingStoreBuffered
-                          defer:NO];
         CAMetalLayer *layer = [CAMetalLayer layer];
         layer.device = MTLCreateSystemDefaultDevice();
         layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
         layer.framebufferOnly = YES;
         layer.drawableSize = CGSizeMake(320, 180);
-        window.contentView.wantsLayer = YES;
-        window.contentView.layer = layer;
-        [window orderFront:nil];
-
         mpv_handle *mpv = mpv_create();
         if (!mpv)
             fail("mpv_create", MPV_ERROR_NOMEM);
@@ -75,12 +62,7 @@ int main(int argc, const char **argv)
         bool configured = false;
         int rendered = 0;
         for (int tick = 0; tick < 600 && rendered < 60; tick++) {
-            NSEvent *event;
-            while ((event = [NSApp nextEventMatchingMask:NSEventMaskAny
-                                                 untilDate:[NSDate date]
-                                                    inMode:NSDefaultRunLoopMode
-                                                   dequeue:YES]))
-                [NSApp sendEvent:event];
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.001, false);
 
             for (;;) {
                 mpv_event *event = mpv_wait_event(mpv, 0);
@@ -171,7 +153,6 @@ int main(int argc, const char **argv)
                configured, rendered, width, layer.device.name.UTF8String);
         mpv_render_context_free(render);
         mpv_terminate_destroy(mpv);
-        [window orderOut:nil];
     }
     return 0;
 }
