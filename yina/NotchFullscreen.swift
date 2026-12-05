@@ -60,9 +60,14 @@ import ObjectiveC
     }
   }
 
+  func yieldLevel(_ window: NSWindow) {
+    // Launchers such as Raycast can take key focus without deactivating YINA.
+    if let previousLevel, window.level != previousLevel { window.level = previousLevel }
+  }
+
   private func raise(_ window: NSWindow) {
     guard let display, display == window.screen?.frame, previousLevel != nil,
-          window.styleMask.contains(.fullScreen) else { return }
+          window.styleMask.contains(.fullScreen), window.isKeyWindow else { return }
     let level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 1)
     if window.level < level { window.level = level }
   }
@@ -71,7 +76,7 @@ import ObjectiveC
     guard let display else { return }
     self.display = nil
     horizontalExtension = 0
-    if let previousLevel { window.level = previousLevel }
+    yieldLevel(window)
     if !leavingSpace, window.styleMask.contains(.fullScreen), window.screen?.frame == display,
        let originalFrame, window.frame != originalFrame {
       window.setFrame(originalFrame, display: true)

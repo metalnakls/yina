@@ -2284,6 +2284,7 @@ class MainWindowController: PlayerWindowController {
   }
 
   func windowDidResignKey(_ notification: Notification) {
+    if let window = window as? MainWindow { window.notchFullscreen.yieldLevel(window) }
     // keyWindow is nil: The whole app is inactive
     // keyWindow is another MainWindow: Switched to another video window
     if NSApp.keyWindow == nil || NSApp.keyWindow?.windowController is MainWindowController {

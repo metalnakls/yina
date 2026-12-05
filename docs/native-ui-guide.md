@@ -38,7 +38,7 @@ Control–Command–L opens the SwiftUI Log table in `LogWindowController`. The 
 
 **View → Use Full Display Height** is on by default. On a display with a camera housing it extends picture to the top edge when the video reaches the top of the standard fullscreen viewport. A pinch inward returns to the standard height. A pinch outward restores full height on eligible video. The rendered aspect ratio is preserved and the top playback controls stay below the housing.
 
-`NotchFullscreen` follows Horizon’s AppKit lifecycle: install the three fullscreen frame hooks before entry, raise the affected window above the fullscreen menu strip after entry and when it becomes key, then restore its level before exit or close. The hooks forward the original geometry for other windows. If the required AppKit signatures are unavailable, the player uses standard fullscreen.
+`NotchFullscreen` follows Horizon’s AppKit lifecycle: install the three fullscreen frame hooks before entry, raise the affected window above the fullscreen menu strip while it is key and restore its normal level when it loses key focus or exits. Raycast and other keyboard-focused overlays can appear above the video while playback stays in the same Space. The hooks forward the original geometry for other windows. If the required AppKit signatures are unavailable, the player uses standard fullscreen.
 
 Compile the focused check with `swiftc yina/NotchFullscreen.swift other/tests/notch-fullscreen-smoke.swift -o <probe>`. Running the probe checks geometry and runtime signatures without opening a window. With approval, launch it as a regular AppKit app bundle with `--live --sample` to check the pixels on both sides of the housing, the disabled state and the restored window frame.
 
