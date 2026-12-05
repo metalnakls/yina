@@ -199,6 +199,7 @@ final class ApplicationMenus {
       (speed.item(at: 0)!, "speedUp"), (speed.item(at: 1)!, "speedDown"),
       (speed.item(at: 2)!, "speedReset"), (hosted.item(at: 1)!, "fileLoop"),
       (hosted.item(at: 3)!, "hideSubtitles"), (hosted.item(at: 4)!, "toggleHDR"),
+      (hosted.item(at: 5)!, "fullDisplayHeight"),
     ]
     for (replacement, binding) in replacements {
       replacement.action = nil
@@ -210,6 +211,8 @@ final class ApplicationMenus {
     item("speedReset").tag = 5
     item("toggleHDR").action = NSSelectorFromString("menuToggleHDR:")
     item("toggleHDR").isHidden = true
+    item("fullDisplayHeight").action = NSSelectorFromString("menuToggleFullDisplayHeight:")
+    item("fullDisplayHeight").isHidden = true
     menuBindings["speedMenu"] = speed
     menuBindings["videoMenu"] = hosted
     holder.submenu = hosted
@@ -569,6 +572,7 @@ private struct PlayerViewMenuContent: View {
     Divider()
     Button("Show Subtitles") { send("menuToggleSubVisibility:") }
     Button("HDR") { send("menuToggleHDR:") }
+    Button("Use Full Display Height") { send("menuToggleFullDisplayHeight:") }
   }
 
   private func send(_ action: String, tag: Int = 0) {

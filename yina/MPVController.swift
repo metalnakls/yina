@@ -208,6 +208,7 @@ class MPVController: NSObject {
     MPVOption.WatchLater.savePositionOnQuit: MPV_FORMAT_FLAG,
     MPVProperty.timeRemainingFull: MPV_FORMAT_DOUBLE,
     MPVProperty.playtimeRemainingFull: MPV_FORMAT_DOUBLE,
+    MPVProperty.osdDimensions: MPV_FORMAT_NODE,
     MPVProperty.trackList: MPV_FORMAT_NONE,
     MPVProperty.vf: MPV_FORMAT_NONE,
     MPVProperty.af: MPV_FORMAT_NONE,
@@ -1566,6 +1567,15 @@ class MPVController: NSObject {
       updateAtmosOutput()
       DispatchQueue.main.async { self.player.audioDeviceChanged() }
 
+    case MPVProperty.osdDimensions:
+      let node = property.data?.assumingMemoryBound(to: mpv_node.self)
+      let size = node.flatMap { try? MPVNode.parse($0.pointee) } as? [String: Any]
+      let width = size?["w"] as? Int64 ?? 0, height = size?["h"] as? Int64 ?? 0
+      let margin = size?["mt"] as? Int64 ?? 0
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.player.mainWindow.loaded else { return }
+        self.player.mainWindow.notchPictureDidChange(width: width, height: height, top: margin)
+      }
     case MPVProperty.videoParams:
       DispatchQueue.main.async { self.player.postNotification(.yinaVideoParamsChanged) }
 

@@ -13,6 +13,7 @@ Read the owning feature guide and follow the input from its entry point to the r
 | OSC sizing, placement or dragging | `FloatingOSCTransport`, `DockedOSCTransport` and `OSCTimelineView` render playback controls in SwiftUI. `OSCTimelineState` projects playback state, and `OSCDesignMetrics` owns spacing. `MainWindowController` switches placement, and `OSCFloatingView` routes hits to controls or the drag surface. [Positioning](osc-position.md) | `python3 other/tests/transport-controls-smoke.py` |
 | Timeline thumb or track | `OSCTimelineState` and `OSCTimelineView` own the SwiftUI timeline. [Timeline](playback-ui-hdr.md#timeline) | `python3 other/tests/timeline-style-smoke.py` |
 | System Picture in Picture and window transitions | `MainWindowController` owns state and native actions; `VideoPIPViewController` owns host callbacks. The private framework declarations live in `yina/PiPBridge`. [PiP transitions](pip-transition-state.md) | `python3 other/tests/pip-boundary-smoke.py` |
+| Full display height in native fullscreen | `MainWindowController` uses mpv’s picture geometry and the View menu preference to arm `NotchFullscreen` before AppKit enters its Space. [Fullscreen playback](#fullscreen-playback) | `other/tests/notch-fullscreen-smoke.swift` |
 | Show title, traffic lights or auto-hide | `FadeableViewController` fades the native titlebar container and the OSC in one animation group. It resolves the container again when AppKit rebuilds the toolbar. [FadeableViewController.swift](../yina/FadeableViewController.swift) | `other/tests/window-chrome-fade-smoke.swift` |
 | Visibility during a seek or buffering | `MainWindowController.seekStateDidChange` holds the OSC. The SwiftUI playback button shows progress during cache stalls, remote recovery and delayed resumes. | `python3 other/tests/buffer-indicator-state-smoke.py` |
 | Quick Settings sections, EQ or track selection | `PlaybackSettingsModel` owns selection and the editable snapshot. `PlaybackSettingsWindowController` binds it to the active player. [Quick Settings](unified-settings.md) · [Track behavior](track-controls.md) | `other/tests/playback-settings-smoke.swift` |
@@ -32,6 +33,14 @@ File → Playlist exposes the playback queue. The Chapters menu appears when cha
 History uses a SwiftUI table in `HistoryWindowController`. Its grouped rows and selection actions are covered by `other/tests/history-table-smoke.py`.
 
 Control–Command–L opens the SwiftUI Log table in `LogWindowController`. The controller flushes logs while visible. Native scroll notifications track whether to follow new entries.
+
+## Fullscreen playback
+
+**View → Use Full Display Height** is on by default. On a display with a camera housing it extends picture to the top edge when the video reaches the top of the standard fullscreen viewport. A pinch inward returns to the standard height. A pinch outward restores full height on eligible video. The rendered aspect ratio is preserved and the top playback controls stay below the housing.
+
+`NotchFullscreen` follows Horizon’s AppKit lifecycle: install the three fullscreen frame hooks before entry, raise the affected window above the fullscreen menu strip after entry and when it becomes key, then restore its level before exit or close. The hooks forward the original geometry for other windows. If the required AppKit signatures are unavailable, the player uses standard fullscreen.
+
+Compile the focused check with `swiftc yina/NotchFullscreen.swift other/tests/notch-fullscreen-smoke.swift -o <probe>`. Running the probe checks geometry and runtime signatures without opening a window. With approval, launch it as a regular AppKit app bundle with `--live --sample` to check the pixels on both sides of the housing, the disabled state and the restored window frame.
 
 ## Implementation steps
 

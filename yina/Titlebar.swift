@@ -37,6 +37,9 @@ class Titlebar: NSView {
   private var titleHeightConstraint: NSLayoutConstraint!
   private var trailingConstraint: NSLayoutConstraint!
   private var topConstraint: NSLayoutConstraint!
+  var fullscreenNotchInset: CGFloat = 0 {
+    didSet { topConstraint.constant += fullscreenNotchInset - oldValue }
+  }
   private var verticalConstraint: NSLayoutConstraint!
 
   var oscView: TimeLabelOverflowedStackView!
@@ -142,7 +145,7 @@ class Titlebar: NSView {
 
   func update(hasOSC: Bool, inFullScreen: Bool) {
     // when in full screen, the OSC should have a top padding
-    topConstraint.constant = inFullScreen ? 8 : 0
+    topConstraint.constant = inFullScreen ? 8 + fullscreenNotchInset : 0
     // The title remains native. Only the custom time display follows the OSC state.
     container.setVisibilityPriority(.mustHold, for: titlebarContainer)
     if hasOSC {

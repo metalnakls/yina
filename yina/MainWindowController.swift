@@ -48,6 +48,7 @@ class MainWindowController: PlayerWindowController {
 
   /// Build the native window and install its SwiftUI player root.
   override func loadWindow() {
+    NotchFullscreen.installForPlayer()
     let window = MainWindow(
       contentRect: NSRect(x: 196, y: 240, width: 640, height: 400),
       styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -336,6 +337,7 @@ class MainWindowController: PlayerWindowController {
     .showChapterPos,
     .arrowButtonAction,
     .pinchAction,
+    .useFullDisplayHeight,
     .blackOutMonitor,
     .displayTimeAndBatteryInFullScreen,
     .controlBarToolbarButtons,
@@ -383,6 +385,8 @@ class MainWindowController: PlayerWindowController {
       if let newValue = change[.newKey] as? Int {
         pinchAction = Preference.PinchAction(rawValue: newValue)!
       }
+    case PK.useFullDisplayHeight.rawValue:
+      refreshNotchFullscreen()
     case PK.blackOutMonitor.rawValue:
       if let newValue = change[.newKey] as? Bool {
         if fsState.isFullscreen {
@@ -972,7 +976,8 @@ class MainWindowController: PlayerWindowController {
 
   func updateVideoViewConstraints(_ constraints: [NSLayoutConstraint.Attribute: CGFloat]) {
     for (attr, value) in constraints {
-      videoViewConstraints[attr]?.constant = value
+      let extensionWidth = (attr == .leading || attr == .trailing) ? lastNotchExtension : 0
+      videoViewConstraints[attr]?.constant = value - extensionWidth
     }
   }
 
@@ -1656,10 +1661,77 @@ class MainWindowController: PlayerWindowController {
     }
   }
 
+  private var pictureViewport: CGSize = .zero
+  private var pictureTopMargin = 0.0
+  private var consumedNotchPinch = false
+  private var adjustedNotchDuringSession = false
+  private var lastNotchExtension: CGFloat = 0
+
+  func notchPictureDidChange(width: Int64, height: Int64, top: Int64) {
+    pictureViewport = CGSize(width: CGFloat(width), height: CGFloat(height))
+    pictureTopMargin = Double(top)
+    refreshNotchFullscreen()
+  }
+
+  private func eligibleForNotch(on screen: NSScreen) -> Bool {
+    guard screen.safeAreaInsets.top > 0, let player = livePlayer,
+          player.info.state.loaded, let track = player.info.currentTrack(.video), !track.isAlbumart,
+          pipStatus == .notInPIP, !interactiveMode.isActive,
+          let size = displayedVideoSize, size.width > 0, size.height > 0 else { return false }
+    let safeHeight = screen.frame.height - screen.safeAreaInsets.top
+    // Prefer the actual mpv picture margins, including zoom, pan and crop,
+    // when the renderer has reported the fullscreen viewport.
+    if pictureViewport.height > 0,
+       abs(pictureViewport.width / pictureViewport.height * safeHeight - screen.frame.width) < 3 {
+      return pictureTopMargin <= 1
+    }
+    return screen.frame.width * size.height / size.width >= safeHeight - 1
+  }
+
+  func prepareNotchFullscreen() {
+    guard let window = window as? MainWindow, let screen = window.screen else { return }
+    window.notchFullscreen.prepare(window: window, eligible: eligibleForNotch(on: screen),
+                                   enabled: Preference.bool(for: .useFullDisplayHeight))
+  }
+
+  private func refreshNotchFullscreen() {
+    guard case .fullscreen = fsState, let window = window as? MainWindow, let screen = window.screen else { return }
+    window.notchFullscreen.update(window: window, eligible: eligibleForNotch(on: screen),
+                                  enabled: Preference.bool(for: .useFullDisplayHeight))
+    adjustedNotchDuringSession = adjustedNotchDuringSession || window.notchFullscreen.isExpanded
+    titleBarView?.fullscreenNotchInset = window.notchFullscreen.isExpanded ? screen.safeAreaInsets.top : 0
+    applyNotchExtension(window.notchFullscreen.horizontalExtension)
+  }
+
+  private func applyNotchExtension(_ extensionWidth: CGFloat) {
+    let delta = extensionWidth - lastNotchExtension
+    guard delta != 0 else { return }
+    lastNotchExtension = extensionWidth
+    for side in [NSLayoutConstraint.Attribute.leading, .trailing] {
+      videoViewConstraints[side]?.constant -= delta
+    }
+  }
+
+  private func leaveNotchFullscreen() {
+    if let window = window as? MainWindow { window.notchFullscreen.restore(window: window, leavingSpace: true) }
+    titleBarView?.fullscreenNotchInset = 0
+    applyNotchExtension(0)
+  }
+
   @objc func handleMagnifyGesture(recognizer: NSMagnificationGestureRecognizer) {
     guard pinchAction != .none else { return }
     guard !interactiveMode.isActive, let window, let screenFrame = window.screen?.visibleFrame else { return }
 
+    if recognizer.state == .began { consumedNotchPinch = false }
+    if case .fullscreen = fsState, let screen = window.screen, eligibleForNotch(on: screen) {
+      if !consumedNotchPinch, abs(recognizer.magnification) >= 0.06,
+         recognizer.state == .began || recognizer.state == .changed {
+        consumedNotchPinch = true
+        Preference.set(recognizer.magnification > 0, for: .useFullDisplayHeight)
+      }
+      return
+    }
+    if consumedNotchPinch { return }
     switch pinchAction {
     case .none:
       return
@@ -1761,6 +1833,7 @@ class MainWindowController: PlayerWindowController {
   }
 
   func windowWillClose(_ notification: Notification) {
+    leaveNotchFullscreen()
     PlaybackSettingsWindowController.dismiss(for: player)
     cancelPendingPiPEntry()
     shouldApplyInitialWindowSize = true
@@ -1834,6 +1907,7 @@ class MainWindowController: PlayerWindowController {
   /// - Parameter notification: A notification named
   ///     [willEnterFullScreenNotification](https://developer.apple.com/documentation/appkit/nswindow/willenterfullscreennotification).
   func windowWillEnterFullScreen(_ notification: Notification) {
+    prepareNotchFullscreen()
     player.recordMediaOpeningStage("fullscreen will enter")
     log("Entering full screen mode")
     // When playback is paused the display link is stopped in order to avoid wasting energy on
@@ -1872,6 +1946,7 @@ class MainWindowController: PlayerWindowController {
     player.recordMediaOpeningStage("fullscreen did enter")
     log("Entered full screen mode")
     fsState.finishAnimating()
+    refreshNotchFullscreen()
     wasFullscreenOnActiveSpace = window?.isOnActiveSpace == true
 
     window?.titlebarAppearsTransparent = true
@@ -1919,6 +1994,7 @@ class MainWindowController: PlayerWindowController {
   /// is called. When this happens the changes made by `windowWillEnterFullScreen` must be reverted.
   /// - Parameter window: The window that failed to enter to full screen mode.
   func windowDidFailToEnterFullScreen(_ window: NSWindow) {
+    leaveNotchFullscreen()
     log("AppKit failed to enter full screen mode! Restoring previous windowed state", level: .warning)
     guard case .animating(let toFullscreen, let priorWindowedFrame) = fsState,
             toFullscreen else {
@@ -1965,6 +2041,7 @@ class MainWindowController: PlayerWindowController {
   /// - Parameter notification: A notification named
   ///     [willExitFullScreenNotification](https://developer.apple.com/documentation/appkit/nswindow/willexitfullscreennotification).
   func windowWillExitFullScreen(_ notification: Notification) {
+    leaveNotchFullscreen()
     log("Exiting full screen mode")
     // When playback is paused the display link is stopped in order to avoid wasting energy on
     // needless processing. It must be running while transitioning from full screen mode.
@@ -2019,7 +2096,8 @@ class MainWindowController: PlayerWindowController {
 
     liveText.requestAnalysis()
 
-    if Preference.bool(for: PK.disableAnimations) {
+    if adjustedNotchDuringSession || Preference.bool(for: PK.disableAnimations) {
+      adjustedNotchDuringSession = false
       // When animation is not used exiting full screen does not restore the previous size of the
       // window. Restore it now.
       window!.setFrame(fsState.priorWindowedFrame!, display: true, animate: false)
@@ -2091,6 +2169,7 @@ class MainWindowController: PlayerWindowController {
     // will correctly set the state to  full screen mode.
     fsState = .animating(toFullscreen: true, priorWindowedFrame: priorWindowedFrame)
     fsState.finishAnimating()
+    refreshNotchFullscreen()
 
     titleBarView.update(hasOSC: oscPosition == .top, inFullScreen: true)
     setWindowToolbar()
@@ -2183,6 +2262,7 @@ class MainWindowController: PlayerWindowController {
   override func windowDidChangeScreen(_ notification: Notification) {
     guard let player = livePlayer else { return }
     super.windowDidChangeScreen(notification)
+    refreshNotchFullscreen()
     if quickSettingsHost != nil { applyQuickSettingsMinimum() }
 
     player.events.emit(.windowScreenChanged)
@@ -2195,6 +2275,7 @@ class MainWindowController: PlayerWindowController {
   }
 
   func windowDidBecomeKey(_ notification: Notification) {
+    if let window = window as? MainWindow { window.notchFullscreen.reassertLevel(after: window) }
     window!.makeFirstResponder(window!)
     if Preference.bool(for: .pauseWhenInactive) && isPausedDueToInactive {
       player.resume()
@@ -2529,6 +2610,7 @@ class MainWindowController: PlayerWindowController {
 
     let (width, height) = player.videoSizeForDisplay
     displayedVideoSize = NSSize(width: width, height: height)
+    refreshNotchFullscreen()
 
     // set aspect ratio
     let originalVideoSize = NSSize(width: width, height: height)

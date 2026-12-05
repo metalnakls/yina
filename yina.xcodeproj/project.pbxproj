@@ -315,6 +315,7 @@
 		E38BA1C0253E54F2000B551D /* JavascriptAPIGlobal.swift in Sources */ = {isa = PBXBuildFile; fileRef = E38BA1BF253E54F2000B551D /* JavascriptAPIGlobal.swift */; };
 		E38BA1C4254110BE000B551D /* JavascriptMessageHub.swift in Sources */ = {isa = PBXBuildFile; fileRef = E38BA1C3254110BD000B551D /* JavascriptMessageHub.swift */; };
 		E38BD4AF20054BD9007635FC /* MainWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = E38BD4AE20054BD9007635FC /* MainWindow.swift */; };
+		A50166670000000000000001 /* NotchFullscreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50166670000000000000002 /* NotchFullscreen.swift */; };
 		E392B8CC2FB2263F005F2C24 /* SettingsSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = E392B8CB2FB2263A005F2C24 /* SettingsSearch.swift */; };
 		E3958586253309C90096811F /* PluginSidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3958585253309C90096811F /* PluginSidebarView.swift */; };
 		E395858A253314400096811F /* JavascriptAPISidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E39585892533143F0096811F /* JavascriptAPISidebarView.swift */; };
@@ -838,6 +839,7 @@
 		E38BA1BF253E54F2000B551D /* JavascriptAPIGlobal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JavascriptAPIGlobal.swift; sourceTree = "<group>"; };
 		E38BA1C3254110BD000B551D /* JavascriptMessageHub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JavascriptMessageHub.swift; sourceTree = "<group>"; };
 		E38BD4AE20054BD9007635FC /* MainWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWindow.swift; sourceTree = "<group>"; };
+		A50166670000000000000002 /* NotchFullscreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotchFullscreen.swift; sourceTree = "<group>"; };
 		E392B8CB2FB2263A005F2C24 /* SettingsSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSearch.swift; sourceTree = "<group>"; };
 		E393669923BDD1850070D626 /* yina.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = yina.entitlements; sourceTree = "<group>"; };
 		E3958585253309C90096811F /* PluginSidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginSidebarView.swift; sourceTree = "<group>"; };
@@ -1165,6 +1167,7 @@
 				51BDDFB2301E97EE00E249CE /* CommonWindow.swift */,
 				E31E62FA2FD38516005527B2 /* LayoutValue.swift */,
 				E38BD4AE20054BD9007635FC /* MainWindow.swift */,
+				A50166670000000000000002 /* NotchFullscreen.swift */,
 				84CFC92523F8DDE000381E5B /* PlayerWindowController.swift */,
 				51CACB9429D500290034CEE5 /* VideoPIPViewController.swift */,
 				EA2026110800000000000002 /* PiPTransitionState.swift */,
@@ -2121,6 +2124,7 @@
 				51DE55C92A6646710050AD06 /* Sysctl.swift in Sources */,
 				51AC1CAB2A9FBF3700DF7079 /* OpenSubClient.swift in Sources */,
 				E38BD4AF20054BD9007635FC /* MainWindow.swift in Sources */,
+				A50166670000000000000001 /* NotchFullscreen.swift in Sources */,
 				51E63DFB29CFB031008AFC20 /* PlaySlider.swift in Sources */,
 				FBCBA4112026090200000001 /* SubtitleDissolve.swift in Sources */,
 				FBCBA4112026090200000003 /* SubtitleStyles.swift in Sources */,

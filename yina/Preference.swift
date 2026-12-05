@@ -78,6 +78,7 @@ struct Preference {
     static let pauseWhenOpen = Key("pauseWhenOpen")
 
     /** Enter fill screen when open (bool) */
+    static let useFullDisplayHeight = Key("useFullDisplayHeight")
     static let fullScreenWhenOpen = Key("fullScreenWhenOpen")
 
     /** Black out other monitors while fullscreen (bool) */
@@ -1118,6 +1119,7 @@ struct Preference {
     .arrowButtonAction: ArrowButtonAction.speed.rawValue,
     .pauseWhenOpen: false,
     .fullScreenWhenOpen: false,
+    .useFullDisplayHeight: true,
     .showChapterPos: false,
     .resumeLastPosition: true,
     .preventScreenSaver: true,

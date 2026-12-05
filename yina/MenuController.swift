@@ -123,6 +123,7 @@ class MenuController: NSObject, NSMenuDelegate {
   // Video
   var videoMenu: NSMenu!
   private var toggleHDR: NSMenuItem!
+  private var fullDisplayHeight: NSMenuItem!
   var quickSettingsVideo: NSMenuItem!
   var showExtensions: NSMenuItem!
   var cycleVideoTracks: NSMenuItem!
@@ -289,6 +290,7 @@ class MenuController: NSObject, NSMenuDelegate {
     quickSettingsAudio = menus.item("quickSettingsAudio")
     quickSettingsSub = menus.item("quickSettingsSub")
     toggleHDR = menus.item("toggleHDR")
+    fullDisplayHeight = menus.item("fullDisplayHeight")
     quickSettingsVideo = menus.item("quickSettingsVideo")
     showExtensions = menus.item("showExtensions")
     resetAudioDelay = menus.item("resetAudioDelay")
@@ -646,6 +648,8 @@ class MenuController: NSObject, NSMenuDelegate {
     quickSettingsVideo?.title = "Video Settings"
     let info = player.info
     toggleHDR.isHidden = !(info.state.loaded && info.sourceIsHDR && (info.vid ?? 0) > 0)
+    fullDisplayHeight.isHidden = (player.mainWindow.window?.screen?.safeAreaInsets.top ?? 0) <= 0
+    fullDisplayHeight.state = Preference.bool(for: .useFullDisplayHeight) ? .on : .off
     toggleHDR.state = info.hdrAvailable && info.hdrEnabled ? .on : .off
     showExtensions?.state = Preference.bool(for: .showExtensions) ? .on : .off
     let isInFullScreen = player.mainWindow.fsState.isFullscreen

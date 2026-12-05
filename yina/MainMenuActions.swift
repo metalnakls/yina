@@ -22,6 +22,10 @@ class MainMenuActionHandler: NSResponder, NSMenuItemValidation {
     fatalError("init(coder:) has not been implemented")
   }
 
+  @objc func menuToggleFullDisplayHeight(_ sender: NSMenuItem) {
+    Preference.set(!Preference.bool(for: .useFullDisplayHeight), for: .useFullDisplayHeight)
+  }
+
   @objc func menuToggleHDR(_ sender: NSMenuItem) {
     guard canToggleHDR else { return }
     player.info.hdrEnabled.toggle()

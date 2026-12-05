@@ -9,7 +9,14 @@
 import Cocoa
 import SwiftUI
 
-class MainWindow: CommonWindow {
+class MainWindow: CommonWindow, NotchFullscreenHosting {
+  let notchFullscreen = NotchFullscreen()
+
+  override func toggleFullScreen(_ sender: Any?) {
+    if !styleMask.contains(.fullScreen) { (windowController as? MainWindowController)?.prepareNotchFullscreen() }
+    super.toggleFullScreen(sender)
+  }
+
   override func keyDown(with event: NSEvent) {
     if menu?.performKeyEquivalent(with: event) == true {
       return
