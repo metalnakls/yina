@@ -563,9 +563,12 @@ struct AdjustmentGlyph: View {
 struct TrackMarquee: View {
   let title: String
   let hovered: Bool
+  let selected: Bool
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var hoveredAt: Date?
   @State private var textWidth: CGFloat = 0
+
+  private let textInset: CGFloat = 8
 
   static func offset(elapsed: TimeInterval, width: CGFloat, gap: CGFloat) -> CGFloat {
     let cycle = width + gap
@@ -578,19 +581,23 @@ struct TrackMarquee: View {
       ZStack(alignment: .leading) {
         Text(title).fixedSize().hidden()
           .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { textWidth = $0 }
-        if let hoveredAt, textWidth > viewport.size.width, !reduceMotion {
+        if let hoveredAt, textWidth > viewport.size.width - 2 * textInset, !reduceMotion {
           TimelineView(.animation(minimumInterval: 0.03)) { tick in
             HStack(spacing: 8) { Text(title); Text(title) }
               .fixedSize()
-              .offset(x: Self.offset(elapsed: tick.date.timeIntervalSince(hoveredAt), width: textWidth, gap: 8))
+              .offset(x: textInset + Self.offset(elapsed: tick.date.timeIntervalSince(hoveredAt), width: textWidth, gap: 8))
           }
         } else {
-          Text(title).lineLimit(1).frame(width: viewport.size.width, alignment: .leading)
+          Text(title).lineLimit(1).padding(.horizontal, textInset)
+            .frame(width: viewport.size.width, alignment: .leading)
         }
       }
       .frame(width: viewport.size.width, height: viewport.size.height, alignment: .leading)
       .clipped()
     }
+    .frame(height: 24)
+    .background(selected ? Color.white.opacity(0.25) : .clear)
+    .clipShape(RoundedRectangle(cornerRadius: 6))
     .contentShape(Rectangle())
     .onChange(of: hovered, initial: true) { _, inside in hoveredAt = inside ? Date() : nil }
     .help(title)
@@ -773,10 +780,8 @@ struct PlaybackSettingsCards: View {
               Button { model.perform(.track(kind, track.id)) } label: {
                 HStack(spacing: 8) {
                   if !track.locale.isEmpty { Text(track.locale).lineLimit(1).frame(width: 30, alignment: .leading) }
-                  TrackMarquee(title: track.title, hovered: hoveredTrack == kind && hoveredID == track.id).frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 8).frame(height: 24)
-                    .background(track.id == selected ? Color.white.opacity(0.25) : .clear,
-                                in: RoundedRectangle(cornerRadius: 6))
+                  TrackMarquee(title: track.title, hovered: hoveredTrack == kind && hoveredID == track.id,
+                               selected: track.id == selected)
                 }.contentShape(Rectangle())
               }
               .buttonStyle(.plain)
