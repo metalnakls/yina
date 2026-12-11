@@ -105,6 +105,7 @@ class MPVController: NSObject {
   private var renderingWaiters: [(Bool) -> Void] = []
   private var renderingStarted = false
   private var renderingFinished = false
+  private(set) var closingProgressDirectory: URL?
   private(set) var initialIgnorePathInWatchLaterConfig: Bool?
 
   func whenReady(_ completion: @escaping (Bool) -> Void) {
@@ -791,7 +792,14 @@ class MPVController: NSObject {
       chkErr(setOptionString(MPVOption.Window.keepaspect, "yes", level: .verbose))
       chkErr(setOptionString(MPVOption.Video.gpuHwdecInterop, "auto", level: .verbose))
       let ignorePath = getFlag(MPVOption.WatchLater.ignorePathInWatchLaterConfig)
+      let directory = getString("watch-later-directory")
+      let savesStart = getString("watch-later-options")?.split(separator: ",").contains("start") == true
+      // mpv owns custom directories and advanced option lists. Keep the synchronous
+      // close write on YINA's local application-support volume.
+      let closeDirectory = savesStart && directory == Utility.watchLaterURL.path &&
+        !userOptionsContains(MPVOption.WatchLater.watchLaterOptions) ? Utility.watchLaterURL : nil
       DispatchQueue.main.async {
+        self.closingProgressDirectory = closeDirectory
         self.initialIgnorePathInWatchLaterConfig = ignorePath
         self.finishInitialization(true)
       }

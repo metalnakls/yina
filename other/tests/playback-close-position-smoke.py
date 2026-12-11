@@ -28,6 +28,7 @@ struct State { var loaded = true }
 final class Info {
   var state = State(), currentURL: URL? = URL(fileURLWithPath: "/fixture/a.mp4")
   var videoPosition: VideoTime? = VideoTime(second: 6), videoDuration: VideoTime? = VideoTime(second: 30)
+  var justStartedFile = false
   var mpvMd5: String?
   var cached: Double?
   func setCachedVideoDurationAndProgress(_ path: String, _ value: (duration: Double?, progress: Double?)) { cached = value.progress }
@@ -44,6 +45,7 @@ final class Client {
   func command(_ args: [String], completion: @escaping (Int32) -> Void = { _ in }) { commands.append(args); completion(0) }
 }
 final class Engine {
+  var closingProgressDirectory: URL?
   let asyncClient = Client()
   var properties: [String: Any] = ["path": "/fixture/a.mp4", "time-pos": 18.0, "duration": 30.0]
   var pending: (([String: Any]) -> Void)?
@@ -85,6 +87,13 @@ test = r'''
     precondition(Preference.savedPosition == nil && old.mpv.asyncClient.commands.isEmpty,
                  "Late replies must not save a replacement file")
 
+    let unavailable = Core()
+    unavailable.mpv.properties.removeValue(forKey: "time-pos")
+    unavailable.savePlaybackPosition {}
+    unavailable.mpv.asyncClient.flush?(0)
+    unavailable.mpv.reply()
+    precondition(unavailable.mpv.asyncClient.commands.isEmpty,
+                 "An unavailable final time must leave the observed bookmark intact")
     let completed = Core()
     completed.transport.eof = true
     completed.savePlaybackPosition {}
@@ -123,7 +132,11 @@ with tempfile.TemporaryDirectory(prefix="yina-close-position-", dir="/private/tm
     subprocess.run(["tmutil", "addexclusion", directory], check=True)
     subprocess.run(["tmutil", "isexcluded", directory], check=True)
     fixture = scratch / "fixture.swift"
-    fixture.write_text(stub + method + test)
+    utility_source = (root / "yina/Utility.swift").read_text()
+    i = utility_source.index("  static func saveClosingProgress(")
+    writer = utility_source[i:utility_source.index("\n  }", i) + len("\n  }")]
+    fixture.write_text(stub + method + test + "\nenum Utility {\n" + writer +
+                       "\nstatic func playbackProgressFromWatchLater(_ key: String, in directory: URL) -> VideoTime? { nil }\n}")
     binary = scratch / "probe"
     subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-module-cache-path", str(scratch / "modules"),
                     str(fixture), "-o", str(binary)], check=True)
@@ -132,17 +145,14 @@ with tempfile.TemporaryDirectory(prefix="yina-close-position-", dir="/private/tm
 # Repeat the production close method against bundled libmpv and reopen the same
 # generated file in a new core. All outputs live in the excluded scratch dir.
 import hashlib
-import wave
 with tempfile.TemporaryDirectory(prefix="yina-close-mpv-", dir="/private/tmp") as directory:
     scratch = Path(directory)
     subprocess.run(["tmutil", "addexclusion", directory], check=True)
     subprocess.run(["tmutil", "isexcluded", directory], check=True)
-    media = scratch / "fixture.wav"
-    with wave.open(str(media), "wb") as audio:
-        audio.setnchannels(1)
-        audio.setsampwidth(2)
-        audio.setframerate(8000)
-        audio.writeframes(bytes(30 * 8000 * 2))
+    media = scratch / "episode-1.y4m"
+    # Eight frames per second makes the fractional stop positions exact frame boundaries.
+    frame = b"FRAME\n" + bytes(16 * 16 + 2 * 8 * 8)
+    media.write_bytes(b"YUV4MPEG2 W16 H16 F8:1 Ip A1:1 C420jpeg\n" + frame * (30 * 8))
     watch = scratch / "watch_later"
     watch.mkdir()
     header = scratch / "mpv.h"
@@ -157,6 +167,7 @@ final class Client {
   }
 }
 final class Engine {
+  var closingProgressDirectory: URL?
   let asyncClient = Client()
   var pending: (([String: Any]) -> Void)?
   func getStringsAsync(_ names: [String], completion: @escaping ([String: String]) -> Void) {
@@ -255,7 +266,31 @@ final class Engine {
     let consumed = open(path, watch: watch, fallback: core)
     precondition(abs(position(consumed) - 18) < 0.1, "Missing native checkpoint must use the final close position")
     mpv_terminate_destroy(consumed)
-    print("PASS: fresh-core resume with an options-only checkpoint, valid native rewind and consumed checkpoint")
+    // Close while mpv is stalled, then close another episode before returning.
+    func stalledClose(_ episode: String, key: String, at seconds: Double) {
+      let stalled = Core()
+      stalled.info.currentURL = URL(fileURLWithPath: episode)
+      stalled.info.videoPosition = VideoTime(seconds)
+      stalled.info.mpvMd5 = key
+      stalled.mpv.closingProgressDirectory = URL(fileURLWithPath: watch)
+      stalled.savePlaybackPosition {}
+      // Simulate termination before flushLatest or the final time-pos reply.
+    }
+    let other = path + ".second.y4m"
+    try! FileManager.default.copyItem(atPath: path, toPath: other)
+    try! "start=2.000000\naid=1\n".write(to: checkpoint, atomically: true, encoding: .utf8)
+    stalledClose(path, key: core.info.mpvMd5!, at: 19.375)
+    stalledClose(other, key: CommandLine.arguments[4], at: 8.625)
+    for (episode, key, expected) in [(path, core.info.mpvMd5!, 19.375), (other, CommandLine.arguments[4], 8.625)] {
+      let fresh = Core()
+      fresh.info.currentURL = URL(fileURLWithPath: episode)
+      fresh.info.mpvMd5 = key
+      let recovered = open(episode, watch: watch, fallback: fresh)
+      let actual = position(recovered)
+      precondition(abs(actual - expected) < 0.01, "Stalled close reopened at \(actual), expected \(expected)")
+      mpv_terminate_destroy(recovered)
+    }
+    print("PASS: native rewind, missing and options-only checkpoints, and exact stalled-close recovery across two files")
   }
 }
 '''
@@ -265,11 +300,11 @@ final class Engine {
     utility_source = (root / "yina/Utility.swift").read_text()
     i = utility_source.index("  static func playbackProgressFromWatchLater(")
     reader = utility_source[i:utility_source.index("\n  }", i) + len("\n  }")]
-    utility = "enum Utility { static var watchLaterURL: URL { fatalError() }\n" + reader + "\n}"
+    utility = "enum Utility { static var watchLaterURL: URL { fatalError() }\n" + reader + "\n" + writer + "\n}"
     fixture.write_text(utility + "\n" + real_stub + method + "\n" + fallback + real_test)
     binary = scratch / "real"
     subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-module-cache-path", str(scratch / "modules"),
                     "-I", str(root / "deps/include"), "-import-objc-header", str(header), str(root / "yina/StreamReader.swift"), str(fixture),
                     str(root / "deps/lib/libmpv.2.dylib"), "-Xlinker", "-rpath", "-Xlinker",
                     str(root / "deps/lib"), "-o", str(binary)], check=True)
-    subprocess.run([str(binary), str(media), str(watch), hashlib.md5(str(media).encode()).hexdigest().upper()], check=True, timeout=15)
+    subprocess.run([str(binary), str(media), str(watch), hashlib.md5(str(media).encode()).hexdigest().upper(), hashlib.md5((str(media) + ".second.y4m").encode()).hexdigest().upper()], check=True, timeout=15)

@@ -7,6 +7,7 @@ Read the owning feature guide and follow the input from its entry point to the r
 | Change | Owner | Focused verification |
 | --- | --- | --- |
 | What Play, Pause or a seek does | `PlayerCore` sends every input through `PlaybackTransport`. [Transport contract](playback-transport.md) | `other/tests/playback-transport-smoke.swift` |
+| Where an episode resumes after close or quit | `PlayerCore.savePlaybackPosition` and the per-file mpv bookmark. [Position recovery](playback-position-recovery.md) | `python3 other/tests/playback-close-position-smoke.py` |
 | What the playback button shows or announces | `PlaybackControls` publishes the transport state. One SwiftUI `PlaybackButton` renders it in the floating and docked OSC. [PlaybackButton.swift](../yina/PlaybackButton.swift) | `python3 other/tests/osc-button-color-smoke.py` |
 | Playback material, foreground or motion | `PlaybackControlStyle` owns clear glass, foreground, arrow press feedback and visibility transitions. The platform progress indicator owns seeking motion. AppKit and SwiftUI use the same role. [PlaybackControlStyle.swift](../yina/PlaybackControlStyle.swift) · [HDR and display changes](playback-ui-hdr.md) | `python3 other/tests/osc-button-color-smoke.py` |
 | Main player surface and overlay hierarchy | `PlayerRootView` in `MainWindow.swift` owns the video viewport, PiP placeholder and native overlay arrangement. `MainWindowController` owns the existing views and native window lifecycle. [Player layout](player-root.md) | `python3 other/tests/player-root-smoke.py` |

@@ -2937,6 +2937,20 @@ class PlayerCore: NSObject {
     let sharedMedia = info.currentURL
     let sharedPosition = info.videoPosition?.second
     let sharedDuration = info.videoDuration?.second
+    // A stalled mpv read can outlive the application's termination timeout.
+    // Publish the observed frame while the closing file still owns its identity.
+    let bookmarkKey = info.mpvMd5
+    let bookmarkDirectory = mpv.closingProgressDirectory
+    func preservePosition(_ seconds: Double) {
+      guard sharedMedia?.isFileURL == true, seconds.isFinite, seconds >= 0,
+            let key = bookmarkKey, let directory = bookmarkDirectory else { return }
+      do { try Utility.saveClosingProgress(seconds, key: key, directory: directory) }
+      catch { log("Unable to preserve the closing playback position: \(error)", level: .warning) }
+    }
+    if cachedSavePositionOnQuit, info.state.loaded, !info.justStartedFile, !transport.eof,
+       let seconds = sharedPosition {
+      preservePosition(seconds)
+    }
     let sharedGeneration = MainActor.assumeIsolated { sharedShow.generationToken }
     let checkpointGeneration = playbackCheckpoint.generation
     let saveShared: (Double?, Double?) -> Void = { [weak self] position, duration in
@@ -2984,7 +2998,14 @@ class PlayerCore: NSObject {
           self.info.setCachedVideoDurationAndProgress(url.path, (duration: duration, progress: position))
         }
         saveShared(position ?? sharedPosition, duration)
+        guard let position else { completion(); return }
         self.mpv.asyncClient.command(["write-watch-later-config"]) { [weak self] error in
+          // mpv can successfully save track options without a start entry.
+          if let self, self.playbackCheckpoint.generation == checkpointGeneration,
+             self.info.currentURL == sharedMedia, let key = bookmarkKey, let directory = bookmarkDirectory,
+             Utility.playbackProgressFromWatchLater(key, in: directory) == nil {
+            preservePosition(position)
+          }
           if error < 0 { self?.log("Unable to save the final playback position (\(error))", level: .warning) }
           completion()
         }

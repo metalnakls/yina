@@ -549,17 +549,40 @@ class Utility {
     return url.absoluteString.md5
   }
 
+  /// Preserve mpv's per-file options while publishing the last visible frame before teardown.
+  static func saveClosingProgress(_ seconds: Double, key: String, directory: URL) throws {
+    let file = directory.appendingPathComponent(key.uppercased())
+    var data: Data
+    do {
+      data = try Data(contentsOf: file)
+    } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+      data = Data()
+    }
+    // mpv applies the last occurrence of an option. Leave preceding native
+    // options opaque, including length-prefixed values containing newlines.
+    let contentEnd = data.last == 10 ? data.endIndex - 1 : data.endIndex
+    let lastLine = data[..<contentEnd].lastIndex(of: 10).map { $0 + 1 } ?? data.startIndex
+    if data[lastLine..<contentEnd].starts(with: "start=".utf8) {
+      data.removeSubrange(lastLine...)
+    } else if !data.isEmpty && data.last != 10 {
+      data.append(10)
+    }
+    data.append(contentsOf: "start=\(seconds)\n".utf8)
+    try data.write(to: file, options: .atomic)
+  }
+
   static func playbackProgressFromWatchLater(_ mpvMd5: String, in directory: URL? = nil) -> VideoTime? {
     let fileURL = (directory ?? Utility.watchLaterURL).appendingPathComponent(mpvMd5)
     guard let reader = StreamReader(path: fileURL.path) else { return nil }
     // mpv can prepend a filename comment, and a custom option list can move start.
+    var result: VideoTime?
     while let line = reader.nextLine() {
       guard line.hasPrefix("start=") else { continue }
       guard let progress = Double(line.dropFirst("start=".count)),
             progress.isFinite, progress >= 0 else { return nil }
-      return VideoTime(progress)
+      result = VideoTime(progress)
     }
-    return nil
+    return result
   }
 
   static func getLatestScreenshot(from path: String) -> URL? {

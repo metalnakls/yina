@@ -12,6 +12,7 @@ import Foundation
     }
     try check("start=18.250000\nvolume=50\n", 18.25)
     try check("# generated fixture.wav\nvolume=50\nstart=18.250000\n", 18.25)
+    try check("start=2\naid=1\nstart=19.375\n", 19.375)
     try check("# redirect entry\n", nil)
     try check("start=nan\n", nil)
     try check("start=-1\n", nil)
