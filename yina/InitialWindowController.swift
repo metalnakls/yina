@@ -177,9 +177,9 @@ class InitialWindowController: NSWindowController {
     }
 
     if Preference.bool(for: .recordRecentFiles) {
-      let history = HistoryController.shared.$history.withLock { $0.map { $0.detachedCopy() } }
-      for entry in history where entry.addedDate >= cutoffDate {
-        append(entry.resolvedURL(), playedAt: entry.addedDate)
+      // History is newest first. Detach only candidates needed to fill the list.
+      for entry in HistoryController.shared.history where entry.addedDate >= cutoffDate {
+        append(entry.detachedCopy().resolvedURL(), playedAt: entry.addedDate)
         if urls.count == Self.maximumRecentDocumentCount { break }
       }
     } else {
