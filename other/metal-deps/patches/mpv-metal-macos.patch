@@ -74,7 +74,7 @@ index 09f3ef002..f86278f24 100644
 +    int64_t es_dropped_ns;       // AU periods pulled but never appended
 +    bool avp_playing;            // desired transport state
 +    bool avp_rate_applied;       // rate 1 has been handed to AVPlayer
-+    bool avp_start_seeked;       // seek-to-start workaround already tried
++    bool avp_start_seek_attempted;       // seek-to-start workaround already tried
 +    bool avp_eof;
 +    bool avp_loader_asked;       // the current item's loader has been called
 +    int64_t avp_start_deadline;  // mp_time_ns() deadline; -1 = healthy
@@ -484,10 +484,10 @@ index 09f3ef002..f86278f24 100644
 +    }
 +    if (now < p->avp_start_deadline)
 +        return;
-+    if (!p->avp_start_seeked) {
++    if (!p->avp_start_seek_attempted) {
 +        MP_WARN(ao, "playback did not engage; seeking to the stream start\n");
 +        avp_report_unasked_loader(ao, MSGL_WARN);
-+        p->avp_start_seeked = true;
++        p->avp_start_seek_attempted = true;
 +        p->avp_start_deadline = now + AVP_START_GRACE_NS;
 +        [p->item seekToTime:kCMTimeZero completionHandler:nil];
 +        [p->player setRate:1];
@@ -599,7 +599,7 @@ index 09f3ef002..f86278f24 100644
 +    p->es_dropped_ns = 0;
 +    p->avp_eof = false;
 +    p->avp_rate_applied = false;
-+    p->avp_start_seeked = false;
++    p->avp_start_seek_attempted = false;
 +    p->avp_primed_pts = 0;
 +    p->avp_loader_asked = false;
 +    p->avp_start_deadline = 0; // armed by avp_update_transport
@@ -635,7 +635,7 @@ index 09f3ef002..f86278f24 100644
 +    p->es_dropped_ns = 0;
 +    p->avp_eof = false;
 +    p->avp_rate_applied = false;
-+    p->avp_start_seeked = false;
++    p->avp_start_seek_attempted = false;
 +    p->avp_primed_pts = 0;
 +}
 +
