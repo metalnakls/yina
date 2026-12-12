@@ -3,6 +3,7 @@
 import AppKit
 
 enum AppEnvironment {
+  static let sharedShowEnabled = true
   final class MemoryDefaults {
     private var values: [String: String] = [:]
     func string(forKey key: String) -> String? { values[key] }

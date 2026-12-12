@@ -14,7 +14,7 @@ Run `python3 other/tests/welcome-episode-resume-smoke.py` for first display, dis
 
 ## Recent files
 
-Opening the welcome window restores its snapshot. A single recents scan follows show-folder classification so episode rows already represented by cards stay out of the list. The scan detaches history entries on demand until it has 20 eligible rows. History edits and volume changes trigger a fresh scan. Returning to the app checks file availability. Shared Show publishes a list change when a displayed room changes, including its paused state. Playback position updates stay with the live session.
+Opening the welcome window restores its snapshot. A single recents scan follows show-folder classification so episode rows already represented by cards stay out of the list. The scan detaches history entries on demand until it has 20 eligible rows. History edits and volume changes trigger a fresh scan. Returning to the app checks file availability. With `AppEnvironment.sharedShowEnabled` off, launch and reopen skip LAN discovery, room notifications and the Already watching section.
 
 ## Episode previews
 

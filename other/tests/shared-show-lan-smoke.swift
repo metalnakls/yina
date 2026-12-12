@@ -2,6 +2,8 @@ import AppKit
 import Foundation
 import Network
 
+enum AppEnvironment { static let sharedShowEnabled = true }
+
 struct ShowFolder { let folderURL: URL }
 enum ShowFolderSnapshotStore { static func loadCards() -> [ShowFolder] { [] } }
 final class SharedShowStore {
@@ -54,7 +56,7 @@ final class SharedShowStore {
       epoch: command.epoch, seekGeneration: command.seekGeneration)
   }
 }
-@MainActor final class PlayerCore { let sharedShow = SharedShowSession() }
+@MainActor final class PlayerCore { let sharedShow: SharedShowSession! = SharedShowSession() }
 
 @MainActor final class RawPeer {
   let connection: NWConnection

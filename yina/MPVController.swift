@@ -1569,7 +1569,9 @@ class MPVController: NSObject {
     else { return true }
     playbackValuesLock.lock()
     pendingPlaybackValues[name] = value
-    if name == MPVProperty.timePos { pendingPlaybackValues["shared-show-observed-at"] = ProcessInfo.processInfo.systemUptime }
+    if AppEnvironment.sharedShowEnabled && name == MPVProperty.timePos {
+      pendingPlaybackValues["shared-show-observed-at"] = ProcessInfo.processInfo.systemUptime
+    }
     let schedule = !playbackDeliveryPending
     let generation = playbackDeliveryGeneration
     let identity = engineMedia

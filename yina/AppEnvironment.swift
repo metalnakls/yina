@@ -2,6 +2,8 @@
 import Foundation
 
 enum AppEnvironment {
+  // Temporarily suspend Shared Show without changing the saved profile or shared files.
+  static let sharedShowEnabled = false
   static let isCleanStart = ProcessInfo.processInfo.arguments.contains("--clean-start")
   private static let sessionID = UUID().uuidString
   static let preferencesDomain = isCleanStart ? "tsmc.yina.clean.\(sessionID)" : (Bundle.main.bundleIdentifier ?? "tsmc.yina")

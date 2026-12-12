@@ -382,32 +382,35 @@ class PlayerCore: NSObject {
   lazy var info: PlaybackInfo = PlaybackInfo(self)
 
   var syncUITimer: Timer?
-  @MainActor lazy var sharedShow = SharedShowSession(player: self)
+  @MainActor lazy var sharedShow: SharedShowSession? =
+    AppEnvironment.sharedShowEnabled ? SharedShowSession(player: self) : nil
 
   func sharedPlaybackControlChanged(_ intent: SharedShowSession.ControlIntent = .other) {
+    guard AppEnvironment.sharedShowEnabled else { return }
     if Thread.isMainThread {
-      MainActor.assumeIsolated { sharedShow.localControlChanged(intent) }
+      MainActor.assumeIsolated { sharedShow?.localControlChanged(intent) }
     } else {
-      DispatchQueue.main.async { [weak self] in self?.sharedShow.localControlChanged(intent) }
+      DispatchQueue.main.async { [weak self] in self?.sharedShow?.localControlChanged(intent) }
     }
   }
 
   func sharedShowLocalMediaChangeRequested() {
+    guard AppEnvironment.sharedShowEnabled else { return }
     if Thread.isMainThread {
-      MainActor.assumeIsolated { sharedShow.localMediaChangeRequested() }
+      MainActor.assumeIsolated { sharedShow?.localMediaChangeRequested() }
     } else {
-      DispatchQueue.main.async { [weak self] in self?.sharedShow.localMediaChangeRequested() }
+      DispatchQueue.main.async { [weak self] in self?.sharedShow?.localMediaChangeRequested() }
     }
   }
 
   func refreshSharedShowReadiness(generation: UInt64) {
-    guard info.state.active else { return }
+    guard AppEnvironment.sharedShowEnabled, info.state.active else { return }
     let identity = transport.media
     mpv.getPropertiesAsync([MPVProperty.timePos, MPVProperty.pausedForCache,
                             MPVOption.PlaybackControl.pause]) { [weak self] values in
       guard let self, self.transport.media == identity else { return }
       MainActor.assumeIsolated {
-        self.sharedShow.playbackObservation(position: values[MPVProperty.timePos] as? Double,
+        self.sharedShow?.playbackObservation(position: values[MPVProperty.timePos] as? Double,
           observedAt: ProcessInfo.processInfo.systemUptime,
           cachePaused: values[MPVProperty.pausedForCache] as? Bool ?? true,
           seeking: self.info.isSeeking, barrierGeneration: generation,
@@ -1274,8 +1277,10 @@ class PlayerCore: NSObject {
     transport.shutDown(complete: true)
     publishTransport()
     postNotification(.yinaPlayerShutdown)
-    if isRetiring { MainActor.assumeIsolated { sharedShow.shutdown() } }
-    else { DispatchQueue.main.async { [weak self] in self?.sharedShow.stop() } }
+    if AppEnvironment.sharedShowEnabled {
+      if isRetiring { MainActor.assumeIsolated { sharedShow?.shutdown() } }
+      else { DispatchQueue.main.async { [weak self] in self?.sharedShow?.stop() } }
+    }
     mainWindow.retireWindow()
     if isRetiring {
       idleRetirement?.cancel()
@@ -1435,7 +1440,7 @@ class PlayerCore: NSObject {
       return
     }
     sharedPlaybackControlChanged(.pause(false))
-    if MainActor.assumeIsolated({ sharedShow.shouldDeferLocalResume }) { return }
+    if MainActor.assumeIsolated({ sharedShow?.shouldDeferLocalResume == true }) { return }
     transport.setPaused(false)
     startPlaybackResumeWait(generation: transport.generation)
     measureResumeStage("displayActive") { mainWindow.videoView.displayActive() }
@@ -1599,7 +1604,7 @@ class PlayerCore: NSObject {
     if info.state != .stopping {
       if pendingUrl == nil { mainWindow.cancelPendingPiPEntry() }
       sharedShowLocalMediaChangeRequested()
-      MainActor.assumeIsolated { sharedShow.localStopRequested() }
+      MainActor.assumeIsolated { sharedShow?.localStopRequested() }
       mediaPreparationGeneration &+= 1
       mediaPreparationPending = false
       preparingURL = nil
@@ -1657,7 +1662,7 @@ class PlayerCore: NSObject {
     } else {
       sharedPlaybackControlChanged()
     }
-    let useExact = forceExact || MainActor.assumeIsolated { sharedShow.requiresExactSharedShowSeek } ||
+    let useExact = forceExact || MainActor.assumeIsolated { sharedShow?.requiresExactSharedShowSeek == true } ||
       Preference.bool(for: .useExactSeek)
     let seekMode = useExact ? "absolute-percent+exact" : "absolute-percent"
     submitSeek(["seek", String(percent), seekMode], source: .slider)
@@ -1673,7 +1678,7 @@ class PlayerCore: NSObject {
       if submitSharedSeek(to: target) { return }
       sharedPlaybackControlChanged(.seek(target))
     } else { sharedPlaybackControlChanged() }
-    if MainActor.assumeIsolated({ sharedShow.requiresExactSharedShowSeek }) {
+    if MainActor.assumeIsolated({ sharedShow?.requiresExactSharedShowSeek == true }) {
       submitSeek(["seek", String(relativeSecond), "relative+exact"])
       return
     }
@@ -1728,7 +1733,7 @@ class PlayerCore: NSObject {
       sharedPlaybackControlChanged()
     }
     if arguments.count >= 3, arguments[0] == "seek",
-       MainActor.assumeIsolated({ sharedShow.requiresExactSharedShowSeek }),
+       MainActor.assumeIsolated({ sharedShow?.requiresExactSharedShowSeek == true }),
        !arguments[2].contains("exact") {
       var exactArguments = arguments
       exactArguments[2] += "+exact"
@@ -1737,7 +1742,7 @@ class PlayerCore: NSObject {
   }
 
   private func submitSharedSeek(to position: Double, source: PlaybackTransport.SeekSource = .input) -> Bool {
-    guard let target = MainActor.assumeIsolated({ sharedShow.boundedLANSeekPosition(position) }) else { return false }
+    guard let target = MainActor.assumeIsolated({ sharedShow?.boundedLANSeekPosition(position) }) else { return false }
     sharedPlaybackControlChanged(.seek(target))
     submitSeek(["seek", String(target), "absolute+exact"], source: source)
     return true
@@ -3000,11 +3005,12 @@ class PlayerCore: NSObject {
        let seconds = sharedPosition {
       preservePosition(seconds)
     }
-    let sharedGeneration = MainActor.assumeIsolated { sharedShow.generationToken }
+    let sharedGeneration = MainActor.assumeIsolated { sharedShow?.generationToken }
     let checkpointGeneration = playbackCheckpoint.generation
     let saveShared: (Double?, Double?) -> Void = { [weak self] position, duration in
+      guard let sharedGeneration else { return }
       DispatchQueue.main.async { [weak self] in
-        self?.sharedShow.saveFinal(media: sharedMedia, position: position,
+        self?.sharedShow?.saveFinal(media: sharedMedia, position: position,
                                    duration: duration, sourceGeneration: sharedGeneration)
       }
     }
@@ -3405,7 +3411,9 @@ class PlayerCore: NSObject {
     }
     refreshEdrMode()
     postNotification(.yinaFileLoaded)
-    DispatchQueue.main.async { [weak self] in self?.sharedShow.start() }
+    if AppEnvironment.sharedShowEnabled {
+      DispatchQueue.main.async { [weak self] in self?.sharedShow?.start() }
+    }
     events.emit(.fileLoaded, data: info.currentURL?.absoluteString ?? "")
 
     Task { @MainActor in
@@ -3449,7 +3457,7 @@ class PlayerCore: NSObject {
       clearCompletedPlaybackCheckpoint()
     }
     MainActor.assumeIsolated {
-      sharedShow.fileEnded(dueToStopCommand: dueToStopCommand && !replacingMedia)
+      sharedShow?.fileEnded(dueToStopCommand: dueToStopCommand && !replacingMedia)
     }
     finishSubtitleDissolve()
     // if receive end-file when loading file, might be error
@@ -3586,7 +3594,9 @@ class PlayerCore: NSObject {
       publishTransport()
       scheduleIdleRetirement()
       postNotification(.yinaPlayerStopped)
-      DispatchQueue.main.async { [weak self] in self?.sharedShow.stop() }
+      if AppEnvironment.sharedShowEnabled {
+        DispatchQueue.main.async { [weak self] in self?.sharedShow?.stop() }
+      }
       if let pendingUrl {
         self.pendingUrl = nil
         log("Processing pending open")
@@ -3616,7 +3626,7 @@ class PlayerCore: NSObject {
     playbackTrace?.record("pause-observer-main", "paused=\(paused) \(playbackTraceState)")
 #endif
     transport.observePause(paused, media: identity)
-    MainActor.assumeIsolated { sharedShow.playbackPauseObserved(paused) }
+    MainActor.assumeIsolated { sharedShow?.playbackPauseObserved(paused) }
     if paused && transport.requestedPause != false { cancelPlaybackResumeWait() }
     runTransport()
   }
@@ -3647,14 +3657,14 @@ class PlayerCore: NSObject {
   func playbackSeeking(_ identity: PlaybackTransport.Media?) -> Bool {
     guard transport.observeSeek(identity) else { return false }
     publishTransport()
-    MainActor.assumeIsolated { sharedShow.playbackSeekingObserved() }
+    MainActor.assumeIsolated { sharedShow?.playbackSeekingObserved() }
     return true
   }
 
   func playbackRestarted(_ identity: PlaybackTransport.Media?) -> Bool {
     guard transport.observeRestart(identity) else { return false }
     publishTransport()
-    MainActor.assumeIsolated { sharedShow.playbackRestartObserved() }
+    MainActor.assumeIsolated { sharedShow?.playbackRestartObserved() }
 #if DEBUG
     playbackTrace?.record("playback-restarted", playbackTraceState)
 #endif
@@ -4265,7 +4275,7 @@ class PlayerCore: NSObject {
       info.pausedForCache = cachePaused
     }
     MainActor.assumeIsolated {
-      sharedShow.playbackObservation(position: values[MPVProperty.timePos] as? Double,
+      sharedShow?.playbackObservation(position: values[MPVProperty.timePos] as? Double,
                                      observedAt: values["shared-show-observed-at"] as? Double,
                                      cachePaused: info.pausedForCache,
                                      seeking: info.isSeeking)
@@ -4469,7 +4479,9 @@ class PlayerCore: NSObject {
     }) || info.playlist.count != playlist.count else { return }
     info.playlist = playlist
     postNotification(.yinaPlaylistChanged)
-    DispatchQueue.main.async { [weak self] in self?.sharedShow.playlistChanged() }
+    if AppEnvironment.sharedShowEnabled {
+      DispatchQueue.main.async { [weak self] in self?.sharedShow?.playlistChanged() }
+    }
   }
 
   func getChapters() {

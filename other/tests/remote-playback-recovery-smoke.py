@@ -40,7 +40,8 @@ with tempfile.TemporaryDirectory(prefix='yina-remote-recovery-') as d:
     binary = d / 'recovery'
     subprocess.run(['xcrun', 'swiftc', '-parse-as-library', '-module-cache-path', os.environ.get('SWIFT_MODULE_CACHE_PATH', str(d / 'modules')),
         '-I', str(repo / 'deps/include'), '-import-objc-header', str(header),
-        str(repo / 'yina/PlayerState.swift'), str(repo / 'yina/PlaybackTransport.swift'), str(repo / 'yina/MPVNode.swift'),
+        str(repo / 'yina/AppEnvironment.swift'), str(repo / 'yina/PlayerState.swift'),
+        str(repo / 'yina/PlaybackTransport.swift'), str(repo / 'yina/MPVNode.swift'),
         str(repo / 'yina/MPVAsyncClient.swift'), str(repo / 'yina/MPVHook.swift'), str(swift),
         str(repo / 'deps/lib/libmpv.2.dylib'), '-Xlinker', '-rpath', '-Xlinker', str(repo / 'deps/lib'),
         '-o', str(binary)], check=True)

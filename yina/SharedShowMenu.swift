@@ -4,7 +4,7 @@ import Cocoa
 @MainActor
 enum SharedShowMenuContent {
   static func enableSharing(for player: PlayerCore, in window: NSWindow?) {
-    player.sharedShow.enableSharing { [weak window] failure in
+    player.sharedShow?.enableSharing { [weak window] failure in
       guard let failure else { return }
       // The menu action has returned by the time the background enable finishes.
       // Present the error without blocking the main actor or hiding it in a menu.
@@ -144,7 +144,8 @@ final class SharedShowMenuController: NSObject, NSMenuDelegate {
       menu.addItem(item)
       return
     }
-    SharedShowMenuContent.populate(menu, session: player.sharedShow, target: self,
+    guard let session = player.sharedShow else { return }
+    SharedShowMenuContent.populate(menu, session: session, target: self,
                                    canEnable: player.info.currentURL?.isFileURL == true && player.info.state.loaded)
     guard let media = player.info.currentURL, media.isFileURL, player.info.state.loaded else { return }
     if inventoryMedia != media {
@@ -198,15 +199,15 @@ final class SharedShowMenuController: NSObject, NSMenuDelegate {
     guard let (episode, snapshot, media) = sender.representedObject as? (ShowEpisodeIndexReader.Episode, ShowEpisodeIndexReader.Snapshot, URL),
           let player, activePlayer() === player, player.info.state.loaded, player.info.currentURL == media,
           episode.isFresh(), !episode.ambiguous, snapshot.showID != nil else { return }
-    player.sharedShow.request(episode, snapshot: snapshot)
+    player.sharedShow?.request(episode, snapshot: snapshot)
   }
 
   @objc private func enableSharedShow(_ sender: NSMenuItem) {
     guard let player else { return }
     SharedShowMenuContent.enableSharing(for: player, in: player.currentWindow)
   }
-  @objc private func hostWatchTogether(_ sender: NSMenuItem) { player?.sharedShow.hostWatchTogether() }
-  @objc private func leaveWatchTogether(_ sender: NSMenuItem) { player?.sharedShow.leaveWatchTogether() }
+  @objc private func hostWatchTogether(_ sender: NSMenuItem) { player?.sharedShow?.hostWatchTogether() }
+  @objc private func leaveWatchTogether(_ sender: NSMenuItem) { player?.sharedShow?.leaveWatchTogether() }
   @objc private func joinSharedRoom(_ sender: NSMenuItem) {
     guard let room = sender.representedObject as? SharedShowLAN.Room,
           let player else { return }
@@ -214,8 +215,8 @@ final class SharedShowMenuController: NSObject, NSMenuDelegate {
   }
   @objc private func resumeSharedPosition(_ sender: NSMenuItem) {
     guard let record = sender.representedObject as? SharedShowStore.Progress else { return }
-    player?.sharedShow.resume(record)
+    player?.sharedShow?.resume(record)
   }
-  @objc private func retryDownloadRequest(_ sender: NSMenuItem) { player?.sharedShow.retryRequest() }
-  @objc private func withdrawDownloadRequest(_ sender: NSMenuItem) { player?.sharedShow.withdrawRequest() }
+  @objc private func retryDownloadRequest(_ sender: NSMenuItem) { player?.sharedShow?.retryRequest() }
+  @objc private func withdrawDownloadRequest(_ sender: NSMenuItem) { player?.sharedShow?.withdrawRequest() }
 }

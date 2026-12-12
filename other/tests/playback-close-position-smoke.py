@@ -56,7 +56,7 @@ final class Engine {
 }
 enum Logger { enum Level { case warning } }
 final class Core {
-  let info = Info(), mpv = Engine(), sharedShow = MainActor.assumeIsolated { Shared() }
+  let info = Info(), mpv = Engine(), sharedShow: Shared? = nil
   var playbackCheckpoint = Checkpoint()
   var transport = Transport(), cachedSavePositionOnQuit = true, isWaitingForRemoteMedia = false
   func finishSubtitleDissolve() {}

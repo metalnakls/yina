@@ -1,4 +1,4 @@
-// xcrun swiftc -parse-as-library yina/ApplicationMenus.swift other/tests/main-menu-smoke.swift -o /tmp/yina-main-menu-smoke
+// xcrun swiftc -parse-as-library yina/AppEnvironment.swift yina/ApplicationMenus.swift other/tests/main-menu-smoke.swift -o /tmp/yina-main-menu-smoke
 // /tmp/yina-main-menu-smoke other/tests/main-menu-contract.json
 import Cocoa
 
@@ -45,6 +45,7 @@ private struct Contract: Decodable {
 @main struct MenuSmoke {
   static func main() throws {
     let application = NSApplication.shared
+    application.setActivationPolicy(.prohibited)
     let delegate = MenuTarget(), updater = NSObject(), fonts = NSObject()
     let menus = ApplicationMenus(applicationDelegate: delegate, updater: updater, fontManager: fonts)
     let contract = try JSONDecoder().decode([Contract].self, from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))
@@ -87,7 +88,8 @@ private struct Contract: Decodable {
     precondition(menus.mainMenu.items.filter { !$0.isHidden }.map(\.title) ==
                  ["yina", "File", "View", "Window", "Help"])
     let sharedShow = menus.menu("fileMenu").items.first { $0.title == "Shared Show" }
-    precondition(sharedShow?.submenu === menus.menu("sharedShowMenu"), "Shared Show missing from File menu")
+    precondition(!AppEnvironment.sharedShowEnabled && sharedShow?.isHidden == true && sharedShow?.isEnabled == false,
+                 "Shared Show must stay unavailable without moving other File menu actions")
     // Removed commands remain available to player shortcuts without appearing in the menu bar.
     for binding in ["pause", "nextMedia", "previousMedia", "fullScreen", "liveText", "showExtensions"] {
       precondition(menus.item(binding).menu !== menus.menu("fileMenu"))
@@ -101,6 +103,8 @@ private struct Contract: Decodable {
     precondition(delegate.opens == [0] && delegate.urlOpens == 1, "Dock actions did not reach the application delegate")
     delegate.opens.removeAll()
     menus.install(in: application)
+    menus.menu("fileMenu").update()
+    precondition(sharedShow?.isHidden == true && menus.menu("sharedShowMenu").items.isEmpty)
     precondition(application.mainMenu === menus.mainMenu)
     precondition(application.servicesMenu === menus.menu("servicesMenu"))
     precondition(application.windowsMenu === menus.menu("windowsMenu"))

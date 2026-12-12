@@ -61,7 +61,7 @@ struct MPVHookValue {
 // RECOVERY_HELPER
 
 final class PlayerCore {
-  let info = Info(), mainWindow = Controller(), sharedShow = Shared()
+  let info = Info(), mainWindow = Controller(), sharedShow: Shared? = nil
   var currentController: Controller { mainWindow }
   var currentWindow: Window? = Window()
   var mpv: Engine!

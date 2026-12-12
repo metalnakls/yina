@@ -32,7 +32,7 @@ The Settings command opens Quick Settings. The legacy settings host is scoped to
 
 `ApplicationMenus` hosts the SwiftUI menu bar and Dock content. `MenuController` owns player command bindings and projects the playlist and chapter state. AppKit owns Services, recent documents, plugin adapters and the Window menu integration. Verify with `other/tests/main-menu-smoke.swift`.
 
-File → Playlist exposes the playback queue. The Chapters menu appears when chapters are available. File → Shared Show owns watch-together actions and Glass episode requests. Verify these actions with `other/tests/shared-show-menu-smoke.py`.
+File → Playlist exposes the playback queue. The Chapters menu appears when chapters are available. `AppEnvironment.sharedShowEnabled` is off. The File menu keeps its Shared Show slot hidden and disabled. Players create no sharing session, the welcome window subscribes to no rooms, and the LAN transport refuses discovery, hosting and joining. Ordinary playback, mounted volumes and local bookmarks work independently. Verify with `python3 other/tests/shared-show-disabled-smoke.py` and `other/tests/main-menu-smoke.swift`.
 
 Playback history captures Finder bookmarks when adding entries. Archive writes serialize stored values without probing media paths. Verify with `other/tests/legacy-history-import-smoke.swift`.
 

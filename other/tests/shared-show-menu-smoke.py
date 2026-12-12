@@ -83,7 +83,7 @@ final class PlayerCore {
     let state = State()
   }
   let info = Info()
-  let sharedShow = SharedShowSession()
+  let sharedShow: SharedShowSession! = SharedShowSession()
   var currentWindow: NSWindow? { currentController.window }
 }
 

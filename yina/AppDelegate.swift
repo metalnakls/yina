@@ -70,7 +70,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
   private(set) var dockMenu: NSMenu!
 
   private var applicationMenus: ApplicationMenus!
-  private let sharedShowMenuController = SharedShowMenuController()
+  private lazy var sharedShowMenuController = SharedShowMenuController()
 
   func installApplicationMenus(in application: NSApplication) {
     updaterController = SPUStandardUpdaterController(startingUpdater: false,
@@ -80,7 +80,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     applicationMenus = menus
     menuController = MenuController()
     menuController.connectMenus(menus)
-    menus.menu("sharedShowMenu").delegate = sharedShowMenuController
+    if AppEnvironment.sharedShowEnabled {
+      menus.menu("sharedShowMenu").delegate = sharedShowMenuController
+    }
     dockMenu = menus.dockMenu
     menus.install(in: application)
     let recentDefaults = AppEnvironment.defaults
@@ -380,7 +382,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
   func applicationDidFinishLaunching(_ aNotification: Notification) {
     Logger.log("App launched")
 
-    MainActor.assumeIsolated { SharedShowLAN.shared.startDiscovery() }
+    if AppEnvironment.sharedShowEnabled {
+      MainActor.assumeIsolated { SharedShowLAN.shared.startDiscovery() }
+    }
 
 
     if !isReady {
@@ -532,7 +536,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     var sharedFinalTimedOut = false
     var finishShared: (() -> Void)?
     MainActor.assumeIsolated {
-      let sessions = PlayerCore.playerCores.map(\.sharedShow)
+      guard AppEnvironment.sharedShowEnabled else { return }
+      let sessions = PlayerCore.playerCores.compactMap(\.sharedShow)
       pendingSharedFinal = sessions.count
       for session in sessions {
         session.shutdown()
@@ -644,7 +649,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
       sharedFinalTimedOut = true
       finishShared?()
     }
-    RunLoop.main.add(sharedFinalTimer, forMode: .common)
+    if pendingSharedFinal > 0 { RunLoop.main.add(sharedFinalTimer, forMode: .common) }
 
     // Establish an observer for a player core stopping.
     let center = NotificationCenter.default
@@ -793,7 +798,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
   func applicationWillTerminate(_ notification: Notification) {
     MainActor.assumeIsolated {
-      for player in PlayerCore.playerCores { player.sharedShow.shutdown() }
+      guard AppEnvironment.sharedShowEnabled else { return }
+      for player in PlayerCore.playerCores { player.sharedShow?.shutdown() }
     }
     Logger.log("App will terminate")
     Logger.closeLogFile()

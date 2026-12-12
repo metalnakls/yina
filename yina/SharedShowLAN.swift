@@ -208,6 +208,7 @@ final class SharedShowLAN {
   var pendingControlCount: Int { clientControlQueue.count }
 
   private init() {
+    guard AppEnvironment.sharedShowEnabled else { return }
     wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
     ) { [weak self] _ in
@@ -235,7 +236,7 @@ final class SharedShowLAN {
   }
 
   func startDiscovery() {
-    guard browser == nil else { return }
+    guard AppEnvironment.sharedShowEnabled, browser == nil else { return }
     let browser = NWBrowser(for: .bonjour(type: Self.serviceType, domain: nil), using: .tcp)
     self.browser = browser
     browser.browseResultsChangedHandler = { [weak self] results, _ in
@@ -303,7 +304,7 @@ final class SharedShowLAN {
   }
 
   func host(session: SharedShowSession, state: State) {
-    guard state.isValid else { return }
+    guard AppEnvironment.sharedShowEnabled, state.isValid else { return }
     if hostSession !== session || hostState?.roomID != state.roomID {
       if hostSession !== session { hostSession?.yieldLANHosting() }
       stopHosting()
@@ -494,13 +495,14 @@ final class SharedShowLAN {
   }
 
   @discardableResult func join(_ room: Room, player: PlayerCore) -> Bool {
+    guard AppEnvironment.sharedShowEnabled, let session = player.sharedShow else { return false }
     if client != nil && clientRoomID == room.id { return true }
     guard let endpoint = endpoints[room.id], discovered[room.id] != nil else { return false }
     leave()
     let connection = NWConnection(to: endpoint, using: .tcp)
     let peer = Peer(connection, endpoint: endpoint)
     client = peer
-    clientSession = player.sharedShow
+    clientSession = session
     clientRoomID = room.id
     clientShowID = room.showID
     acceptedRevision = 0
@@ -510,7 +512,7 @@ final class SharedShowLAN {
     clockResetAt = nil
     latestClientState = nil
     lastPingTick = nil
-    player.sharedShow.beginLANFollow(room)
+    session.beginLANFollow(room)
     connection.stateUpdateHandler = { [weak self, weak peer] status in
       Task { @MainActor in
         guard let self, let peer, self.client === peer else { return }

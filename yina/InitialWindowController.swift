@@ -220,10 +220,12 @@ class InitialWindowController: NSWindowController {
                                                       name: NSWorkspace.didMountNotification, object: nil)
     NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(availabilityDidChange),
                                                       name: NSWorkspace.didUnmountNotification, object: nil)
-    NotificationCenter.default.addObserver(self, selector: #selector(sharedRoomsDidChange),
-                                           name: .yinaSharedRoomsChanged, object: nil)
-    NotificationCenter.default.addObserver(self, selector: #selector(sharedShowDidChange),
-                                           name: .yinaSharedShowChanged, object: player)
+    if AppEnvironment.sharedShowEnabled {
+      NotificationCenter.default.addObserver(self, selector: #selector(sharedRoomsDidChange),
+                                             name: .yinaSharedRoomsChanged, object: nil)
+      NotificationCenter.default.addObserver(self, selector: #selector(sharedShowDidChange),
+                                             name: .yinaSharedShowChanged, object: player)
+    }
   }
 
 
@@ -264,7 +266,7 @@ class InitialWindowController: NSWindowController {
 
     recentListModel.open = { [weak self] identity in
       guard let self else { return }
-      if let room = self.watchingRooms.first(where: { Self.watchingIdentity($0) == identity }),
+      if AppEnvironment.sharedShowEnabled, let room = self.watchingRooms.first(where: { Self.watchingIdentity($0) == identity }),
          let player = self.player {
         guard SharedShowLAN.shared.join(room, player: player) else {
           self.joiningRoomID = nil
@@ -274,7 +276,7 @@ class InitialWindowController: NSWindowController {
           return
         }
         self.joiningRoomID = room.id
-        self.joinStatus = player.sharedShow.watchStatus ?? "Connecting to \(room.hostName)"
+        self.joinStatus = player.sharedShow?.watchStatus ?? "Connecting to \(room.hostName)"
         self.publishJoinStatus()
         return
       }
@@ -380,11 +382,13 @@ class InitialWindowController: NSWindowController {
     // A reused window must not expose its previous episode before history loads.
     showFolders = []
     isShowingWelcome = true
-    joiningRoomID = nil
-    joinStatus = nil
-    publishJoinStatus()
-    SharedShowLAN.shared.startDiscovery()
-    publishWatchingRooms()
+    if AppEnvironment.sharedShowEnabled {
+      joiningRoomID = nil
+      joinStatus = nil
+      publishJoinStatus()
+      SharedShowLAN.shared.startDiscovery()
+      publishWatchingRooms()
+    }
     updateRecentLayout(resetScrollPosition: true, preserveTop: false)
     centerWelcomeComposition()
     super.showWindow(sender)
@@ -408,7 +412,7 @@ class InitialWindowController: NSWindowController {
 
   @objc private func sharedShowDidChange(_ notification: Notification) {
     guard isShowingWelcome, window?.isVisible == true, joiningRoomID != nil else { return }
-    joinStatus = player?.sharedShow.watchStatus ?? "Watch Together ended"
+    joinStatus = player?.sharedShow?.watchStatus ?? "Watch Together ended"
     publishJoinStatus()
   }
 
@@ -1028,6 +1032,7 @@ extension InitialWindowController {
   }
 
   private func publishWatchingRooms() {
+    guard AppEnvironment.sharedShowEnabled else { return }
     // The LAN browser expires rooms; the welcome surface never persists presence.
     watchingRooms = SharedShowLAN.shared.rooms
     guard recentListModel.updateRooms(watchingRooms) else { return }

@@ -1,6 +1,7 @@
 import AppKit
 
 enum AppEnvironment {
+  static let sharedShowEnabled = true
   final class MemoryDefaults {
     private var values: [String: String] = [:]
     func string(forKey key: String) -> String? { values[key] }
@@ -36,7 +37,7 @@ enum Utility {
   }
   let info = Info()
   var session: SharedShowSession?
-  var sharedShow: SharedShowSession { session! }
+  var sharedShow: SharedShowSession? { session }
   var seeks: [Double] = []
   var pauses = 0
   var resumes = 0

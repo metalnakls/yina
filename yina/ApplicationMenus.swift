@@ -171,6 +171,9 @@ final class ApplicationMenus {
       }
       itemBindings[binding] = replacement
     }
+    // Keep the dynamic submenu slots stable for Playlist, Plugins and key bindings.
+    item("sharedShow").isHidden = !AppEnvironment.sharedShowEnabled
+    item("sharedShow").isEnabled = AppEnvironment.sharedShowEnabled
     hosted.item(at: 0)!.keyEquivalent = "o"
     hosted.item(at: 0)!.keyEquivalentModifierMask = [.command]
     hosted.item(at: 1)!.keyEquivalent = "O"
