@@ -3,6 +3,7 @@
 import hashlib
 import pathlib
 import select
+import os
 import subprocess
 import tempfile
 import time
@@ -17,14 +18,9 @@ def method(signature):
     return source[start:end]
 
 methods = method("func updateObservedPlayback(")
-helper = ""
-if "struct PlaybackPositionCheckpoint {" in source:
-    helper = source[source.index("struct PlaybackPositionCheckpoint {"):source.index("\nclass PlayerCore:")]
-    methods += "\n" + method("func checkpointPlaybackPosition(")
-    methods += "\n" + method("func clearCompletedPlaybackCheckpoint(")
+methods += "\n" + method("func checkpointPlaybackPosition(")
+methods += "\n" + method("func clearCompletedPlaybackCheckpoint(")
 template = (repo / "other/tests/playback-crash-recovery-smoke.swift").read_text()
-template = template.replace("// CHECKPOINT_HELPER", helper)
-template = template.replace("// CHECKPOINT_PROPERTY", "var playbackCheckpoint = PlaybackPositionCheckpoint()" if helper else "")
 template = template.replace("// PRODUCTION_METHODS", methods)
 
 with tempfile.TemporaryDirectory(prefix="yina-crash-recovery-") as directory:
@@ -42,9 +38,9 @@ with tempfile.TemporaryDirectory(prefix="yina-crash-recovery-") as directory:
     swift = root / "worker.swift"
     swift.write_text(template)
     binary = root / "worker"
-    subprocess.run(["xcrun", "swiftc", "-module-cache-path", "/private/tmp/yina-event-module-cache",
+    subprocess.run(["xcrun", "swiftc", "-module-cache-path", os.environ.get("SWIFT_MODULE_CACHE_PATH", str(root / "modules")),
                     "-I", str(repo / "deps/include"), "-import-objc-header", str(header),
-                    str(repo / "yina/PlayerState.swift"), str(repo / "yina/PlaybackTransport.swift"), str(repo / "yina/MPVNode.swift"),
+                    str(repo / "yina/PlaybackSession.swift"), str(repo / "yina/PlayerState.swift"), str(repo / "yina/PlaybackTransport.swift"), str(repo / "yina/MPVNode.swift"),
                     str(repo / "yina/MPVAsyncClient.swift"), str(swift),
                     str(repo / "deps/lib/libmpv.2.dylib"), "-Xlinker", "-rpath", "-Xlinker",
                     str(repo / "deps/lib"), "-o", str(binary)], check=True)

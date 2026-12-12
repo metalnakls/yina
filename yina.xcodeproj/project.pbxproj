@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		EA2026110800000000000003 /* PlaybackTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA2026110800000000000004 /* PlaybackTransport.swift */; };
+		EC2026121200000000000003 /* PlaybackSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC2026121200000000000004 /* PlaybackSession.swift */; };
 		EA2026110800000000000001 /* PiPTransitionState.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA2026110800000000000002 /* PiPTransitionState.swift */; };
 		0473675F120667FB9D8B6D7D /* libSvtAv1Enc.4.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 331F4E3276ACE36913749083 /* libSvtAv1Enc.4.dylib */; };
 		C2C144AB4EEEB08006C0BA9D /* libSvtAv1Enc.4.dylib in Copy Dylibs */ = {isa = PBXBuildFile; fileRef = 331F4E3276ACE36913749083 /* libSvtAv1Enc.4.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
@@ -521,6 +522,7 @@
 
 /* Begin PBXFileReference section */
 		EA2026110800000000000004 /* PlaybackTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackTransport.swift; sourceTree = "<group>"; };
+		EC2026121200000000000004 /* PlaybackSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackSession.swift; sourceTree = "<group>"; };
 		EA2026110800000000000002 /* PiPTransitionState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PiPTransitionState.swift; sourceTree = "<group>"; };
 		331F4E3276ACE36913749083 /* libSvtAv1Enc.4.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = "libSvtAv1Enc.4.dylib"; path = "deps/lib/libSvtAv1Enc.4.dylib"; sourceTree = "<group>"; };
 		7A2900616AA116DC7B9EAB16 /* libarchive.13.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = "libarchive.13.dylib"; path = "deps/lib/libarchive.13.dylib"; sourceTree = "<group>"; };
@@ -1168,6 +1170,7 @@
 				51CACB9429D500290034CEE5 /* VideoPIPViewController.swift */,
 				EA2026110800000000000002 /* PiPTransitionState.swift */,
 				EA2026110800000000000004 /* PlaybackTransport.swift */,
+				EC2026121200000000000004 /* PlaybackSession.swift */,
 				A9F100000000000000000002 /* PiPTransitionTrace.swift */,
 				8400D5C21E17C6D2006785F5 /* AboutWindowController.swift */,
 				E3BA79EC2131443A00529D99 /* OpenURLWindowController.swift */,
@@ -2101,6 +2104,7 @@
 				51CACB9529D500290034CEE5 /* VideoPIPViewController.swift in Sources */,
 				EA2026110800000000000001 /* PiPTransitionState.swift in Sources */,
 				EA2026110800000000000003 /* PlaybackTransport.swift in Sources */,
+				EC2026121200000000000003 /* PlaybackSession.swift in Sources */,
 				A9F100000000000000000001 /* PiPTransitionTrace.swift in Sources */,
 				512B8FDD2BC2376E00AF41BF /* OutlineView.swift in Sources */,
 				51096C0B2CD88BEC00702C31 /* MPVOptionDefaults.swift in Sources */,

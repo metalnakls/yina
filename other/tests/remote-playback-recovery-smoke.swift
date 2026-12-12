@@ -58,7 +58,6 @@ struct MPVHookValue {
   init(withBlock block: @escaping (@escaping () -> Void) -> Void) { self.block = block }
 }
 
-// RECOVERY_HELPER
 
 final class PlayerCore {
   let info = Info(), mainWindow = Controller(), sharedShow: Shared? = nil

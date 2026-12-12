@@ -28,12 +28,11 @@ final class Engine { let asyncClient = MPVAsyncClient() }
   func playbackObservation(position: Double?, observedAt: Double?, cachePaused: Bool, seeking: Bool) {}
 }
 
-// CHECKPOINT_HELPER
 
 final class PlayerCore {
   let info = Info()
   let mpv = Engine()
-  let sharedShow = MainActor.assumeIsolated { SharedShowProbe() }
+  let sharedShow: SharedShowProbe? = MainActor.assumeIsolated { SharedShowProbe() }
   func publishPlaybackActivity() {}
   var cachedSavePositionOnQuit = true
   var transport: PlaybackTransport = {
@@ -51,7 +50,7 @@ final class PlayerCore {
   func syncPosition() {}
   func syncUI(_ value: Sync) {}
   func log(_ message: String, level: Logger.Level) { fputs(message + "\n", stderr) }
-  // CHECKPOINT_PROPERTY
+  var playbackCheckpoint = PlaybackPositionCheckpoint()
   // PRODUCTION_METHODS
 }
 

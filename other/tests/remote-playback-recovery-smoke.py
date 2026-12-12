@@ -11,7 +11,6 @@ source = (repo / 'yina/PlayerCore.swift').read_text()
 def method(signature):
     a = source.index('  ' + signature)
     return source[a:source.index('\n  }', a) + 4]
-helper = source[source.index('struct RemotePlaybackRecovery {'):source.index('\nclass PlayerCore:')]
 methods = '\n'.join(method(s) for s in [
     'func fileEnded(', 'func idleActiveChanged(', 'func updateObservedPlayback(',
     'private func cancelRemotePlaybackRecovery(', 'private func beginRemotePlaybackRecovery(',
@@ -26,7 +25,7 @@ controller = (repo / 'yina/MPVController.swift').read_text()
 a = controller.index('    case MPV_EVENT_END_FILE:')
 end_event = controller[a:controller.index('\n    case MPV_EVENT_COMMAND_REPLY:', a)]
 fixture = (repo / 'other/tests/remote-playback-recovery-smoke.swift').read_text()
-fixture = fixture.replace('// RECOVERY_HELPER', helper).replace('// PRODUCTION_METHODS', methods)
+fixture = fixture.replace('// PRODUCTION_METHODS', methods)
 fixture = fixture.replace('// END_EVENT', end_event)
 with tempfile.TemporaryDirectory(prefix='yina-remote-recovery-') as d:
     d = Path(d)
@@ -40,7 +39,7 @@ with tempfile.TemporaryDirectory(prefix='yina-remote-recovery-') as d:
     binary = d / 'recovery'
     subprocess.run(['xcrun', 'swiftc', '-parse-as-library', '-module-cache-path', os.environ.get('SWIFT_MODULE_CACHE_PATH', str(d / 'modules')),
         '-I', str(repo / 'deps/include'), '-import-objc-header', str(header),
-        str(repo / 'yina/AppEnvironment.swift'), str(repo / 'yina/PlayerState.swift'),
+        str(repo / 'yina/AppEnvironment.swift'), str(repo / 'yina/PlaybackSession.swift'), str(repo / 'yina/PlayerState.swift'),
         str(repo / 'yina/PlaybackTransport.swift'), str(repo / 'yina/MPVNode.swift'),
         str(repo / 'yina/MPVAsyncClient.swift'), str(repo / 'yina/MPVHook.swift'), str(swift),
         str(repo / 'deps/lib/libmpv.2.dylib'), '-Xlinker', '-rpath', '-Xlinker', str(repo / 'deps/lib'),
