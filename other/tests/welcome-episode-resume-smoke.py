@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Show the latest episode and accept a click before volume validation."""
 from pathlib import Path
+import os
 import subprocess
 import tempfile
 
@@ -72,4 +73,4 @@ with tempfile.TemporaryDirectory(prefix="yina-welcome-episode-") as directory:
     subprocess.run(["tmutil", "isexcluded", directory], check=True)
     script = path / "main.swift"
     script.write_text(fixture)
-    subprocess.run(["xcrun", "swift", "-module-cache-path", str(path / "modules"), str(script)], check=True)
+    subprocess.run(["xcrun", "swift", "-module-cache-path", os.environ.get("SWIFT_MODULE_CACHE_PATH", str(path / "modules")), str(script)], check=True)

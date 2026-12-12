@@ -122,6 +122,8 @@ codesign --force --sign "$SIGN_IDENTITY" --options runtime \
   --entitlements "$IINA_ENTITLEMENTS" "$BUILD_APP"
 codesign --verify --deep --strict --verbose=2 "$BUILD_APP"
 
+python3 "$SCRIPT_DIR/tests/playback-preflight.py" "$BUILD_APP"
+
 # Preserve the last known installed build before updating the stable wrapper.
 # The wrapper stays in place; only its contents are refreshed.
 if test -x "$INSTALL_APP/Contents/MacOS/yina"; then

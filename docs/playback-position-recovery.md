@@ -17,3 +17,11 @@ Verification:
 - `python3 other/tests/playback-crash-recovery-smoke.py` uses generated audio and the production observation/checkpoint methods, async bridge and bundled libmpv. It seeds a saved position, resumes and seeks while paused, kills that process with SIGKILL, then verifies native resume in a fresh process. Before the fix it reopened at 0 seconds instead of 18; after the fix it resumes at 18.
 - `python3 other/tests/playback-checkpoint-policy-smoke.py` covers cadence, unchanged pause, seek coalescing, submission retry, file generations, disabled resume, loading guards and EOF cleanup.
 - `python3 other/tests/watch-later-progress-smoke.py` covers comment headers, reordered options, missing files and invalid progress.
+
+## Installation and release checks
+
+Both build scripts run `python3 other/tests/playback-preflight.py build/Build/Products/Release/yina.app` after signing and before replacing an installation or packaging an update. The preflight checks the executable and bundled defaults, links the packaged libmpv, then exercises the production transport, session policies, opening logic and targeted controller fixtures. Failures stop delivery. The generated episodes and bookmarks live in temporary storage.
+
+The benchmark uses two 320×180, 24 fps clips, ten alternating opens, a seek to 2.375 seconds and a fresh engine. Resume must be within 1 ms on this frame-aligned input. The first restart, mean reload, footprint delta, idle and playing CPU and dropped frames are observations. Compare repeated runs on the same idle machine. A null output cannot measure compositor performance. A delayed or failed read simulates a network failure without measuring NAS bandwidth.
+
+With explicit permission for visible windows, run `YINA_RUN_APP_SMOKE=1 python3 other/tests/playback-app-smoke.py`. The app check opens silent generated video with an isolated profile, seeks to 19.375 seconds, quits the child and opens the file again with PiP requested. It shares only the scratch bookmark directory across launches. It reports launch to configured video and the first observed playback position. The on-disk checkpoint verifies the exact stop independently of polling latency.

@@ -7,6 +7,7 @@ behavior change in the app is exercised without keeping a copied algorithm.
 """
 
 from pathlib import Path
+import os
 import subprocess
 import tempfile
 import textwrap
@@ -200,7 +201,7 @@ with tempfile.TemporaryDirectory(prefix="yina-media-preparation-") as directory:
     binary_path = Path(directory) / "Fixture"
     fixture_path.write_text(textwrap.dedent(fixture))
     subprocess.run(
-        ["xcrun", "swiftc", "-parse-as-library", "-module-cache-path", directory,
+        ["xcrun", "swiftc", "-parse-as-library", "-module-cache-path", os.environ.get("SWIFT_MODULE_CACHE_PATH", directory),
          str(fixture_path), "-o", str(binary_path)],
         check=True,
     )

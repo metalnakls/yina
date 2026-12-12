@@ -22,7 +22,7 @@ readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 readonly REPO="metalnakls/yina"
 readonly REMOTE="${YINA_RELEASE_REMOTE:-yina}"
-readonly DERIVED_DATA="${YINA_RELEASE_DERIVED:-/tmp/yina-release}"
+readonly DERIVED_DATA="${YINA_RELEASE_DERIVED:-$REPO_DIR/build}"
 readonly SPARKLE_BIN="$REPO_DIR/SourcePackages/artifacts/sparkle/Sparkle/bin"
 readonly RELEASE_OUT="$DERIVED_DATA/release"
 source "$SCRIPT_DIR/even-git-time.sh"
@@ -109,6 +109,14 @@ if [ "$DRY_RUN" -eq 0 ]; then
   fi
 fi
 
+if [[ "$DERIVED_DATA" == "$REPO_DIR/build" && ! -L "$DERIVED_DATA" ]]; then
+  mkdir -p "$DERIVED_DATA"
+  tmutil addexclusion "$DERIVED_DATA"
+fi
+if ! tmutil isexcluded "$DERIVED_DATA" | grep -q '^\[Excluded\]'; then
+  echo "Use a Time Machine excluded release build directory." >&2
+  exit 1
+fi
 mkdir -p "$RELEASE_OUT"
 
 echo "==> Building Release configuration"
@@ -171,6 +179,9 @@ for key in CFBundleVersion CFBundleShortVersionString; do
     exit 65
   fi
 done
+
+echo "==> Verifying playback before packaging"
+python3 "$SCRIPT_DIR/tests/playback-preflight.py" "$APP"
 
 echo "==> Creating Sparkle update archive"
 ARCHIVE="$RELEASE_OUT/yina.zip"

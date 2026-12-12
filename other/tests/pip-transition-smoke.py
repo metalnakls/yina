@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the production PiP entry plan without launching the installed app."""
 import pathlib
+import os
 import subprocess
 import tempfile
 
@@ -14,7 +15,7 @@ with tempfile.TemporaryDirectory(prefix="yina-pip-transition-") as directory:
     production.write_text("enum Preference { enum WindowBehaviorWhenPip { case doNothing, hide, minimize } }\n" +
                           source[start:end])
     binary = directory / "transition"
-    subprocess.run(["xcrun", "swiftc", "-module-cache-path", str(directory / "modules"),
+    subprocess.run(["xcrun", "swiftc", "-module-cache-path", os.environ.get("SWIFT_MODULE_CACHE_PATH", str(directory / "modules")),
                     str(production), str(repo / "other/tests/pip-transition-smoke.swift"),
                     "-o", str(binary)], check=True)
     subprocess.run([str(binary)], check=True)

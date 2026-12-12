@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise production close checkpoint ordering with delayed engine replies."""
 from pathlib import Path
+import os
 import subprocess
 import tempfile
 
@@ -139,7 +140,7 @@ with tempfile.TemporaryDirectory(prefix="yina-close-position-", dir="/private/tm
     fixture.write_text(stub + method + test + "\nenum Utility {\n" + writer +
                        "\nstatic func playbackProgressFromWatchLater(_ key: String, in directory: URL) -> VideoTime? { nil }\n}")
     binary = scratch / "probe"
-    subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-module-cache-path", str(scratch / "modules"),
+    subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-module-cache-path", os.environ.get("SWIFT_MODULE_CACHE_PATH", str(scratch / "modules")),
                     str(fixture), "-o", str(binary)], check=True)
     subprocess.run([str(binary)], check=True)
 
@@ -311,7 +312,7 @@ final class Engine {
     utility = "enum Utility { static var watchLaterURL: URL { fatalError() }\n" + reader + "\n" + writer + "\n}"
     fixture.write_text(utility + "\n" + real_stub + method + "\n" + fallback + real_test)
     binary = scratch / "real"
-    subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-module-cache-path", str(scratch / "modules"),
+    subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-module-cache-path", os.environ.get("SWIFT_MODULE_CACHE_PATH", str(scratch / "modules")),
                     "-I", str(root / "deps/include"), "-import-objc-header", str(header), str(root / "yina/StreamReader.swift"), str(root / "yina/PlaybackResume.swift"), str(fixture),
                     str(root / "deps/lib/libmpv.2.dylib"), "-Xlinker", "-rpath", "-Xlinker",
                     str(root / "deps/lib"), "-o", str(binary)], check=True)
