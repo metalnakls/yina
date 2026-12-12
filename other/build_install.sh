@@ -8,7 +8,7 @@ readonly INSTALL_APP="/Applications/yina.app"
 COMMON_GIT_DIR="$(git -C "$REPO_DIR" rev-parse --path-format=absolute --git-common-dir)"
 readonly BACKUP_DIR="$(dirname "$COMMON_GIT_DIR")/.build-backups"
 readonly BACKUP_APP="$BACKUP_DIR/yina.app"
-readonly DERIVED_DATA="${1:-/tmp/yina-local-build}"
+readonly DERIVED_DATA="${1:-$REPO_DIR/build}"
 readonly BUILD_APP="$DERIVED_DATA/Build/Products/Nightly/yina.app"
 readonly MODULE_CACHE_DIR="$DERIVED_DATA/ModuleCache.noindex"
 readonly SWIFTPM_CACHE_DIR="$DERIVED_DATA/SwiftPMCache"
@@ -38,6 +38,18 @@ if ! security find-identity -v -p codesigning | awk -v identity="$SIGN_IDENTITY"
   exit 65
 fi
 
+if [[ "$DERIVED_DATA" == "$REPO_DIR/build" ]]; then
+  if [[ -L "$DERIVED_DATA" ]]; then
+    echo "Refusing to exclude a symlinked build directory from Time Machine." >&2
+    exit 1
+  fi
+  mkdir -p "$DERIVED_DATA"
+  tmutil addexclusion "$DERIVED_DATA"
+fi
+if ! tmutil isexcluded "$DERIVED_DATA" | grep -q '^\[Excluded\]'; then
+  echo "DerivedData must be excluded from Time Machine: $DERIVED_DATA" >&2
+  exit 1
+fi
 mkdir -p "$MODULE_CACHE_DIR" "$SWIFTPM_CACHE_DIR"
 
 # yina uses one version number for both CFBundleVersion and CFBundleShortVersionString.
