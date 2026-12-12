@@ -53,9 +53,10 @@ class AutoFileMatcher {
     }
   }
 
-  private func getAllMediaFiles() throws {
+  private func getAllMediaFiles() throws -> [URL] {
     // get all files in current directory
-    guard let files = try? fm.contentsOfDirectory(at: currentFolder, includingPropertiesForKeys: nil, options: searchOptions) else { return }
+    guard let files = try? fm.contentsOfDirectory(at: currentFolder, includingPropertiesForKeys: [.isDirectoryKey],
+                                                  options: searchOptions) else { return [] }
 
     log("Getting all media files...")
     // group by extension
@@ -72,9 +73,10 @@ class AutoFileMatcher {
     // natural sort
     filesGroupedByMediaType[.video]!.sort { $0.filename.localizedStandardCompare($1.filename) == .orderedAscending }
     filesGroupedByMediaType[.audio]!.sort { $0.filename.localizedStandardCompare($1.filename) == .orderedAscending }
+    return files
   }
 
-  private func getAllPossibleSubs() throws -> [FileInfo] {
+  private func getAllPossibleSubs(currentFiles: [URL]) throws -> [FileInfo] {
     try checkTicket()
     log("Getting all sub files...")
 
@@ -97,17 +99,24 @@ class AutoFileMatcher {
       if hasWildcard { p.deleteLast(2) }
       // handle absolute paths
       let pathURL = path.hasPrefix("/") || path.hasPrefix("~") ? URL(fileURLWithPath: p, isDirectory: true) : currentFolder.appendingPathComponent(p, isDirectory: true)
-      // handle wildcards
+      try checkTicket()
       if hasWildcard {
-        // append all sub dirs
-        if let contents = try? fm.contentsOfDirectory(at: pathURL, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles, .skipsPackageDescendants]) {
-          subDirs.append(contentsOf: contents.filter { $0.isExistingDirectory })
+        let contents: [URL]
+        if pathURL.standardizedFileURL.path == currentFolder.standardizedFileURL.path {
+          contents = currentFiles
+        } else {
+          contents = (try? fm.contentsOfDirectory(at: pathURL, includingPropertiesForKeys: [.isDirectoryKey],
+                                                  options: searchOptions)) ?? []
         }
+        subDirs.append(contentsOf: contents.filter { $0.isExistingDirectory })
       } else {
         subDirs.append(pathURL)
       }
     }
 
+    // The playlist pass already collected subtitles in the media directory.
+    var visited = Set([currentFolder.standardizedFileURL.path])
+    subDirs = subDirs.filter { visited.insert($0.standardizedFileURL.path).inserted }
     log("Searching subtitles from \(subDirs.count) directories...")
     log("\(subDirs)", level: .verbose)
     // get all possible sub files
@@ -327,10 +336,10 @@ class AutoFileMatcher {
       currentFolder = folder
 
       player.info.isMatchingSubtitles = true
-      try getAllMediaFiles()
+      let currentFiles = try getAllMediaFiles()
 
       // get all possible subtitles
-      subtitles = try getAllPossibleSubs()
+      subtitles = try getAllPossibleSubs(currentFiles: currentFiles)
       player.info.currentSubsInfo = subtitles
 
       // add files to playlist
