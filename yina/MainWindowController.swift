@@ -1828,7 +1828,8 @@ class MainWindowController: PlayerWindowController {
     pipTransitionTrace?.finish()
 #endif
     pipController?.delegate = nil
-    if let pipVideo, let pipController, pipTransition.hasSession {
+    if let pipVideo, let pipController, pipTransition.needsDismissalOnRetirement,
+       pipVideo.presentingViewController === pipController {
       pipController.dismiss(pipVideo)
     }
     pipTransition = PiPTransitionState()

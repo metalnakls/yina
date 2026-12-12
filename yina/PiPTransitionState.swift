@@ -13,6 +13,9 @@ struct PiPTransitionState {
 
   var hasPendingEntry: Bool { pendingEntry }
   var hasSession: Bool { phase == .entering || phase == .active || phase == .exiting }
+  // Once AppKit starts dismissal, retirement can detach delegates but must
+  // never dismiss the same controller again.
+  var needsDismissalOnRetirement: Bool { phase == .active }
   var sessionID: UInt64? { hasSession ? generation : nil }
   var ownsPresentation: Bool { phase != .windowed }
 

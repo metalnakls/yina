@@ -48,6 +48,9 @@ with tempfile.TemporaryDirectory(prefix="playback-", dir=derived) as folder:
     run("xcrun", "swiftc", "-module-cache-path", cache, "-parse-as-library", "yina/PlayerState.swift",
         "yina/PlaybackTransport.swift", tests / "playback-transport-smoke.swift", "-o", tmp / "transport")
     run(tmp / "transport")
+    run("xcrun", "swiftc", "-module-cache-path", cache, "-parse-as-library", "yina/PiPTransitionState.swift",
+        tests / "pip-transition-state-smoke.swift", "-o", tmp / "pip-state")
+    run(tmp / "pip-state")
     for name in ("command-resume", "welcome-episode-resume", "welcome-open-io", "media-preparation",
                  "playback-checkpoint-policy", "playback-close-position",
                  "playback-crash-recovery", "remote-playback-recovery", "pip-transition"):
