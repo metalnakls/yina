@@ -59,7 +59,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
   lazy var aboutWindow: AboutWindowController = AboutWindowController()
   lazy var fontPicker: FontPickerWindowController = FontPickerWindowController()
   lazy var historyWindow: HistoryWindowController = HistoryWindowController()
-  lazy var guideWindow: GuideWindowController = GuideWindowController()
   lazy var logWindow: LogWindowController = LogWindowController()
 
   /// Whether the shutdown sequence timed out.
@@ -265,16 +264,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     // Check for legacy pref entries and migrate them to their modern equivalents.
     LegacyMigration.shared.migrateLegacyPreferences()
     LegacyMigration.shared.migrateToneMappingTargetPeak()
-
-    // guide window
-    switch InfoDictionary.shared.buildType {
-    case .release, .beta:
-      if FirstRunManager.isFirstRun(for: .init("firstLaunchAfter\(version)")) {
-        guideWindow.show(pages: [.highlights])
-      }
-    default:
-      break
-    }
 
     // Hide Window > "Enter Full Screen" menu item, because this is already present in the Video menu
     AppEnvironment.defaults.set(false, forKey: "NSFullScreenMenuItemEverywhere")
@@ -1059,10 +1048,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
   @IBAction func showLogWindow(_ sender: AnyObject) {
     logWindow.showWindow(self)
-  }
-
-  @IBAction func showHighlights(_ sender: AnyObject) {
-    guideWindow.show(pages: [.highlights])
   }
 
   @IBAction func helpAction(_ sender: AnyObject) {
