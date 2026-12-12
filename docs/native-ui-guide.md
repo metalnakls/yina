@@ -36,7 +36,7 @@ File → Playlist exposes the playback queue. The Chapters menu appears when cha
 
 Playback history captures Finder bookmarks when adding entries. Archive writes serialize stored values without probing media paths. Verify with `other/tests/legacy-history-import-smoke.swift`.
 
-History uses a SwiftUI table in `HistoryWindowController`. Opening it or changing visible history refreshes file metadata. Search and grouping reuse those rows. Closing cancels the scan. Its grouped rows and selection actions are covered by `other/tests/history-table-smoke.py`.
+History uses a SwiftUI table in `HistoryWindowController`. `HistoryRow.snapshot` formats dates off the main thread using one formatter per style. The table mounts the first page, then exposes the whole archive. Visible and selected rows resolve Finder bookmarks and progress on a bounded queue. Search and folder grouping reuse those results and check remaining paths for renames one at a time. Closing or reloading cancels pending work and invalidates stale actions. Verify the large table, blocked reads, filtering and selection with `python3 other/tests/history-table-smoke.py`.
 
 Control–Command–L opens the SwiftUI Log table in `LogWindowController`. The controller flushes logs while visible. Native scroll notifications track whether to follow new entries.
 

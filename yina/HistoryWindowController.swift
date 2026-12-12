@@ -26,17 +26,6 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
     case filename, fullPath
   }
 
-  private let getKey: [SortOption: (PlaybackHistory) -> String] = [
-    .lastPlayed: { DateFormatter.localizedString(from: $0.addedDate, dateStyle: .medium, timeStyle: .none) },
-    .fileLocation: {
-      if $0.url.isFileURL {
-        $0.url.deletingLastPathComponent().path
-      } else {
-        $0.url.host(percentEncoded: false) ?? "-"
-      }
-    }
-  ]
-
   private let model = HistoryTableModel()
 
   private var groupBy: SortOption { SortOption(rawValue: model.groupBy) ?? .lastPlayed }
@@ -46,15 +35,12 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
 
   private var observers: [NSObjectProtocol] = []
 
-  private var historyData: [String: [PlaybackHistory]] = [:]
-  private var historyDataKeys: [String] = []
-  fileprivate struct RowState {
-    let exists: Bool
-    let progress: VideoTime?
-  }
-  private var rowStates: [ObjectIdentifier: RowState] = [:]
-  private var resolvedEntries: [PlaybackHistory] = []
+  private var rows: [HistoryRow] = []
+  private var groups: [HistoryGroup] = []
   private var loadGeneration = 0
+  private var searchIndex = 0
+  private var searchRow: HistoryRow?
+  private var pendingRegroup: DispatchWorkItem?
   private let rowQueue: OperationQueue = {
     let queue = OperationQueue()
     queue.name = "YINAHistoryRows"
@@ -62,17 +48,6 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
     queue.maxConcurrentOperationCount = 2
     return queue
   }()
-  private static let shortTimeFormatter = makeTimeFormatter("jmm")
-  private static let longTimeFormatter = makeTimeFormatter("yyMMddjmm")
-
-  private static func makeTimeFormatter(_ template: String) -> DateFormatter {
-    let formatter = DateFormatter()
-    formatter.setLocalizedDateFormatFromTemplate(template)
-    formatter.dateFormat = formatter.dateFormat
-      .replacingOccurrences(of: "(?<!h)h(?!h)", with: "hh", options: .regularExpression)
-      .replacingOccurrences(of: "(?<!H)H(?!H)", with: "HH", options: .regularExpression)
-    return formatter
-  }
 
   init() {
     let window = CommonWindow(
@@ -104,12 +79,13 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
     observers.append(NotificationCenter.default.addObserver(
       forName: NSWindow.willCloseNotification, object: window, queue: .main
     ) { [weak self] _ in
-      self?.loadGeneration += 1
-      self?.rowQueue.cancelAllOperations()
+      self?.cancelLoading()
     })
 
     window.contentViewController = NSHostingController(rootView: HistoryTableView(
       model: model,
+      load: { [weak self] row in self?.resolve(row) },
+      unload: { [weak self] row in self?.cancelPendingRow(row) },
       play: { [weak self] ids in self?.play(ids: ids, newWindow: false) },
       open: { [weak self] ids in self?.open(ids: ids) },
       search: { [weak self] in self?.searchToolbarItem?.beginSearchInteraction() },
@@ -127,6 +103,7 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
   }
 
   deinit {
+    rowQueue.cancelAllOperations()
     for observer in observers {
       NotificationCenter.default.removeObserver(observer)
     }
@@ -136,79 +113,140 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
     fatalError("init(coder:) has not been implemented")
   }
 
-  func reloadData() {
+  private func cancelLoading() {
     loadGeneration += 1
-    let generation = loadGeneration
     rowQueue.cancelAllOperations()
-    let operation = BlockOperation()
-    operation.addExecutionBlock { [weak self, weak operation] in
-      let entries = HistoryController.shared.history
-      var rows: [PlaybackHistory] = []
-      var states: [ObjectIdentifier: RowState] = [:]
-      for original in entries {
-        guard operation?.isCancelled == false else { return }
-        let entry = original.detachedCopy()
-        let url = entry.resolvedURL()
-        guard operation?.isCancelled == false else { return }
-        let exists = !url.isFileURL || FileManager.default.fileExists(atPath: url.path)
-        states[ObjectIdentifier(entry)] = RowState(exists: exists, progress: exists ? entry.mpvProgress : nil)
-        rows.append(entry)
-      }
+    pendingRegroup?.cancel()
+    pendingRegroup = nil
+    searchRow = nil
+    searchIndex = 0
+  }
+
+  func reloadData() {
+    cancelLoading()
+    let generation = loadGeneration
+    // A blocked file operation must never hold up the next in-memory snapshot.
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      let entries = HistoryController.shared.$history.withLock { $0.map { $0.detachedCopy() } }
+      let rows = HistoryRow.snapshot(entries, generation: generation)
       DispatchQueue.main.async { [weak self] in
         guard let self, generation == self.loadGeneration else { return }
-        self.resolvedEntries = rows
-        self.rowStates = states
-        self.prepareData(fromHistory: rows)
+        self.rows = rows
+        self.prepareData()
         self.filterRows()
+      }
+    }
+  }
+
+  private var query: String { searchToolbarItem?.searchField.stringValue ?? "" }
+
+  private func cancelPendingRow(_ row: HistoryRow) {
+    guard row !== searchRow, let operation = row.operation, operation.queuePriority == .high,
+          !operation.isExecuting, !operation.isFinished else { return }
+    operation.cancel()
+    row.operation = nil
+  }
+
+  private func resolve(_ row: HistoryRow, priority: Operation.QueuePriority = .high) {
+    guard row.generation == loadGeneration, row.state == nil else { return }
+    if let operation = row.operation {
+      if priority.rawValue > operation.queuePriority.rawValue { operation.queuePriority = priority }
+      return
+    }
+    let generation = loadGeneration
+    let entry = row.entry.detachedCopy()
+    let operation = BlockOperation()
+    row.operation = operation
+    operation.queuePriority = priority
+    operation.addExecutionBlock { [weak self, weak row, weak operation] in
+      guard operation?.isCancelled == false else { return }
+      let url = entry.resolvedURL()
+      guard operation?.isCancelled == false else { return }
+      let exists = !url.isFileURL || FileManager.default.fileExists(atPath: url.path)
+      let state = HistoryRow.State(exists: exists, progress: exists ? entry.mpvProgress : nil)
+      DispatchQueue.main.async { [weak self, weak row, weak operation] in
+        guard let self, let row, let operation, row.operation === operation,
+              generation == self.loadGeneration else { return }
+        let moved = row.entry.url != url || row.entry.name != entry.name
+        row.entry = entry
+        row.operation = nil
+        row.state = state
+        if moved && (self.groupBy == .fileLocation || !self.query.isEmpty) { self.regroupMovedRows() }
+        if self.searchRow === row {
+          self.searchRow = nil
+          self.resolveNextSearchRow()
+        }
       }
     }
     rowQueue.addOperation(operation)
   }
 
-  private func filterRows() {
-    let query = searchToolbarItem?.searchField.stringValue ?? ""
-    model.groups = historyDataKeys.compactMap { key in
-      let matches = (historyData[key] ?? []).compactMap { entry -> HistoryRow? in
-        if !query.isEmpty {
-          let text = searchOption == .filename ? entry.name : entry.url.path
-          guard text.localizedStandardContains(query) else { return nil }
-        }
-        return HistoryRow(entry: entry, state: rowStates[ObjectIdentifier(entry)]!,
-                          time: getTimeString(from: entry))
+  // A moved file can match the query under its new name. Check unvisited
+  // entries one at a time, leaving a worker available for visible rows.
+  private func resolveNextSearchRow() {
+    guard searchRow == nil, groupBy == .fileLocation || !query.isEmpty else { return }
+    while searchIndex < rows.count {
+      let row = rows[searchIndex]
+      searchIndex += 1
+      if row.state != nil { continue }
+      searchRow = row
+      resolve(row, priority: .low)
+      return
+    }
+  }
+
+  private func regroupMovedRows() {
+    guard pendingRegroup == nil else { return }
+    let work = DispatchWorkItem { [weak self] in
+      guard let self else { return }
+      self.pendingRegroup = nil
+      self.prepareData()
+      self.filterRows(preservingSelection: true)
+    }
+    pendingRegroup = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: work)
+  }
+
+  private func filterRows(preservingSelection: Bool = false) {
+    let query = self.query
+    let filtered = query.isEmpty ? groups : groups.compactMap { group -> HistoryGroup? in
+      let matches = group.entries.filter { row in
+        let text = searchOption == .filename ? row.entry.name : row.entry.url.path
+        return text.localizedStandardContains(query)
       }
-      return matches.isEmpty ? nil : HistoryGroup(id: key, entries: matches)
+      return matches.isEmpty ? nil : HistoryGroup(id: group.id, entries: matches)
     }
-    model.expanded = Set(model.groups.map(\.id))
-    model.selection = []
+    let previous = preservingSelection ? Set(model.groups.map(\.id)) : []
+    let keys = Set(filtered.map(\.id))
+    model.groups = filtered
+    if preservingSelection {
+      model.expanded = model.expanded.intersection(keys).union(keys.subtracting(previous))
+      model.selection.formIntersection(filtered.flatMap { $0.entries.map(\.id) })
+    } else {
+      model.expanded = keys
+      model.selection = []
+    }
+    resolveNextSearchRow()
   }
 
-  private func prepareData(fromHistory historyList: [PlaybackHistory]? = nil) {
-    // reconstruct data
-    historyData.removeAll()
-    historyDataKeys.removeAll()
-
-    let historyList = historyList ?? []
-
-    for entry in historyList {
-      addToData(entry, forKey: getKey[groupBy]!(entry))
+  private func prepareData() {
+    let mode = groupBy
+    let grouped = Dictionary(grouping: rows) { row -> String in
+      switch mode {
+      case .lastPlayed: return row.day
+      case .fileLocation:
+        let url = row.entry.url
+        return url.isFileURL ? url.deletingLastPathComponent().path : (url.host(percentEncoded: false) ?? "-")
+      }
     }
-
-    switch groupBy {
+    groups = grouped.map { HistoryGroup(id: $0.key, entries: $0.value) }
+    switch mode {
     case .lastPlayed:
-      let latest = historyData.mapValues { $0.lazy.map(\.addedDate).max() ?? .distantPast }
-      historyDataKeys.sort { latest[$0]! > latest[$1]! }
+      let latest = grouped.mapValues { $0.lazy.map { $0.entry.addedDate }.max() ?? .distantPast }
+      groups.sort { latest[$0.id]! > latest[$1.id]! }
     case .fileLocation:
-      historyDataKeys.sort { $0.localizedStandardCompare($1) == .orderedAscending }
+      groups.sort { $0.id.localizedStandardCompare($1.id) == .orderedAscending }
     }
-
-  }
-
-  private func addToData(_ entry: PlaybackHistory, forKey key: String) {
-    if historyData[key] == nil {
-      historyData[key] = []
-      historyDataKeys.append(key)
-    }
-    historyData[key]!.append(entry)
   }
 
   private func removeAfterConfirmation(_ entries: [PlaybackHistory]) {
@@ -235,10 +273,6 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
     }
   }
 
-  private func getTimeString(from entry: PlaybackHistory) -> String {
-    (groupBy == .lastPlayed ? Self.shortTimeFormatter : Self.longTimeFormatter).string(from: entry.addedDate)
-  }
-
   // MARK: - Searching
 
   @objc func searchFieldAction(_ sender: NSSearchField) {
@@ -249,29 +283,40 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
     model.rows(for: ids).map(\.entry)
   }
 
-  private func availableEntries(for ids: Set<String>) -> [PlaybackHistory] {
-    model.rows(for: ids, availableOnly: true).map(\.entry)
+  // A selection can include rows that have never scrolled into view.
+  private func withAvailableEntries(_ ids: Set<String>, perform: @escaping ([PlaybackHistory]) -> Void) {
+    let selected = model.rows(for: ids)
+    let generation = loadGeneration
+    let finish = { [weak self] in
+      guard let self, generation == self.loadGeneration else { return }
+      let available = selected.filter { $0.state?.exists == true }.map(\.entry)
+      if !available.isEmpty { perform(available) }
+    }
+    let pending = selected.filter { $0.state == nil }
+    guard !pending.isEmpty else { finish(); return }
+    // Each worker enqueues its result on main before its operation completes.
+    let action = BlockOperation { DispatchQueue.main.async(execute: finish) }
+    action.queuePriority = .veryHigh
+    for row in pending {
+      resolve(row, priority: .veryHigh)
+      if let operation = row.operation { action.addDependency(operation) }
+    }
+    rowQueue.addOperation(action)
   }
 
   private func play(ids: Set<String>, newWindow: Bool) {
-    let urls = availableEntries(for: ids).map(\.url)
-    guard !urls.isEmpty else { return }
-    if newWindow {
-      PlayerCore.newPlayerCore.openURLsAsync(urls, shouldAutoLoad: false)
-    } else {
-      PlayerCore.active.openURLsAsync(urls, shouldAutoLoad: false)
+    withAvailableEntries(ids) { entries in
+      let player = newWindow ? PlayerCore.newPlayerCore : PlayerCore.active
+      player.openURLsAsync(entries.map(\.url), shouldAutoLoad: false)
     }
   }
 
   private func open(ids: Set<String>) {
-    guard let entry = availableEntries(for: ids).first else { return }
-    PlayerCore.activeOrNew.openURL(entry.url)
+    withAvailableEntries(ids) { entries in PlayerCore.activeOrNew.openURL(entries[0].url) }
   }
 
   private func reveal(ids: Set<String>) {
-    let urls = availableEntries(for: ids).map(\.url)
-    guard !urls.isEmpty else { return }
-    NSWorkspace.shared.activateFileViewerSelecting(urls)
+    withAvailableEntries(ids) { entries in NSWorkspace.shared.activateFileViewerSelecting(entries.map(\.url)) }
   }
 
   private func remove(ids: Set<String>) {
@@ -280,8 +325,7 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
   }
 
   private func trash(ids: Set<String>) {
-    let selected = availableEntries(for: ids)
-    if !selected.isEmpty { removeFileAfterConfirmation(selected) }
+    withAvailableEntries(ids) { [weak self] entries in self?.removeFileAfterConfirmation(entries) }
   }
 
   func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
@@ -316,7 +360,7 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
 
   private func setGroupBy(_ value: Int) {
     model.groupBy = SortOption(rawValue: value)?.rawValue ?? SortOption.lastPlayed.rawValue
-    prepareData(fromHistory: resolvedEntries)
+    prepareData()
     filterRows()
   }
 
@@ -433,11 +477,47 @@ extension HistoryWindowController: NSToolbarDelegate {
 
 // MARK: - SwiftUI history table
 
-private struct HistoryRow: Identifiable {
-  let entry: PlaybackHistory
-  let state: HistoryWindowController.RowState
+private final class HistoryRow: ObservableObject, Identifiable {
+  struct State {
+    let exists: Bool
+    let progress: VideoTime?
+  }
+  let id: String
+  let generation: Int
+  var entry: PlaybackHistory
+  let day: String
   let time: String
-  var id: String { "entry:" + entry.mpvMd5 }
+  lazy var dateAndTime = Self.longTimeFormatter.string(from: entry.addedDate)
+  @Published var state: State?
+  var operation: BlockOperation?
+
+  private static let longTimeFormatter = makeTimeFormatter("yyMMddjmm")
+
+  private static func makeTimeFormatter(_ template: String) -> DateFormatter {
+    let formatter = DateFormatter()
+    formatter.setLocalizedDateFormatFromTemplate(template)
+    formatter.dateFormat = formatter.dateFormat
+      .replacingOccurrences(of: "(?<!h)h(?!h)", with: "hh", options: .regularExpression)
+      .replacingOccurrences(of: "(?<!H)H(?!H)", with: "HH", options: .regularExpression)
+    return formatter
+  }
+
+  static func snapshot(_ entries: [PlaybackHistory], generation: Int) -> [HistoryRow] {
+    let day = DateFormatter()
+    day.dateStyle = .medium
+    day.timeStyle = .none
+    let time = makeTimeFormatter("jmm")
+    return entries.map { HistoryRow(entry: $0, generation: generation, day: day.string(from: $0.addedDate),
+                                    time: time.string(from: $0.addedDate)) }
+  }
+
+  private init(entry: PlaybackHistory, generation: Int, day: String, time: String) {
+    self.entry = entry
+    self.generation = generation
+    self.day = day
+    self.time = time
+    id = "entry:" + entry.mpvMd5
+  }
 }
 
 private struct HistoryGroup: Identifiable {
@@ -452,8 +532,8 @@ private struct HistoryTableItem: Identifiable {
 }
 
 private final class HistoryTableModel: ObservableObject {
-  @Published var groups: [HistoryGroup] = []
-  @Published var expanded: Set<String> = []
+  @Published var groups: [HistoryGroup] = [] { didSet { flattened = nil } }
+  @Published var expanded: Set<String> = [] { didSet { flattened = nil } }
   @Published var selection: Set<String> = []
   @Published var groupBy = 0
   var hasCollapsedGroup: Bool { expanded.count < groups.count }
@@ -464,18 +544,24 @@ private final class HistoryTableModel: ObservableObject {
     if !shouldExpand { selection = [] }
   }
 
-  func rows(for ids: Set<String>, availableOnly: Bool = false) -> [HistoryRow] {
-    groups.flatMap(\.entries).filter { ids.contains($0.id) && (!availableOnly || $0.state.exists) }
+  func rows(for ids: Set<String>) -> [HistoryRow] {
+    groups.flatMap { $0.entries.filter { ids.contains($0.id) } }
   }
 
+  private var flattened: [HistoryTableItem]?
   var items: [HistoryTableItem] {
-    groups.flatMap { group in
-      var result = [HistoryTableItem(id: "group:" + group.id, group: group, row: nil)]
+    if let flattened { return flattened }
+    var result: [HistoryTableItem] = []
+    for group in groups {
+      result.append(HistoryTableItem(id: "group:" + group.id, group: group, row: nil))
       if expanded.contains(group.id) {
-        result += group.entries.map { HistoryTableItem(id: $0.id, group: nil, row: $0) }
+        for row in group.entries {
+          result.append(HistoryTableItem(id: row.id, group: nil, row: row))
+        }
       }
-      return result
     }
+    flattened = result
+    return result
   }
 }
 
@@ -530,6 +616,9 @@ private struct HistoryClearControl: View {
 
 private struct HistoryTableView: View {
   @ObservedObject var model: HistoryTableModel
+  @State private var mountedRows = false
+  let load: (HistoryRow) -> Void
+  let unload: (HistoryRow) -> Void
   let play: (Set<String>) -> Void
   let open: (Set<String>) -> Void
   let search: () -> Void
@@ -539,7 +628,10 @@ private struct HistoryTableView: View {
   let trash: (Set<String>) -> Void
 
   var body: some View {
-    Table(model.items, selection: $model.selection) {
+    // Mount a first page before supplying thousands of variable-height rows.
+    // Asking AppKit to size the entire archive on first layout reenters its delegate.
+    let items = model.items
+    Table(items.prefix(mountedRows ? items.count : 48), selection: $model.selection) {
       TableColumn(NSLocalizedString("history_window.col.filename", comment: "Media")) { item in
         if let group = item.group {
           Button {
@@ -554,44 +646,26 @@ private struct HistoryTableView: View {
               .lineLimit(1)
           }
           .buttonStyle(.plain)
+          .onAppear { if !mountedRows { mountedRows = true } }
         } else if let row = item.row {
-          HStack(spacing: 8) {
-            if row.entry.url.isFileURL {
-              Image(nsImage: NSWorkspace.shared.icon(for: UTType(filenameExtension: row.entry.url.pathExtension) ?? .item))
-                .resizable().frame(width: 18, height: 18)
-            } else {
-              Image(systemName: "network").frame(width: 18, height: 18)
-            }
-            VStack(alignment: .leading, spacing: 1) {
-              if let title = row.entry.title {
-                Text(title).lineLimit(1).truncationMode(.middle)
-                Text(row.entry.url.isFileURL ? row.entry.name : row.entry.url.absoluteString)
-                  .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-              } else {
-                Text(row.entry.url.isFileURL ? row.entry.name : row.entry.url.absoluteString)
-                  .lineLimit(1).truncationMode(.middle)
-              }
-            }
-          }
-          .foregroundStyle(row.state.exists ? Color.primary : Color.secondary)
+          HistoryMediaCell(row: row)
+            .onChange(of: ObjectIdentifier(row), initial: true) { load(row) }
+            .onDisappear { unload(row) }
         }
       }.width(min: 200, ideal: 400)
       TableColumn(NSLocalizedString("history_window.col.progress", comment: "Progress")) { item in
-        if let row = item.row, let progress = row.state.progress,
-           let ratio = progress / row.entry.duration, ratio.isFinite, row.state.exists {
-          HStack {
-            ProgressView(value: min(max(ratio, 0), 1)).controlSize(.mini)
-            Text(progress.stringRepresentation).monospacedDigit()
-          }
-        }
+        if let row = item.row { HistoryProgressCell(row: row) }
       }.width(min: 110, ideal: 140)
       TableColumn(NSLocalizedString("history_window.col.played_at", comment: "Played at")) { item in
-        if let row = item.row { Text(row.time).monospaced().foregroundStyle(.secondary) }
+        if let row = item.row {
+          Text(model.groupBy == HistoryWindowController.SortOption.lastPlayed.rawValue ? row.time : row.dateAndTime)
+            .monospaced().foregroundStyle(.secondary)
+        }
       }.width(min: 60, ideal: 145)
     }
     .contextMenu(forSelectionType: String.self) { ids in
       let entries = model.rows(for: ids)
-      let available = entries.contains { $0.state.exists }
+      let available = entries.contains { $0.state?.exists != false }
       Button(NSLocalizedString("history_window.menu.play", comment: "Play")) { play(ids) }
         .disabled(!available)
       if !PlayerCore.nonIdle.isEmpty {
@@ -615,6 +689,44 @@ private struct HistoryTableView: View {
         Button("") { reveal(model.selection) }.keyboardShortcut("l", modifiers: .command)
         Button("") { search() }.keyboardShortcut("f", modifiers: .command)
       }.opacity(0).frame(width: 0, height: 0)
+    }
+  }
+}
+
+private struct HistoryMediaCell: View {
+  @ObservedObject var row: HistoryRow
+  var body: some View {
+    HStack(spacing: 8) {
+      if row.entry.url.isFileURL {
+        Image(nsImage: NSWorkspace.shared.icon(for: UTType(filenameExtension: row.entry.url.pathExtension) ?? .item))
+          .resizable().frame(width: 18, height: 18)
+      } else {
+        Image(systemName: "network").frame(width: 18, height: 18)
+      }
+      VStack(alignment: .leading, spacing: 1) {
+        if let title = row.entry.title {
+          Text(title).lineLimit(1).truncationMode(.middle)
+          Text(row.entry.url.isFileURL ? row.entry.name : row.entry.url.absoluteString)
+            .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+        } else {
+          Text(row.entry.url.isFileURL ? row.entry.name : row.entry.url.absoluteString)
+            .lineLimit(1).truncationMode(.middle)
+        }
+      }
+    }
+    .foregroundStyle(row.state?.exists != false ? Color.primary : Color.secondary)
+  }
+}
+
+private struct HistoryProgressCell: View {
+  @ObservedObject var row: HistoryRow
+  var body: some View {
+    if let progress = row.state?.progress,
+       let ratio = progress / row.entry.duration, ratio.isFinite, row.state?.exists == true {
+      HStack {
+        ProgressView(value: min(max(ratio, 0), 1)).controlSize(.mini)
+        Text(progress.stringRepresentation).monospacedDigit()
+      }
     }
   }
 }
