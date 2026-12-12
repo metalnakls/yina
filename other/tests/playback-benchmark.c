@@ -37,7 +37,7 @@ static mpv_handle *player(const char *dir) {
   const char *options[][2] = {
     {"config","no"}, {"load-scripts","no"}, {"ytdl","no"}, {"vo","null"}, {"ao","null"},
     {"pause","yes"}, {"resume-playback","yes"}, {"watch-later-dir",dir},
-    {"save-position-on-quit","no"}, {"terminal","no"}
+    {"save-position-on-quit","yes"}, {"terminal","no"}
   };
   for (int i = 0; i < sizeof(options)/sizeof(*options); ++i)
     assert(mpv_set_option_string(h, options[i][0], options[i][1]) >= 0);
@@ -73,6 +73,18 @@ int main(int argc, char **argv) {
   assert(mpv_command(h, seek) >= 0);
   restart(h);
   assert(mpv_command(h, save) >= 0);
+  // Mirror the full close -> idle -> quit boundary before reading back.
+  const char *stop[] = {"stop", NULL}, *quit[] = {"quit", NULL};
+  assert(mpv_command(h, stop) >= 0);
+  int idle = 0;
+  double deadline = now() + 10;
+  while (!idle && now() < deadline) {
+    mpv_wait_event(h, 0.02);
+    assert(mpv_get_property(h, "idle-active", MPV_FORMAT_FLAG, &idle) >= 0);
+  }
+  assert(idle);
+  assert(mpv_set_property_string(h, "save-position-on-quit", "no") >= 0);
+  assert(mpv_command(h, quit) >= 0);
   mpv_terminate_destroy(h);
   h = player(argv[1]);
   load(h, argv[2]);
@@ -82,7 +94,7 @@ int main(int argc, char **argv) {
   assert(error >= -1 && error <= 1);
   double t = now(), c = cpu();
   usleep(500000);
-  double idle = 100 * (cpu() - c) / (now() - t);
+  double idleCPU = 100 * (cpu() - c) / (now() - t);
   int paused = 0;
   assert(mpv_set_property(h, "pause", MPV_FORMAT_FLAG, &paused) >= 0);
   t = now(); c = cpu();
@@ -92,6 +104,6 @@ int main(int argc, char **argv) {
   int64_t drops = 0;
   assert(mpv_get_property(h, "frame-drop-count", MPV_FORMAT_INT64, &drops) >= 0);
   printf("engine first restart %.1f ms, mean reload %.1f ms, footprint change after 10 opens %+.2f MiB, resume error %.2f ms, idle CPU %.1f%%, active CPU %.1f%%, null VO drops %lld\n",
-         first, total/10, delta, error, idle, active, (long long)drops);
+         first, total/10, delta, error, idleCPU, active, (long long)drops);
   mpv_terminate_destroy(h);
 }

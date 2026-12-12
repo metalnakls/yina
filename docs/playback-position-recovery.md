@@ -18,6 +18,10 @@ Verification:
 - `python3 other/tests/playback-checkpoint-policy-smoke.py` covers cadence, unchanged pause, seek coalescing, submission retry, file generations, disabled resume, loading guards and EOF cleanup.
 - `python3 other/tests/watch-later-progress-smoke.py` covers comment headers, reordered options, missing files and invalid progress.
 
+## Final writer at quit
+
+After the close checkpoint and stop, the bundled engine can replace the bookmark with an empty file or zero when quitting idle. MPVController waits for confirmation that the engine is idle, disables its automatic exit save for that instance and waits for the reply before quitting. A still-playing engine keeps native saving. The quit acceptance test checks this order. The live test checks the bookmark after process exit and the first position on the next launch.
+
 ## Installation and release checks
 
 Both build scripts run `python3 other/tests/playback-preflight.py build/Build/Products/Release/yina.app` after signing and before replacing an installation or packaging an update. The preflight checks the executable and bundled defaults, links the packaged libmpv, then exercises the production transport, session policies, opening logic and targeted controller fixtures. Failures stop delivery. The generated episodes and bookmarks live in temporary storage.

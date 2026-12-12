@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory(prefix="playback-", dir=derived) as folder:
     run(tmp / "pip-state")
     for name in ("command-resume", "welcome-episode-resume", "welcome-open-io", "media-preparation",
                  "playback-checkpoint-policy", "playback-close-position",
-                 "playback-crash-recovery", "remote-playback-recovery", "pip-transition"):
+                 "playback-crash-recovery", "mpv-quit-acceptance", "remote-playback-recovery", "pip-transition"):
         print("Checking", name, flush=True)
         run(sys.executable, tests / (name + "-smoke.py"), timeout=240)
 print("Playback checks passed")

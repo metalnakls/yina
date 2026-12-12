@@ -1031,8 +1031,30 @@ class MPVController: NSObject {
         guard let self, !self.destructionRequested else { return }
         if error < 0 { self.log("Pending writes failed before quit (\(error))", level: .error) }
         mpv_unobserve_property(self.mpv, 0)
-        self.enqueueQuit()
+        // stop already committed the last frame. An idle libmpv can overwrite
+        // that bookmark with an empty file or start=0 on the subsequent quit.
+        self.asyncClient.get([MPVProperty.idleActive]) { [weak self] values in
+          guard let self, !self.destructionRequested else { return }
+          guard values[MPVProperty.idleActive] as? Bool == true else {
+            self.enqueueQuit()
+            return
+          }
+          self.suppressIdleSaveAndQuit()
+        }
       }
+    }
+  }
+
+  private func suppressIdleSaveAndQuit() {
+    guard !destructionRequested, mpv != nil else { return }
+    asyncClient.set(MPVOption.WatchLater.savePositionOnQuit, .flag(false)) { [weak self] error in
+      guard let self, !self.destructionRequested else { return }
+      if error == MPV_ERROR_EVENT_QUEUE_FULL.rawValue {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.suppressIdleSaveAndQuit() }
+        return
+      }
+      if error < 0 { self.log("Failed to suppress idle save before quit (\(error))", level: .error) }
+      self.enqueueQuit()
     }
   }
 
