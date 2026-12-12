@@ -132,8 +132,12 @@ class AutoFileMatcher {
   private func matchVideoAndSubSeries() throws -> [String: String] {
     // A Levenshtein distance cannot be smaller than the length difference.
     // Keep only each side's closest candidate instead of a full distance matrix.
-    let videos = videosGroupedBySeries.filter { $0.value.count > 2 }
-      .map { (prefix: $0.key, length: $0.key.count) }
+    // Preserve the original traversal order on equal distances. Dictionary.filter
+    // builds a new hash table whose iteration order may differ.
+    let videos = videosGroupedBySeries.compactMap { prefix, files -> (prefix: String, length: Int)? in
+      guard files.count > 2 else { return nil }
+      return (prefix, prefix.count)
+    }
     let subs = subsGroupedBySeries.keys.map { (prefix: $0, length: $0.count) }
     var closestVideoForSub: [String: (prefix: String, distance: UInt)] = [:]
     var closestSubForVideo: [String: (prefix: String, distance: UInt)] = [:]
