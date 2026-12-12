@@ -11,36 +11,6 @@ import Foundation
 extension PlayerCore {
 
   /**
-   Checks whether the path list contains playable file and performs early return if so. Don't use this method for a non-file URL.
-
-   - Parameters:
-     - paths: The list as an array of `String`.
-   - Returns: Whether the path list contains playable file.
-   */
-  func hasPlayableFiles(in paths: [String]) -> Bool {
-    for path in paths {
-      if path.isDirectoryAsPath {
-        // is directory, enumerate its content
-        guard let dirEnumerator = FileManager.default.enumerator(atPath: path) else { return false }
-        while let fileName = dirEnumerator.nextObject() as? String {
-          // ignore hidden files
-          guard !fileName.hasPrefix(".") else { continue }
-          if Utility.playableFileExt.contains(fileName.lowercasedPathExtension) {
-            return true
-          }
-        }
-      } else {
-        // is file, check extension
-        if !Utility.blacklistExt.contains(path.lowercasedPathExtension),
-           !Utility.supportedFileExt[.audio]!.contains(path.lowercasedPathExtension) {
-          return true
-        }
-      }
-    }
-    return false
-  }
-
-  /**
    Returns playable files contained in a URL list. Any non-file URL will be counted directly without further checking.
 
    - Parameters:
@@ -56,14 +26,10 @@ extension PlayerCore {
         continue
       }
       if url.hasDirectoryPath {
-        // is directory
-        // `enumerator(at:includingPropertiesForKeys:)` doesn't work :(
-        guard let dirEnumerator = FileManager.default.enumerator(atPath: url.path) else { return [] }
-        while let fileName = dirEnumerator.nextObject() as? String {
-          guard !fileName.hasPrefix(".") else { continue }
-          if Utility.playableFileExt.contains(fileName.lowercasedPathExtension) {
-            playableFiles.append(url.appendingPathComponent(fileName))
-          }
+        guard let entries = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.isDirectoryKey],
+                                                          options: [.skipsHiddenFiles]) else { continue }
+        for case let file as URL in entries where Utility.playableFileExt.contains(file.pathExtension.lowercased()) {
+          if !file.isExistingDirectory { playableFiles.append(file) }
         }
       } else {
         // is file

@@ -62,9 +62,8 @@ class AutoFileMatcher {
     // group by extension
     for file in files {
       try checkTicket()
-      let fileInfo = FileInfo(file)
-      if let mediaType = Utility.mediaType(forExtension: fileInfo.ext) {
-        filesGroupedByMediaType[mediaType]!.append(fileInfo)
+      if let mediaType = Utility.mediaType(forExtension: file.pathExtension), !file.isExistingDirectory {
+        filesGroupedByMediaType[mediaType]!.append(FileInfo(file))
       }
     }
 
@@ -123,8 +122,8 @@ class AutoFileMatcher {
     var subtitles = filesGroupedByMediaType[.sub]!
     for subDir in subDirs {
       try checkTicket()
-      if let contents = try? fm.contentsOfDirectory(at: subDir, includingPropertiesForKeys: nil, options: searchOptions) {
-        subtitles.append(contentsOf: contents.compactMap { subExts.contains($0.pathExtension.lowercased()) ? FileInfo($0) : nil })
+      if let contents = try? fm.contentsOfDirectory(at: subDir, includingPropertiesForKeys: [.isDirectoryKey], options: searchOptions) {
+        subtitles.append(contentsOf: contents.compactMap { subExts.contains($0.pathExtension.lowercased()) && !$0.isExistingDirectory ? FileInfo($0) : nil })
       }
     }
 

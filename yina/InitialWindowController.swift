@@ -139,10 +139,10 @@ class InitialWindowController: NSWindowController {
                                                           playableExtensions: Set<String>) -> Bool {
     guard let contents = try? FileManager.default.contentsOfDirectory(
       at: folderURL,
-      includingPropertiesForKeys: [.isRegularFileKey],
+      includingPropertiesForKeys: [.isDirectoryKey],
       options: [.skipsHiddenFiles]) else { return false }
     var playableCount = 0
-    for url in contents where playableExtensions.contains(url.pathExtension.lowercased()) {
+    for url in contents where playableExtensions.contains(url.pathExtension.lowercased()) && !url.isExistingDirectory {
       playableCount += 1
       if playableCount == 2 { return true }
     }
@@ -1402,8 +1402,8 @@ private final class WelcomeFolderClassificationCache {
 
     let result: Bool
     if let contents = try? FileManager.default.contentsOfDirectory(
-      at: folderURL, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]) {
-      let playableFiles = contents.filter { playableExtensions.contains($0.pathExtension.lowercased()) }
+      at: folderURL, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) {
+      let playableFiles = contents.filter { playableExtensions.contains($0.pathExtension.lowercased()) && !$0.isExistingDirectory }
       result = ShowFolder.isEpisodeCollection(playableFiles)
     } else {
       return .unavailable
