@@ -22,6 +22,8 @@ Preview cleanup with [other/clean_local_build_artifacts.sh](other/clean_local_bu
 
 [Deployment.xcconfig](Configs/Deployment.xcconfig) uses `VERSION` via `YINA_VERSION` for Sparkle comparison. Local installs append a UTC timestamp only to `MARKETING_VERSION`. Published builds use the release number in both fields. Change [VERSION](VERSION) only on explicit request, in the release commit. Preserve upstream history and provenance. Sparkle releases must increase.
 
-Prepare on `meh` with `other/release.sh --dry-run`. It verifies the ad-hoc signed Release app, creates `yina.zip` and signs the update with the Sparkle Keychain key. Keep `SUFeedURL` and `SUPublicEDKey` in [Info.plist](yina/Info.plist) tied to YINA. Preserve the legacy `yina/dsa_pub.pem` fallback and keep private keys in Keychain or CI secrets.
+For a routine release on `meh`, obtain explicit approval for both push and publication. Push the reviewed commit to `yina/meh` and run [other/release.sh](other/release.sh) once from that commit. It verifies the ad-hoc signed Release app, runs playback checks, signs and verifies `yina.zip` with Sparkle, then tags and publishes the release and deploys the page and feeds through `gh-pages`. Verify the published download matches the signed archive. Separately check that the live `appcast.xml` and `appcast-beta.xml` advertise that version and archive.
 
-After explicit push and release approval, push the reviewed commit to `yina/meh`. Run [other/release.sh](other/release.sh) from that commit to tag, publish and deploy the page and feed through `gh-pages`.
+Use `other/release.sh --dry-run` only for a requested rehearsal, release tooling changes or a specific risk the normal checks would miss. It repeats the build, tests, packaging and signing. Publication recreates the archive.
+
+Keep `SUFeedURL` and `SUPublicEDKey` in [Info.plist](yina/Info.plist) tied to YINA. Preserve the legacy `yina/dsa_pub.pem` fallback and keep private keys in Keychain or CI secrets.
