@@ -101,17 +101,16 @@ class JavascriptAPICore: JavascriptAPI, JavascriptAPICoreExportable {
   }
 
   func getHistory() -> Any {
-    HistoryController.shared.$history.withLock {
-      $0.map { entry in
-        let url = entry.resolvedURL()
-        return [
-          "name": entry.name,
-          "url": url.absoluteString,
-          "date": entry.addedDate,
-          "progress": entry.mpvProgress?.second ?? NSNull(),
-          "duration": entry.duration.second
-        ] as [String: Any]
-      }
+    HistoryController.shared.history.map { original in
+      let entry = original.detachedCopy()
+      let url = entry.resolvedURL()
+      return [
+        "name": entry.name,
+        "url": url.absoluteString,
+        "date": entry.addedDate,
+        "progress": entry.mpvProgress?.second ?? NSNull(),
+        "duration": entry.duration.second
+      ] as [String: Any]
     }
   }
 

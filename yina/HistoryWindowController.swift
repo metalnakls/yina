@@ -53,6 +53,7 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
     let progress: VideoTime?
   }
   private var rowStates: [ObjectIdentifier: RowState] = [:]
+  private var resolvedEntries: [PlaybackHistory] = []
   private var loadGeneration = 0
   private let rowQueue: OperationQueue = {
     let queue = OperationQueue()
@@ -97,7 +98,14 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
     observers.append(NotificationCenter.default.addObserver(
       forName: .yinaHistoryUpdated, object: nil, queue: .main
     ) { [weak self] _ in
-      self?.reloadData()
+      guard let self, self.window?.isVisible == true else { return }
+      self.reloadData()
+    })
+    observers.append(NotificationCenter.default.addObserver(
+      forName: NSWindow.willCloseNotification, object: window, queue: .main
+    ) { [weak self] _ in
+      self?.loadGeneration += 1
+      self?.rowQueue.cancelAllOperations()
     })
 
     window.contentViewController = NSHostingController(rootView: HistoryTableView(
@@ -110,7 +118,12 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
       remove: { [weak self] ids in self?.remove(ids: ids) },
       trash: { [weak self] ids in self?.trash(ids: ids) }
     ))
-    reloadData()
+  }
+
+  override func showWindow(_ sender: Any?) {
+    let wasVisible = window?.isVisible == true
+    super.showWindow(sender)
+    if !wasVisible { reloadData() }
   }
 
   deinit {
@@ -124,45 +137,48 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
   }
 
   func reloadData() {
-    loadRows()
-  }
-
-  private func loadRows() {
     loadGeneration += 1
     let generation = loadGeneration
-    let query = searchToolbarItem?.searchField.stringValue ?? ""
-    let searchBy = searchOption
     rowQueue.cancelAllOperations()
-    rowQueue.addOperation { [weak self] in
-      let entries = HistoryController.shared.$history.withLock { $0.map { $0.detachedCopy() } }
+    let operation = BlockOperation()
+    operation.addExecutionBlock { [weak self, weak operation] in
+      let entries = HistoryController.shared.history
       var rows: [PlaybackHistory] = []
       var states: [ObjectIdentifier: RowState] = [:]
-      for entry in entries {
-        _ = entry.resolvedURL()
-        let text = searchBy == .filename ? entry.name : entry.url.path
-        guard query.isEmpty || text.localizedStandardContains(query) else { continue }
-        let exists = !entry.url.isFileURL || FileManager.default.fileExists(atPath: entry.url.path)
-        let progress = exists ? entry.mpvProgress : nil
-        states[ObjectIdentifier(entry)] = RowState(exists: exists, progress: progress)
+      for original in entries {
+        guard operation?.isCancelled == false else { return }
+        let entry = original.detachedCopy()
+        let url = entry.resolvedURL()
+        guard operation?.isCancelled == false else { return }
+        let exists = !url.isFileURL || FileManager.default.fileExists(atPath: url.path)
+        states[ObjectIdentifier(entry)] = RowState(exists: exists, progress: exists ? entry.mpvProgress : nil)
         rows.append(entry)
       }
       DispatchQueue.main.async { [weak self] in
         guard let self, generation == self.loadGeneration else { return }
+        self.resolvedEntries = rows
         self.rowStates = states
         self.prepareData(fromHistory: rows)
-        self.publishRows()
+        self.filterRows()
       }
     }
+    rowQueue.addOperation(operation)
   }
 
-  private func publishRows() {
-    model.groups = historyDataKeys.map { key in
-      HistoryGroup(id: key, entries: (historyData[key] ?? []).map { entry in
-        HistoryRow(entry: entry, state: rowStates[ObjectIdentifier(entry)]!,
-                   time: getTimeString(from: entry))
-      })
+  private func filterRows() {
+    let query = searchToolbarItem?.searchField.stringValue ?? ""
+    model.groups = historyDataKeys.compactMap { key in
+      let matches = (historyData[key] ?? []).compactMap { entry -> HistoryRow? in
+        if !query.isEmpty {
+          let text = searchOption == .filename ? entry.name : entry.url.path
+          guard text.localizedStandardContains(query) else { return nil }
+        }
+        return HistoryRow(entry: entry, state: rowStates[ObjectIdentifier(entry)]!,
+                          time: getTimeString(from: entry))
+      }
+      return matches.isEmpty ? nil : HistoryGroup(id: key, entries: matches)
     }
-    model.expanded = Set(historyDataKeys)
+    model.expanded = Set(model.groups.map(\.id))
     model.selection = []
   }
 
@@ -179,11 +195,8 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
 
     switch groupBy {
     case .lastPlayed:
-      historyDataKeys.sort { lhs, rhs in
-        let lDate = historyData[lhs]?.map(\.addedDate).max() ?? .distantPast
-        let rDate = historyData[rhs]?.map(\.addedDate).max() ?? .distantPast
-        return lDate > rDate
-      }
+      let latest = historyData.mapValues { $0.lazy.map(\.addedDate).max() ?? .distantPast }
+      historyDataKeys.sort { latest[$0]! > latest[$1]! }
     case .fileLocation:
       historyDataKeys.sort { $0.localizedStandardCompare($1) == .orderedAscending }
     }
@@ -229,7 +242,7 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
   // MARK: - Searching
 
   @objc func searchFieldAction(_ sender: NSSearchField) {
-    loadRows()
+    filterRows()
   }
 
   private func entries(for ids: Set<String>) -> [PlaybackHistory] {
@@ -290,7 +303,7 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
     searchOption = sender.tag == MenuItemTagSearchFilename ? .filename : .fullPath
     sender.menu?.items.forEach { $0.state = .off }
     sender.state = .on
-    loadRows()
+    filterRows()
   }
 
   private func setExpanded(_ shouldExpand: Bool) {
@@ -303,7 +316,8 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
 
   private func setGroupBy(_ value: Int) {
     model.groupBy = SortOption(rawValue: value)?.rawValue ?? SortOption.lastPlayed.rawValue
-    reloadData()
+    prepareData(fromHistory: resolvedEntries)
+    filterRows()
   }
 
   @objc func groupByChangedAction(_ sender: NSMenuItem) {
