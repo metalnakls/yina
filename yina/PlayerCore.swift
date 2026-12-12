@@ -1651,7 +1651,7 @@ class PlayerCore: NSObject {
       duration > 0 {
       percent = percent.clamped(to: 0..<100)
       let target = duration * percent / 100
-      if submitSharedSeek(to: target) { return }
+      if submitSharedSeek(to: target, source: .slider) { return }
       sharedPlaybackControlChanged(.seek(target))
     } else {
       sharedPlaybackControlChanged()
@@ -1659,7 +1659,7 @@ class PlayerCore: NSObject {
     let useExact = forceExact || MainActor.assumeIsolated { sharedShow.requiresExactSharedShowSeek } ||
       Preference.bool(for: .useExactSeek)
     let seekMode = useExact ? "absolute-percent+exact" : "absolute-percent"
-    submitSeek(["seek", String(percent), seekMode])
+    submitSeek(["seek", String(percent), seekMode], source: .slider)
   }
 
   func seek(relativeSecond: Double, option: Preference.SeekOption) {
@@ -1735,15 +1735,15 @@ class PlayerCore: NSObject {
     } else { submitSeek(arguments) }
   }
 
-  private func submitSharedSeek(to position: Double) -> Bool {
+  private func submitSharedSeek(to position: Double, source: PlaybackTransport.SeekSource = .input) -> Bool {
     guard let target = MainActor.assumeIsolated({ sharedShow.boundedLANSeekPosition(position) }) else { return false }
     sharedPlaybackControlChanged(.seek(target))
-    submitSeek(["seek", String(target), "absolute+exact"])
+    submitSeek(["seek", String(target), "absolute+exact"], source: source)
     return true
   }
 
-  private func submitSeek(_ arguments: [String]) {
-    transport.seek(arguments)
+  private func submitSeek(_ arguments: [String], source: PlaybackTransport.SeekSource = .input) {
+    transport.seek(arguments, source: source)
     runTransport()
   }
 

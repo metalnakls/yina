@@ -6,11 +6,13 @@ struct PlaybackTransport {
     let playlistEntry: Int64
   }
 
+  enum SeekSource { case input, slider, replay }
+
   enum Command: Equatable {
     case pause(Bool)
     case load(String)
     case playlist([String])
-    case seek([String], replay: Bool)
+    case seek([String], source: SeekSource)
     case frameStep(backwards: Bool)
     case stop
   }
@@ -149,7 +151,7 @@ struct PlaybackTransport {
     if paused { queue.removeAll(where: \.isReplay) }
     if !paused && eof && isReady &&
         inFlight?.command.isReplay != true && !queue.contains(where: \.isReplay) {
-      queue.append(.seek(["seek", "0", "absolute+exact"], replay: true))
+      queue.append(.seek(["seek", "0", "absolute+exact"], source: .replay))
     }
   }
 
@@ -183,9 +185,14 @@ struct PlaybackTransport {
     queue.append(.playlist(arguments))
   }
 
-  mutating func seek(_ arguments: [String]) {
+  mutating func seek(_ arguments: [String], source: SeekSource = .input) {
     guard state.loaded, phase != .remoteWait else { return }
-    queue.append(.seek(arguments, replay: false))
+    // Only a newer absolute slider target supersedes a pending slider target.
+    // Never cross another command or replace the request already sent to mpv.
+    if source == .slider, case .seek(_, .slider) = queue.last {
+      queue.removeLast()
+    }
+    queue.append(.seek(arguments, source: source))
   }
 
   mutating func frameStep(backwards: Bool) {
@@ -325,14 +332,14 @@ struct PlaybackTransport {
       if !success { return failPlaylist() }
       playlistAwaitingStart = true
       return .accepted
-    case .seek(_, let replay):
+    case .seek(_, let source):
       guard request.media == media else { return .obsolete }
       if success {
         awaitingRestart = request.restart == restartSerial
-        if replay { eof = false }
+        if source == .replay { eof = false }
         return .accepted
       }
-      if replay && requestedPause == false { requestedPause = nil }
+      if source == .replay && requestedPause == false { requestedPause = nil }
       return .seekFailed
     case .frameStep, .stop:
       return .accepted
@@ -402,7 +409,7 @@ private extension PlaybackTransport.Command {
   }
 
   var isReplay: Bool {
-    if case .seek(_, true) = self { return true }
+    if case .seek(_, .replay) = self { return true }
     return false
   }
 

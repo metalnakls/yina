@@ -47,6 +47,7 @@ import Foundation
 
     model.setPaused(false)
     accept(&model, .pause(false))
+    checkSliderBacklog(model)
     model.step(["playlist-next"])
     accept(&model, .pause(true))
     let rejected = request(&model, .playlist(["playlist-next"]))
@@ -69,7 +70,7 @@ import Foundation
     model.observePause(true, media: second)
     model.observeEOF(true)
     model.setPaused(false)
-    let replay = request(&model, .seek(["seek", "0", "absolute+exact"], replay: true))
+    let replay = request(&model, .seek(["seek", "0", "absolute+exact"], source: .replay))
     precondition(model.isSeeking && model.nextRequest() == nil)
     precondition(model.complete(replay, success: true) == .accepted)
     accept(&model, .pause(false))
@@ -77,7 +78,7 @@ import Foundation
     precondition(model.observeRestart(second) && !model.isSeeking && !model.eof)
 
     model.seek(["seek", "5", "relative"])
-    let oldSeek = request(&model, .seek(["seek", "5", "relative"], replay: false))
+    let oldSeek = request(&model, .seek(["seek", "5", "relative"], source: .input))
     model.beginOpen(path: "/third", pauseWhenOpen: true)
     model.submitOpen()
     precondition(!model.isSeeking && model.nextRequest() == nil)
@@ -130,6 +131,46 @@ import Foundation
     precondition(failedGate.complete(failedHold, success: false) == .loadFailed)
     precondition(failedGate.state == .idle && failedGate.nextRequest() == nil, "Never send load after its hold failed")
     print("PASS: ordered requests, startup readiness, pause races, seeks, replacement, playlist rejection and shutdown")
+  }
+
+  private static func checkSliderBacklog(_ initial: PlaybackTransport) {
+    var model = initial
+    func target(_ index: Int) -> [String] { ["seek", String(Double(index) / 2), "absolute-percent+exact"] }
+    model.setHold(.slider, active: true)
+    let pause = request(&model, .pause(true))
+    for index in 1...120 {
+      model.seek(target(index), source: .slider)
+      precondition(model.nextRequest() == nil)
+    }
+    model.setHold(.slider, active: false)
+    precondition(model.complete(pause, success: true) == .accepted)
+    accept(&model, .seek(target(120), source: .slider))
+    accept(&model, .pause(false))
+    precondition(model.nextRequest() == nil && model.observeRestart(first) && !model.isSeeking)
+
+    model.seek(target(1), source: .slider)
+    let inFlight = request(&model, .seek(target(1), source: .slider))
+    model.seek(target(2), source: .slider)
+    model.seek(target(3), source: .slider)
+    let step = ["seek", "5", "relative"]
+    model.seek(step)
+    model.seek(step)
+    model.seek(target(4), source: .slider)
+    model.frameStep(backwards: true)
+    model.seek(target(5), source: .slider)
+    model.seek(target(6), source: .slider)
+    precondition(model.complete(inFlight, success: true) == .accepted)
+    accept(&model, .seek(target(3), source: .slider))
+    accept(&model, .seek(step, source: .input))
+    accept(&model, .seek(step, source: .input))
+    accept(&model, .seek(target(4), source: .slider))
+    accept(&model, .frameStep(backwards: true))
+    accept(&model, .seek(target(6), source: .slider))
+    precondition(model.nextRequest() == nil)
+    model.seek(target(7), source: .slider)
+    precondition(model.fileStarted(second, pauseWhenOpen: false))
+    precondition(!model.isSeeking && model.nextRequest() == nil)
+    print("PASS: 120 drag positions became one exact target before resume. Independent input order preserved.")
   }
 
   private static func request(_ model: inout PlaybackTransport, _ command: PlaybackTransport.Command) -> PlaybackTransport.Request {

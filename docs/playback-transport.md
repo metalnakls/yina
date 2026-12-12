@@ -6,7 +6,11 @@ and EOF. PlayerCore publishes the result to PlaybackInfo and the player's
 observable PlaybackControls. The transport keeps loading until libmpv has loaded metadata
 and the video output has usable geometry, or the file has no selected video.
 
-App transport requests share one reply-driven lane. A manual open or playlist
+App transport requests share one reply-driven lane. The latest absolute slider
+position replaces only an adjacent pending slider position, including a bounded
+Shared Show position. A request already sent to mpv keeps its reply. Relative
+seeks, frame steps, EOF replay and playlist commands preserve their order.
+The last drag target still precedes resume. A manual open or playlist
 step waits for the pause write before asking libmpv to change entries. A failed
 step restores the prior play intent. A seek queued for the old entry is dropped
 when the next entry starts. An EOF replay waits for its rewind command before
