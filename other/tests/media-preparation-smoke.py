@@ -37,7 +37,7 @@ methods = "\n\n".join(
         "  private func invalidateMediaPreparation() {",
     )
 )
-open_media = method(welcome_source, "  private func openMedia(_ url: URL) {")
+open_media = method(welcome_source, "  private func openMedia(_ url: URL, resolve: (() -> URL)? = nil) {")
 
 fixture = f"""
 import Foundation

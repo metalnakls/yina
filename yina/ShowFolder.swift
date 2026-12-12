@@ -115,7 +115,15 @@ struct ShowFolder: Equatable {
       if let dismissedAt = dismissedAtByFolder[folderURL.path], latest.lastPlayedAt <= dismissedAt {
         return nil
       }
-      return ShowFolder(kind: .folder,
+      return episodeCard(folderURL: folderURL, latest: latest)
+    }.sorted { lhs, rhs in
+      if lhs.lastPlayedAt != rhs.lastPlayedAt { return lhs.lastPlayedAt > rhs.lastPlayedAt }
+      return lhs.primaryTitle.localizedStandardCompare(rhs.primaryTitle) == .orderedAscending
+    }
+  }
+
+  private static func episodeCard(folderURL: URL, latest: ShowFolderHistoryItem) -> ShowFolder {
+    return ShowFolder(kind: .folder,
                         folderURL: folderURL,
                         primaryTitle: folderURL.lastPathComponent,
                         resumeURL: latest.url,
@@ -126,9 +134,23 @@ struct ShowFolder: Equatable {
                         position: latest.position,
                         duration: latest.duration,
                         thumbnailCacheName: latest.thumbnailCacheName)
-    }.sorted { lhs, rhs in
-      if lhs.lastPlayedAt != rhs.lastPlayedAt { return lhs.lastPlayedAt > rhs.lastPlayedAt }
-      return lhs.primaryTitle.localizedStandardCompare(rhs.primaryTitle) == .orderedAscending
+  }
+
+  /// Reuse only the classification of known folders. History is newest first.
+  /// Avoid bookmark resolution and path standardization on this first pass.
+  static func restoredCards(_ cached: [ShowFolder], history: [ShowFolderHistoryItem],
+                            dismissals: [String: Date]) -> [ShowFolder] {
+    let folders = Set(cached.filter { $0.kind == .folder }.map(\.identityPath))
+    var seen = Set<String>()
+    return history.enumerated().compactMap { index, item in
+      let folder = item.url.deletingLastPathComponent()
+      let isFolder = folders.contains(folder.path)
+      let identity = isFolder ? folder.path : item.url.path
+      guard seen.insert(identity).inserted,
+            item.lastPlayedAt > (dismissals[identity] ?? .distantPast) else { return nil }
+      if isFolder { return episodeCard(folderURL: folder, latest: item) }
+      guard index == 0, cached.contains(where: { $0.kind == .file && $0.resumeURL == item.url }) else { return nil }
+      return fileCard(url: item.url, latest: item)
     }
   }
 
@@ -144,6 +166,10 @@ struct ShowFolder: Equatable {
     if let dismissedAt = dismissedAtByFolder[url.path], latest.lastPlayedAt <= dismissedAt {
       return nil
     }
+    return fileCard(url: url, latest: latest)
+  }
+
+  private static func fileCard(url: URL, latest: ShowFolderHistoryItem) -> ShowFolder {
     return ShowFolder(kind: .file,
                       folderURL: url.deletingLastPathComponent(),
                       primaryTitle: fileDisplayName(for: latest.url),

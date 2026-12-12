@@ -8,7 +8,9 @@ The welcome controller now owns an explicit showing/closing state. Close clears 
 
 ## Episode resume
 
-The shelf can show its saved snapshot while history refreshes in the background. Mouse and keyboard resume requests wait for that refresh, then resolve the chosen card against current history. The player still reads the episode’s saved timestamp from mpv. `python3 other/tests/welcome-episode-resume-smoke.py` checks the stale-card click.
+On launch and reopen, the shelf uses saved folder identities and the newest matching entries in local playback history. The first card gets its title, target, progress and artwork key together. A dedicated history queue can publish while the availability queue is blocked on a volume. Selecting a card resolves just that entry’s Finder bookmark on the media worker. Full validation handles moved files and newly discovered shows, then saves the shelf. Both passes reject obsolete generations.
+
+Run `python3 other/tests/welcome-episode-resume-smoke.py` for first display, dismissal, selection and renamed media. Run `python3 other/tests/welcome-open-io-smoke.py` for rapid selections while media workers are blocked.
 
 ## Recent files
 

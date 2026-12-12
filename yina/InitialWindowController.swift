@@ -36,6 +36,7 @@ class InitialWindowController: NSWindowController {
   private let emptyStateView = NSStackView()
 
   private let observedPrefKeys: [Preference.Key] = [.themeMaterial]
+  private let historyQueue = DispatchQueue(label: "YINAWelcomeHistory", qos: .userInitiated)
   private let availabilityQueue = DispatchQueue(label: "YINAInitialWindowAvailability", qos: .utility)
   private let artworkQueue = DispatchQueue(label: "YINAInitialWindowArtwork", qos: .utility)
   private let recentDocumentsQueue = DispatchQueue(label: "YINAInitialWindowRecents", qos: .utility)
@@ -66,6 +67,7 @@ class InitialWindowController: NSWindowController {
   private var recentLayoutRevision = 0
   private var showFolders: [ShowFolder] = []
   private var showFolderGeneration: Int?
+  private var unresolvedEpisodes: [URL: PlaybackHistory] = [:]
   private var pendingShowFolderResume: String?
   private var documentIconCache: [String: NSImage] = [:]
   private typealias CachedShowArtwork = (position: Double?, artwork: ShowFolderCardArtwork)
@@ -375,6 +377,8 @@ class InitialWindowController: NSWindowController {
       super.showWindow(sender)
       return
     }
+    // A reused window must not expose its previous episode before history loads.
+    showFolders = []
     isShowingWelcome = true
     joiningRoomID = nil
     joinStatus = nil
@@ -533,99 +537,114 @@ class InitialWindowController: NSWindowController {
     }
   }
 
-  private func reloadShowFolders() {
+  private func reloadShowFolders(cachedCards: [ShowFolder]) {
     let generation = coordinator.currentGeneration
-    availabilityQueue.async { [weak self] in
+    historyQueue.async { [weak self] in
       guard let self else { return }
       let now = Date()
       let cutoffDate = now.addingTimeInterval(-ShowFolder.inactivityInterval)
-      let lastURL = Preference.url(for: .iinaLastPlayedFilePath)?.standardizedFileURL
+      let history: [PlaybackHistory] = HistoryController.shared.$history.withLock { entries in
+        entries.lazy.filter { $0.addedDate >= cutoffDate }
+          .prefix(Self.maximumShowFolderCount).map { $0.detachedCopy() }
+      }
+      let lastURL = Preference.url(for: .iinaLastPlayedFilePath)
       let lastPosition = Preference.double(for: .iinaLastPlayedFilePosition)
-      let history = HistoryController.shared.$history.withLock { $0.map { $0.detachedCopy() } }
-      let historyItems: [ShowFolderHistoryItem] = history.lazy
-          .filter { $0.addedDate >= cutoffDate }
-          .prefix(Self.maximumShowFolderCount)
-          .compactMap { entry in
-            let resolvedURL = entry.resolvedURL()
-            guard resolvedURL.isFileURL,
-                  Utility.playableFileExt.contains(resolvedURL.pathExtension.lowercased()) else { return nil }
-            let url = resolvedURL.standardizedFileURL
-            let position = entry.mpvProgress?.second ??
-              (url == lastURL && lastPosition > 0 ? lastPosition : 0)
-            return ShowFolderHistoryItem(url: url,
-                                         lastPlayedAt: entry.addedDate,
-                                         position: position,
-                                         duration: entry.duration.second,
-                                         thumbnailCacheName: entry.mpvMd5)
-          }
       let dismissals = ShowFolderDismissalStore.dismissedAtByFolder()
       let cachedFolderPaths = ShowFolderSnapshotStore.load()
-      let excludedContainerPaths = Self.nonShowContainerPaths()
-      let historyGroupedPaths = ShowFolder.groupedFolderPaths(from: historyItems,
-                                                              volumeRootPaths: excludedContainerPaths)
-      let candidateFolders = Dictionary(grouping: historyItems) {
-        $0.url.deletingLastPathComponent().standardizedFileURL.path
-      }.compactMap { path, _ in
-        excludedContainerPaths.contains(path) ? nil : URL(fileURLWithPath: path, isDirectory: true)
-      }
-      let playableExtensions = Set(Utility.playableFileExt)
-      var folderPaths = historyGroupedPaths
-      for folderURL in candidateFolders {
-        switch self.folderClassificationCache.classification(of: folderURL,
-                                                              playableExtensions: playableExtensions) {
-        case .show:
-          folderPaths.insert(folderURL.standardizedFileURL.path)
-        case .unavailable where cachedFolderPaths.contains(folderURL.standardizedFileURL.path):
-          // A persisted card is proof that this was a real show folder while
-          // the volume was reachable. Rebuild it from current history so its
-          // progress and episode remain current, but keep it glass-only until
-          // the source can be validated again.
-          folderPaths.insert(folderURL.standardizedFileURL.path)
-        case .notShow, .unavailable:
-          break
+      let items: @Sendable (Bool) -> [ShowFolderHistoryItem] = { resolving in
+        history.compactMap { entry in
+          let url = resolving ? entry.resolvedURL().standardizedFileURL : entry.url
+          guard url.isFileURL, Utility.playableFileExt.contains(url.pathExtension.lowercased()) else { return nil }
+          let position = entry.mpvProgress?.second ?? (url == lastURL && lastPosition > 0 ? lastPosition : 0)
+          return ShowFolderHistoryItem(url: url, lastPlayedAt: entry.addedDate, position: position,
+                                       duration: entry.duration.second, thumbnailCacheName: entry.mpvMd5)
         }
       }
 
-      var cards = ShowFolder.make(from: historyItems,
-                                  folderPaths: folderPaths,
-                                  dismissedAtByFolder: dismissals,
-                                  volumeRootPaths: excludedContainerPaths)
-      if let latestFile = ShowFolder.makeLatestFile(from: historyItems,
-                                                    excludingFolderPaths: folderPaths,
-                                                    dismissedAtByFolder: dismissals) {
-        cards.append(latestFile)
+      if !cachedCards.isEmpty {
+        let early = ShowFolder.restoredCards(cachedCards, history: items(false), dismissals: dismissals)
+        let entries = Dictionary(history.map { ($0.url, $0.detachedCopy()) }, uniquingKeysWith: { first, _ in first })
+        DispatchQueue.main.async { [weak self] in
+          guard let self, self.coordinator.isCurrent(generation) else { return }
+          self.unresolvedEpisodes = entries
+          self.publishShelf(early, generation: generation, validated: false)
+        }
       }
-      cards.sort { lhs, rhs in
-        if lhs.lastPlayedAt != rhs.lastPlayedAt { return lhs.lastPlayedAt > rhs.lastPlayedAt }
-        return lhs.primaryTitle.localizedStandardCompare(rhs.primaryTitle) == .orderedAscending
-      }
-      cards = Array(cards.prefix(Self.maximumShowFolderCount))
-
-      DispatchQueue.main.async { [weak self] in
-        guard let self, self.coordinator.isCurrent(generation) else { return }
-        self.displayShowFolders(cards, saveSnapshot: true)
-        self.showFolderGeneration = generation
-        if let identity = self.pendingShowFolderResume {
-          self.pendingShowFolderResume = nil
-          if let token = self.pendingMediaPreparationToken, let player = self.player {
-            self.pendingMediaPreparationToken = nil
-            if !cards.contains(where: { $0.identityPath == identity }) {
-              player.abandonMediaPreparation(token)
-            } else if player.completeMediaPreparation(token) {
-              self.resumeShowFolder(identity: identity)
-            }
+      self.availabilityQueue.async { [weak self] in
+        guard let self else { return }
+        let historyItems = items(true)
+        let excludedContainerPaths = Self.nonShowContainerPaths()
+        let historyGroupedPaths = ShowFolder.groupedFolderPaths(from: historyItems,
+                                                                volumeRootPaths: excludedContainerPaths)
+        let candidateFolders = Set(historyItems.map { $0.url.deletingLastPathComponent() })
+          .filter { !excludedContainerPaths.contains($0.path) && !historyGroupedPaths.contains($0.path) }
+        let playableExtensions = Set(Utility.playableFileExt)
+        var folderPaths = historyGroupedPaths
+        for folderURL in candidateFolders {
+          switch self.folderClassificationCache.classification(of: folderURL,
+                                                                playableExtensions: playableExtensions) {
+          case .show:
+            folderPaths.insert(folderURL.standardizedFileURL.path)
+          case .unavailable where cachedFolderPaths.contains(folderURL.standardizedFileURL.path):
+            // A persisted card is proof that this was a real show folder while
+            // the volume was reachable. Rebuild it from current history so its
+            // progress and episode remain current, but keep it glass-only until
+            // the source can be validated again.
+            folderPaths.insert(folderURL.standardizedFileURL.path)
+          case .notShow, .unavailable:
+            break
           }
         }
-        self.reloadRecents()
 
-        // Publish the stable shelf before doing any thumbnail I/O or image
-        // processing. The serial utility queue then fills these existing
-        // cards; it never changes their count or geometry.
-        let cachedArtwork = self.showFolderArtworkCache
-        self.artworkQueue.async { [weak self] in
-          self?.loadShowFolderArtwork(for: cards, generation: generation, cachedArtwork: cachedArtwork)
+        var cards = ShowFolder.make(from: historyItems,
+                                    folderPaths: folderPaths,
+                                    dismissedAtByFolder: dismissals,
+                                    volumeRootPaths: excludedContainerPaths)
+        if let latestFile = ShowFolder.makeLatestFile(from: historyItems,
+                                                      excludingFolderPaths: folderPaths,
+                                                      dismissedAtByFolder: dismissals) {
+          cards.append(latestFile)
+        }
+        cards.sort { lhs, rhs in
+          if lhs.lastPlayedAt != rhs.lastPlayedAt { return lhs.lastPlayedAt > rhs.lastPlayedAt }
+          return lhs.primaryTitle.localizedStandardCompare(rhs.primaryTitle) == .orderedAscending
+        }
+        cards = Array(cards.prefix(Self.maximumShowFolderCount))
+
+        DispatchQueue.main.async { [weak self] in
+          guard let self, self.coordinator.isCurrent(generation) else { return }
+          self.unresolvedEpisodes.removeAll()
+          self.publishShelf(cards, generation: generation, validated: true)
         }
       }
+    }
+  }
+
+  private func publishShelf(_ cards: [ShowFolder], generation: Int, validated: Bool) {
+    let needsArtwork = cards != showFolders || showFolderGeneration != generation
+    if cards != showFolders { displayShowFolders(cards) }
+    if validated { ShowFolderSnapshotStore.save(cards) }
+    self.showFolderGeneration = generation
+    if let identity = self.pendingShowFolderResume {
+      self.pendingShowFolderResume = nil
+      if let token = self.pendingMediaPreparationToken, let player = self.player {
+        self.pendingMediaPreparationToken = nil
+        if !cards.contains(where: { $0.identityPath == identity }) {
+          player.abandonMediaPreparation(token)
+        } else if player.completeMediaPreparation(token) {
+          self.resumeShowFolder(identity: identity)
+        }
+      }
+    }
+    if validated { reloadRecents() }
+    guard needsArtwork else { return }
+
+    // Publish the stable shelf before doing any thumbnail I/O or image
+    // processing. The serial utility queue then fills these existing
+    // cards; it never changes their count or geometry.
+    let cachedArtwork = self.showFolderArtworkCache
+    self.artworkQueue.async { [weak self] in
+      self?.loadShowFolderArtwork(for: cards, generation: generation, cachedArtwork: cachedArtwork)
     }
   }
 
@@ -705,7 +724,7 @@ class InitialWindowController: NSWindowController {
   }
 
   private func resumeShowFolder(identity: String) {
-    // A snapshot can be visible before playback history has refreshed the card.
+    // A history change can invalidate a visible card while a click is in flight.
     guard showFolderGeneration == coordinator.currentGeneration else {
       guard let card = showFolders.first(where: { $0.identityPath == identity }) else { return }
       pendingShowFolderResume = identity
@@ -713,10 +732,11 @@ class InitialWindowController: NSWindowController {
       return
     }
     guard let show = showFolders.first(where: { $0.identityPath == identity }) else { return }
-    openMedia(show.resumeURL)
+    let entry = unresolvedEpisodes[show.resumeURL]?.detachedCopy()
+    openMedia(show.resumeURL, resolve: { entry?.resolvedURL() ?? show.resumeURL })
   }
 
-  private func openMedia(_ url: URL) {
+  private func openMedia(_ url: URL, resolve: (() -> URL)? = nil) {
     pendingShowFolderResume = nil
     openRequestGeneration &+= 1
     let generation = openRequestGeneration
@@ -729,7 +749,7 @@ class InitialWindowController: NSWindowController {
       DispatchQueue.main.async { player?.abandonMediaPreparation(token) }
     }
     operation.addExecutionBlock { [weak self, weak operation] in
-      let media = operation?.isCancelled == false ? player.prepareWelcomeMedia(url) : nil
+      let media = operation?.isCancelled == false ? player.prepareWelcomeMedia(resolve?() ?? url) : nil
       // The queue may release a finished operation before this main callback
       // runs. Record cancellation while the execution block still owns it;
       // generation, window, and player-token checks handle later cancellation.
@@ -800,22 +820,13 @@ class InitialWindowController: NSWindowController {
 
   private func reloadData(restoringSnapshot: Bool = false) {
     coordinator.invalidate()
-    if restoringSnapshot { restoreWelcomeSnapshot() }
-    reloadShowFolders()
+    let cachedCards = restoringSnapshot ? restoreWelcomeSnapshot() :
+      (showFolders.isEmpty ? ShowFolderSnapshotStore.loadCards() : showFolders)
+    reloadShowFolders(cachedCards: cachedCards)
   }
 
-  private func restoreWelcomeSnapshot() {
-    let cachedCards = showFolders.isEmpty ? ShowFolderSnapshotStore.loadCards() : []
-    if !cachedCards.isEmpty {
-      displayShowFolders(cachedCards, saveSnapshot: false)
-      let generation = coordinator.currentGeneration
-      let cachedArtwork = showFolderArtworkCache
-      artworkQueue.async { [weak self] in
-        self?.loadShowFolderArtwork(for: cachedCards, generation: generation, cachedArtwork: cachedArtwork)
-      }
-    }
-
-    let cardsForExclusion = cachedCards.isEmpty ? showFolders : cachedCards
+  private func restoreWelcomeSnapshot() -> [ShowFolder] {
+    let cardsForExclusion = ShowFolderSnapshotStore.loadCards()
     let collapsedFolderPaths = Set(cardsForExclusion.compactMap {
       $0.kind == .folder ? $0.folderURL.path : nil
     })
@@ -829,25 +840,23 @@ class InitialWindowController: NSWindowController {
       }
       return !collapsedDocumentIdentities.contains(documentIdentity(url)) && WelcomeRecentDismissals.dates[documentIdentity(url)] == nil
     } : []
-    guard !cachedURLs.isEmpty else { return }
+    guard !cachedURLs.isEmpty else { return cardsForExclusion }
     recentDocuments = cachedURLs.prefix(Self.maximumRecentDocumentCount).map {
       RecentDocument(url: $0, isAvailable: true)
     }
     publishRecentItems()
     updateRecentLayout()
     updateEmptyState()
+    return cardsForExclusion
   }
 
-  private func displayShowFolders(_ cards: [ShowFolder], saveSnapshot: Bool) {
+  private func displayShowFolders(_ cards: [ShowFolder]) {
     let previousCardIdentities = showFolders.map(\.identityPath)
     let cardIdentities = cards.map(\.identityPath)
     showFolders = cards
     for (identity, request) in artworkRequests where !cards.contains(where: { $0.identityPath == identity && request.matches($0) }) {
       request.cancel()
       artworkRequests.removeValue(forKey: identity)
-    }
-    if saveSnapshot {
-      ShowFolderSnapshotStore.save(cards)
     }
     showFolderShelf.reload(shows: cards,
                            target: self,

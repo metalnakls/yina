@@ -32,6 +32,10 @@ let shows=(0..<3).map { index in
  resumeURL:URL(string:"file://"+root+"/episode-"+String(index)+".mp4")!,
  secondaryTitle:"Fixture",lastPlayedAt:Date(),position:1,duration:10,thumbnailCacheName:"fixture")
 }
+let entries = shows.map {
+ ShowFolderHistoryItem(url: $0.resumeURL, lastPlayedAt: $0.lastPlayedAt, position: 2,
+                       duration: $0.duration, thumbnailCacheName: $0.thumbnailCacheName)
+}
 let probe=Probe()
 begin()
 let start=Date()
@@ -39,6 +43,7 @@ let start=Date()
 // keyboard selection, artwork publication and snapshot updates.
 for _ in 0..<3 {
  for show in shows { _=show.identityPath;_=probe.documentIdentity(show.resumeURL) }
+ precondition(ShowFolder.restoredCards(shows, history: entries, dismissals: [:]).first?.position == 2)
  ShowFolderSnapshotStore.save(shows)
 }
 let calls=end();let elapsed=Date().timeIntervalSince(start)
