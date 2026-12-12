@@ -30,7 +30,9 @@ class ThumbnailPeekView: NSView {
 
   override var isHidden: Bool {
     didSet {
-      if isHidden {
+      // The window hides this view on every mouse move outside the timeline.
+      // A pending first frame still needs cancellation while the view is hidden.
+      if isHidden && (!oldValue || previewSeconds != nil) {
         previewGeneration &+= 1
         previewSeconds = nil
         previewRenderer?.cancel()

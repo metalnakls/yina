@@ -15,6 +15,7 @@ assert "OSCTimelineGeometry.previewSeconds(fraction: fraction" in hover and "ren
 
 # Replace only the display surface. Keep the real event loop, cancellation, property queries and seeks.
 source = (repo / "yina/ThumbnailPeekView.swift").read_text()
+visibility = source[source.index("  override var isHidden:"):source.index("  func renderPreview(")]
 worker = source[source.index("final class MPVPreviewRenderer"):source.rindex("#endif")]
 worker = worker[:worker.index("      var metal =")] + """      let result = preview_create(&context, core)
 """ + worker[worker.index("      guard result >= 0 else { close(); return false }"):]
@@ -40,6 +41,28 @@ static inline int preview_render(mpv_render_context *context) {
 }
 '''
 probe = r'''
+final class CleanupCounter {
+  var count = 0
+  func cancel() { count += 1 }
+}
+final class Preview: NSView {
+  let previewRenderer: CleanupCounter? = CleanupCounter()
+  var previewGeneration: UInt64 = 0
+  var previewSeconds: Double?
+  // VISIBILITY
+}
+let preview = Preview()
+preview.isHidden = true
+let initial = preview.previewRenderer!.count
+for _ in 0..<1000 { preview.isHidden = true }
+precondition(preview.previewRenderer!.count == initial)
+preview.previewSeconds = 12
+preview.isHidden = true
+precondition(preview.previewSeconds == nil && preview.previewRenderer!.count == initial + 1)
+preview.isHidden = false
+preview.isHidden = true
+precondition(preview.previewRenderer!.count == initial + 2)
+print("PASS: 1000 hidden events schedule no cleanup, pending and visible previews cancel once")
 let renderer = MPVPreviewRenderer(layer: CAMetalLayer())
 func check(_ seconds: Double, success: Bool = true) {
   let done = DispatchSemaphore(value: 0)
@@ -74,7 +97,7 @@ with tempfile.TemporaryDirectory(prefix="yina-hover-") as tmp:
     video.write_bytes(b"YUV4MPEG2 W64 H36 F24:1 Ip A1:1 C420jpeg\n" +
                       (b"FRAME\n" + bytes([128]) * (64 * 36 * 3 // 2)) * 240)
     (root / "preview.h").write_text(header)
-    (root / "main.swift").write_text("import AppKit\n" + geometry + worker + probe)
+    (root / "main.swift").write_text("import AppKit\n" + geometry + worker + probe.replace("// VISIBILITY", visibility))
     subprocess.run(["xcrun", "swiftc", "-module-cache-path", os.environ.get("SWIFT_MODULE_CACHE_PATH", str(root / "modules")),
                     "-I", str(repo / "deps/include"), "-import-objc-header", str(root / "preview.h"),
                     str(root / "main.swift"), str(repo / "deps/lib/libmpv.2.dylib"),

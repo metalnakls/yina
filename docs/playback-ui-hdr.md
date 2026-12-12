@@ -36,6 +36,8 @@ send seek and scrub-hold actions to `PlayerCore`. Both timeline hosts use
 The thumb and A–B markers use percentages (0–100). The tooltip can show the
 full duration while the thumbnail requests a frame before EOF. The paused
 decoder checks the position once after restart and rejects a mismatched frame.
+Leaving the timeline cancels a visible or pending preview once. Further mouse
+movement outside the timeline leaves the decoder’s idle cleanup deadline alone.
 Run `python3 other/tests/timeline-preview-smoke.py` for hover times and
 windowless libmpv rendering, `python3 other/tests/osc-button-color-smoke.py` for the
 SwiftUI row and `python3 other/tests/timeline-style-smoke.py` for AppKit tracking.
