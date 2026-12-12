@@ -27,7 +27,7 @@
     "pauseWhenMinimized": true,
     "quitWhenNoOpenedWindow": true,
     "rightClickAction": 4,
-    "secPrefech": 8200,
+    "secPrefech": 60,
     "showChapterPos": true,
     "showOSCVolumeControls": false,
     "showRemainingTime": true,

@@ -19,7 +19,7 @@
 	<key>controlBarToolbarButtons</key>
 	<array/>
 	<key>defaultCacheSize</key>
-	<integer>1804800</integer>
+	<integer>153600</integer>
 	<key>disablePlaySliderScrolling</key>
 	<true/>
 	<key>disableVolumeSliderScrolling</key>
@@ -87,7 +87,7 @@
 	<key>screenshotCopyToClipboard</key>
 	<true/>
 	<key>secPrefech</key>
-	<integer>8200</integer>
+	<integer>60</integer>
 	<key>secondarySubOverrideLevel</key>
 	<integer>1</integer>
 	<key>showChapterPos</key>

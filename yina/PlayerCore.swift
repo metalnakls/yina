@@ -1063,6 +1063,7 @@ class PlayerCore: NSObject {
       .set(MPVOption.Cache.cacheOnDisk, .flag(false)),
       .set(MPVOption.Window.forceWindow, .string("immediate"))
     ]
+    if let readAhead = mpv.readAheadAction() { options.append(readAhead) }
     if Preference.bool(for: .autoRepeat) {
       let loopMode = Preference.DefaultRepeatMode(rawValue: Preference.integer(for: .defaultRepeatMode))
       options.append(contentsOf: loopModeActions(loopMode == .file ? .file : .playlist))
@@ -3133,6 +3134,7 @@ class PlayerCore: NSObject {
     if let target = remoteRecovery.target, target.url != url { cancelRemotePlaybackRecovery() }
     let previousURL = info.currentURL
     let wasRemoteFile = info.isRemoteFile
+    let wasRemotePlayback = info.isRemotePlayback
     playbackCheckpoint.reset()
     info.pausedForCache = false
     cachedRemaining = nil
@@ -3166,14 +3168,18 @@ class PlayerCore: NSObject {
         DispatchQueue.global(qos: .utility).async { [weak self] in
           let remote = (try? url.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal) == false
           DispatchQueue.main.async {
-            guard let self, self.info.currentURL == url, self.info.state.active,
+            guard let self, self.transport.media == identity, self.info.currentURL == url, self.info.state.active,
                   !self.isWaitingForRemoteMedia else { return }
             self.info.isRemoteFile = remote
+            if remote { self.mpv.refreshReadAhead() }
             self.refreshSyncUITimer()
           }
         }
       }
     }
+
+    // Playlist advances can bypass prepareWindowLoad and cross storage types.
+    if wasRemotePlayback != info.isRemotePlayback { mpv.refreshReadAhead() }
 
     // Invalidate the previous folder scan immediately when playback switches files.
     $backgroundQueueTicket.withLock { $0 += 1 }

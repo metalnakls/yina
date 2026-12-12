@@ -14,6 +14,22 @@ import os.log
 fileprivate let yes_str = "yes"
 fileprivate let no_str = "no"
 
+/// mpv stops reading ahead at the first limit it reaches. Apply the bounds
+/// to saved values too, without migrating or rewriting a user's profile.
+enum PlaybackCacheBudget {
+  static let maximumKiB = 150 * 1024
+  static let localSeconds = 30
+  static let remoteSeconds = 60
+
+  static func forwardKiB(_ preferred: Int) -> Int {
+    min(max(preferred, 0), maximumKiB)
+  }
+
+  static func seconds(_ preferred: Int, remote: Bool) -> Int {
+    min(max(preferred, 0), remote ? remoteSeconds : localSeconds)
+  }
+}
+
 /// Change this variable to adjust mpv log level.
 ///
 /// Available levels:
@@ -641,9 +657,12 @@ class MPVController: NSObject {
                   verboseIfDefault: true)
     setUserOption(PK.defaultCacheSize, type: .other, forName: MPVOption.Demuxer.demuxerMaxBytes,
                   verboseIfDefault: true) { key in
-      return "\(Preference.integer(for: key))KiB"
+      return "\(PlaybackCacheBudget.forwardKiB(Preference.integer(for: key)))KiB"
     }
-    setUserOption(PK.secPrefech, type: .int, forName: MPVOption.Cache.cacheSecs, verboseIfDefault: true)
+    setUserOption(PK.secPrefech, type: .other, forName: MPVOption.Cache.cacheSecs,
+                  verboseIfDefault: true) { [weak self] _ in
+      self.map { String($0.readAheadSeconds) }
+    }
 
     setUserOption(PK.userAgent, type: .other, forName: MPVOption.Network.userAgent,
                   verboseIfDefault: true) { key in
@@ -804,6 +823,21 @@ class MPVController: NSObject {
         self.finishInitialization(true)
       }
     }
+  }
+
+  private var readAheadSeconds: Int {
+    PlaybackCacheBudget.seconds(Preference.integer(for: .secPrefech), remote: player.info.isRemotePlayback)
+  }
+
+  /// Explicit mpv settings take precedence over YINA's source-dependent defaults.
+  func readAheadAction() -> MPVAsyncClient.Action? {
+    guard Preference.bool(for: .enableCache), !userOptionsContains(MPVOption.Cache.cacheSecs),
+          !(Preference.bool(for: .enableAdvancedSettings) && Preference.bool(for: .useUserDefinedConfDir)) else { return nil }
+    return .set(MPVOption.Cache.cacheSecs, .double(Double(readAheadSeconds)))
+  }
+
+  func refreshReadAhead() {
+    if let action = readAheadAction() { performOrdered([action]) }
   }
 
   /// Reapplies global subtitle preferences after mpv restores a legacy watch-later file.
@@ -2132,6 +2166,11 @@ class MPVController: NSObject {
     guard !(change?[NSKeyValueChangeKey.oldKey] is NSNull) else { return }
 
     guard let keyPath else { return }
+    if keyPath == PK.secPrefech.rawValue {
+      DispatchQueue.main.async { [weak self] in self?.refreshReadAhead() }
+      return
+    }
+    if keyPath == PK.defaultCacheSize.rawValue, userOptionsContains(MPVOption.Demuxer.demuxerMaxBytes) { return }
     if keyPath == Preference.Key.subStyle.rawValue {
       // Handled here rather than through `optionObservers` because a style spans many options.
       // `push` leaves `subStyle` untouched, so this cannot re-trigger itself.

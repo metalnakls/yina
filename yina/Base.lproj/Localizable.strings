@@ -754,7 +754,7 @@
 "settings.enableCache.label" = "Prefetch and buffer network data";
 "settings.httpProxy.desc" = "Requires restarting yina to take effect.";
 "settings.httpProxy.label" = "HTTP proxy";
-"settings.secPrefech.desc" = "Default: 36,000";
+"settings.secPrefech.desc" = "Default: 30 seconds for local files, 60 for streams and network shares";
 "settings.secPrefech.label" = "Seconds to prefetch";
 "settings.showBufferingThrobber.label" = "Show throbber when buffering";
 "settings.showSeekingThrobber.label" = "Show throbber when seeking";

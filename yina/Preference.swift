@@ -1240,10 +1240,10 @@ struct Preference {
     .autoSearchThreshold: 20,
 
     .enableCache: true,
-    .defaultCacheSize: 153600,
+    .defaultCacheSize: PlaybackCacheBudget.maximumKiB,
     .cachePauseInitial: false,
     .cachePauseWait: Float(1),
-    .secPrefech: 36000,
+    .secPrefech: PlaybackCacheBudget.remoteSeconds,
     .showBufferingThrobber: true,
     .showSeekingThrobber: true,
     .userAgent: "",
