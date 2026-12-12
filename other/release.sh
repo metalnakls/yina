@@ -192,6 +192,9 @@ APPCAST="$RELEASE_OUT/appcast.xml"
 "$SCRIPT_DIR/write_appcast.sh" "$APPCAST" "$ENCLOSURE_URL" "$VERSION" "$SIGNATURE" "$ARCHIVE"
 
 if [ "$DRY_RUN" -eq 1 ]; then
+  if git rev-parse --verify --quiet "refs/remotes/$REMOTE/gh-pages" >/dev/null; then
+    "$SCRIPT_DIR/publish_appcast.sh" --dry-run "$APPCAST" "$RELEASE_OUT" "$REMOTE"
+  fi
   echo
   echo "Dry run complete. Nothing was published."
   echo "  version:   $VERSION"
@@ -203,10 +206,11 @@ fi
 
 echo "==> Tagging $TAG"
 wait_for_even_git_minute
-GIT_TAG_DATE="$(nearest_even_git_timestamp)"
+GIT_TAG_DATE="$(TZ=Europe/Moscow date '+%Y-%m-%dT%H:%M:00%z')"
 GIT_AUTHOR_DATE="$GIT_TAG_DATE" GIT_COMMITTER_DATE="$GIT_TAG_DATE" git tag -a "$TAG" -m "yina $VERSION"
 
 echo "==> Pushing tag"
+wait_for_even_git_minute
 git push "$REMOTE" "$TAG"
 
 echo "==> Publishing release"
