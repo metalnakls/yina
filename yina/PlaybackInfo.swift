@@ -164,10 +164,6 @@ class PlaybackInfo {
 
   // cache related
   var pausedForCache: Bool = false
-  var cacheUsed: Int = 0
-  var cacheSpeed: Int = 0
-  var cacheTime: Int = 0
-  var bufferingState: Int = 0
 
   var audioTracks: [MPVTrack] = []
   var videoTracks: [MPVTrack] = []

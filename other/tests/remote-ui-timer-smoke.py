@@ -32,7 +32,7 @@ struct DurationDisplayTextField { static var precision = 0 }
 struct AppData { static let syncTimeInterval = 0.1; static let syncTimePreciseInterval = 0.04 }
 class Probe: NSObject {
   var info = Info(); var mainWindow = Window(); var isInMiniPlayer = false // Historical baseline only.
-  var syncUITimer: Timer?; var networkBufferTimer: Timer?
+  var syncUITimer: Timer?
   let subsystem = "test"
   var ui = 0; var cache = 0; var lastCache = 0.0
   func updateNetworkStreamCacheState() {
@@ -55,7 +55,7 @@ for precision in [0, 2] {
   run(1.22)
   let hiddenUI = p.ui - initialUI
   print("COMPARISON precision=\(precision) hidden UI ticks=\(hiddenUI) cache checks=\(p.cache)")
-  if !BASELINE { precondition(hiddenUI == 0 && p.cache >= 2 && p.cache <= 3) }
+  if !BASELINE { precondition(hiddenUI == 0 && p.cache == 0) }
   p.mainWindow.shown = true
   p.refreshSyncUITimer()
   let shownUI = p.ui
@@ -71,7 +71,7 @@ for precision in [0, 2] {
   p.info.state = .playing
   p.refreshSyncUITimer()
   run(0.55)
-  precondition(p.cache > pausedCache)
+  if !BASELINE { precondition(p.cache == 0) }
   p.info.isRemotePlayback = false
   p.refreshSyncUITimer()
   let localCache = p.cache
@@ -79,7 +79,7 @@ for precision in [0, 2] {
   precondition(p.cache == localCache)
   p.info.state = .stopped
   p.refreshSyncUITimer()
-  precondition(p.syncUITimer?.isValid != true && p.networkBufferTimer?.isValid != true)
+  precondition(p.syncUITimer?.isValid != true)
 }
 print("PASS: hidden/visible, precision, pause/resume, local playback and shutdown timer lifecycle")
 '''
@@ -89,7 +89,10 @@ with tempfile.TemporaryDirectory(prefix='yina-remote-timer-') as directory:
         source = subprocess.check_output(['git', 'show', '55673db4:yina/PlayerCore.swift'], cwd=repo, text=True) if baseline else (repo / 'yina/PlayerCore.swift').read_text()
         code = base + method(source, 'refreshSyncUITimer')
         if not baseline:
-            code += '\n' + method(source, 'refreshNetworkBufferTimer')
+            assert "networkBufferTimer" not in source
+            assert "updateNetworkStreamCacheState" not in source
+            assert "info.pausedForCache = cachePaused" in method(source, "updateObservedPlayback")
+            assert "MPVProperty.pausedForCache: MPV_FORMAT_FLAG" in (repo / "yina/MPVController.swift").read_text()
         code += main + extensions[start:end]
         code = code.replace('BASELINE', 'true' if baseline else 'false')
         swift = root / 'main.swift'; swift.write_text(code)

@@ -382,7 +382,6 @@ class PlayerCore: NSObject {
   lazy var info: PlaybackInfo = PlaybackInfo(self)
 
   var syncUITimer: Timer?
-  private var networkBufferTimer: Timer?
   @MainActor lazy var sharedShow = SharedShowSession(player: self)
 
   func sharedPlaybackControlChanged(_ intent: SharedShowSession.ControlIntent = .other) {
@@ -3134,6 +3133,7 @@ class PlayerCore: NSObject {
     let previousURL = info.currentURL
     let wasRemoteFile = info.isRemoteFile
     playbackCheckpoint.reset()
+    info.pausedForCache = false
     cachedRemaining = nil
     cachedScaledRemaining = nil
     applyMusicMetadata([:])
@@ -3275,7 +3275,7 @@ class PlayerCore: NSObject {
 
   private static let fileLoadedProperties = trackProperties + musicMetadataProperties + [
     MPVProperty.width, MPVProperty.height, MPVProperty.dwidth, MPVProperty.dheight,
-    MPVProperty.duration, MPVProperty.timePos, MPVProperty.timeRemainingFull,
+    MPVProperty.duration, MPVProperty.timePos, MPVProperty.pausedForCache, MPVProperty.timeRemainingFull,
     MPVProperty.playtimeRemainingFull, MPVProperty.path, MPVProperty.playlist,
     MPVProperty.chapter, MPVProperty.chapterList, MPVProperty.voConfigured,
     MPVProperty.videoParamsRotate, MPVOption.Video.videoRotate,
@@ -3286,6 +3286,7 @@ class PlayerCore: NSObject {
   ]
 
   private func applyLoadedFile(_ values: [String: Any], identity: PlaybackTransport.Media) {
+    if let paused = values[MPVProperty.pausedForCache] as? Bool { info.pausedForCache = paused }
     publishTransport()
     applyTrackInfo(values)
     guard info.audioTracks.isEmpty || info.videoTracks.contains(where: { !$0.isAlbumart }) else {
@@ -4117,9 +4118,6 @@ class PlayerCore: NSObject {
   /// - Important: Make sure that any state variables (e.g., `info.isPaused`) are set *before*
   ///     calling this method, not after, so that it makes the correct decisions.
   func refreshSyncUITimer() {
-    // Buffer monitoring is independent of OSC visibility and label precision.
-    refreshNetworkBufferTimer()
-
     let useTimer: Bool
     if !info.state.active {
       useTimer = false
@@ -4371,45 +4369,6 @@ class PlayerCore: NSObject {
   /// suppress the update and the labels would keep showing the pre-seek time.
   private func invalidateSyncedDisplayPosition() {
     lastSyncedDisplayPosition = nil
-  }
-
-  private func refreshNetworkBufferTimer() {
-    guard info.state.active, info.state != .paused, info.isRemotePlayback else {
-      networkBufferTimer?.invalidate()
-      networkBufferTimer = nil
-      return
-    }
-    guard networkBufferTimer?.isValid != true else { return }
-    updateNetworkStreamCacheState()
-    networkBufferTimer = Timer.scheduledTimerInCommonMode(withTimeInterval: 0.5) { [weak self] _ in
-      self?.updateNetworkStreamCacheState()
-    }
-    networkBufferTimer?.tolerance = 0.05
-  }
-
-  private var networkCacheRefreshPending = false
-  private var lastNetworkCacheRefresh: TimeInterval = 0
-
-  private func updateNetworkStreamCacheState() {
-    let now = ProcessInfo.processInfo.systemUptime
-    guard !networkCacheRefreshPending, now - lastNetworkCacheRefresh >= 0.5 else { return }
-    networkCacheRefreshPending = true
-    lastNetworkCacheRefresh = now
-    let url = info.currentURL
-    let generation = transport.generation
-    mpv.getPropertiesAsync([MPVProperty.pausedForCache, MPVProperty.demuxerCacheState,
-                           MPVProperty.demuxerCacheTime, MPVProperty.cacheBufferingState]) { [weak self] values in
-      guard let self else { return }
-      self.networkCacheRefreshPending = false
-      guard self.info.state.active, self.info.currentURL == url, self.transport.generation == generation else { return }
-      self.info.pausedForCache = values[MPVProperty.pausedForCache] as? Bool ?? false
-      let cache = values[MPVProperty.demuxerCacheState] as? [String: Any] ?? [:]
-      self.info.cacheUsed = Int(cache["fw-bytes"] as? Int64 ?? 0)
-      self.info.cacheSpeed = Int(cache["raw-input-rate"] as? Int64 ?? 0)
-      self.info.cacheTime = Int(values[MPVProperty.demuxerCacheTime] as? Int64 ?? 0)
-      self.info.bufferingState = Int(values[MPVProperty.cacheBufferingState] as? Int64 ?? 0)
-      self.publishPlaybackActivity()
-    }
   }
 
   func generateThumbnails() {
