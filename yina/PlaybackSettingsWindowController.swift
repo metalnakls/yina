@@ -146,6 +146,10 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
         observations.append(NotificationCenter.default.addObserver(forName: name, object: player, queue: .main) {
           [weak self] _ in
           MainActor.assumeIsolated {
+            if name == .yinaSubtitleTextChanged {
+              self?.refreshCue()
+              return
+            }
             self?.refresh()
             if name == .yinaFileLoaded { self?.refreshDevices() }
           }
@@ -154,7 +158,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
       if let window = player.mainWindow.window {
         observations.append(NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification,
           object: window, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh() }
+            MainActor.assumeIsolated { self?.refreshCue() }
         })
       }
       refreshDevices()
@@ -187,8 +191,6 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     snapshot.subtitleID = info.sid ?? 0
     snapshot.secondarySubtitleID = info.secondSid ?? 0
     snapshot.subtitleStyle = Preference.integer(for: .subStyle)
-    snapshot.cue.text = player.subtitleText
-    snapshot.cue.videoSize = player.mainWindow.displayedVideoSize ?? .zero
     snapshot.cue.font = Preference.string(for: .subTextFont) ?? "Helvetica"
     snapshot.cue.size = CGFloat(Preference.float(for: .subTextSize)) * info.subScale
     snapshot.cue.bold = Preference.bool(for: .subBold)
@@ -203,15 +205,25 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     snapshot.subtitleOverride = Preference.integer(for: .subOverrideLevel)
     snapshot.subtitleDelay = info.subDelay
     snapshot.subtitleVisible = info.isSubVisible
-    snapshot.hasSecondaryCaption = info.isSecondSubVisible && snapshot.secondarySubtitleID > 0 &&
-      (info.currentTrack(.secondSub)?.isImageSub == true ||
-       !player.secondarySubtitleText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     snapshot.imageSubtitles = info.currentTrack(.sub)?.isImageSub == true
     snapshot.atmosAvailable = info.state.loaded && player.mpv.atmosAvailable
     snapshot.atmosEnabled = Preference.bool(for: .atmosSpatialization)
     snapshot.hdrAvailable = player.mainWindow.menuActionHandler?.canToggleHDR == true
     snapshot.hdrEnabled = snapshot.hdrAvailable && info.hdrEnabled
     snapshot.crop = info.unsureCrop
+    refreshCue(updating: snapshot)
+  }
+
+  // Cue and resize notifications leave track labels and the EQ filter unchanged.
+  private func refreshCue(updating updated: PlaybackSettingsSnapshot? = nil) {
+    guard let player else { return }
+    let info = player.info
+    var snapshot = updated ?? model.snapshot
+    snapshot.cue.text = player.subtitleText
+    snapshot.cue.videoSize = player.mainWindow.displayedVideoSize ?? .zero
+    snapshot.hasSecondaryCaption = info.isSecondSubVisible && snapshot.secondarySubtitleID > 0 &&
+      (info.currentTrack(.secondSub)?.isImageSub == true ||
+       !player.secondarySubtitleText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     model.receive(snapshot)
     let viewport = embeddedHost?.view.bounds.size ?? .zero
     let sample = snapshot.showsSubtitleSample && viewport.width > 0 && viewport.height > 0

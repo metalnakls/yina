@@ -6,6 +6,8 @@ Audio and subtitle tracks sit on the left with EQ. Video tracks, crop, HDR and p
 
 ## Owners
 
+Subtitle text and window size changes use `refreshCue` to update the current caption, secondary caption visibility and sample overlay. Track and filter changes still rebuild the playback snapshot. Verify with `python3 other/tests/quick-settings-refresh-smoke.py`.
+
 - `PlaybackSettingsWindowController.show(for:section:toggle:)` routes commands, binds to the active player and chooses the host. It sends user actions to the player and feeds playback snapshots to the model. [PlaybackSettingsWindowController.swift](../yina/PlaybackSettingsWindowController.swift)
 - `SubtitleStyles` owns the persisted subtitle appearance. mpv renders the subtitle.
 - `PlaybackSettingsModel` owns the shared editable snapshot. `PlaybackSettingsCards` builds the embedded cards; `PlaybackSettingsView` builds the fallback form with native controls. `PlaybackSettingsPanel` owns fallback window sizing and restoration. [PlaybackSettingsView.swift](../yina/PlaybackSettingsView.swift)
