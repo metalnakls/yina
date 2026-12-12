@@ -79,7 +79,7 @@ final class PlayerCore {
   var isWaitingForRemoteMedia: Bool { remoteRecovery.waiting }
   var receivedEndFileWhileLoading = false, cachedSavePositionOnQuit = true
   var cachedRemaining: Double?, cachedScaledRemaining: Double?
-  var pendingUrl: URL?, pendingKnownRemoteFile: Bool?, pendingAutoLoad = false
+  var pendingOpening: (media: URL, autoLoad: Bool)?
   var retired = false, completedCheckpoints = 0, savedPosition: Double?
   enum Sync { case time, playbackState }
   func syncUI(_ s: Sync) {}; func syncUI(_ s: [Sync]) {}
@@ -91,7 +91,7 @@ final class PlayerCore {
   func scheduleIdleRetirement() { retired = true }
   func postNotification(_ n: Notice) {}
   func log(_ s: String, level: Logger.Level = .verbose) {}
-  func open(_ u: URL, shouldAutoLoad: Bool, knownRemoteFile: Bool?) {}
+  func openPreparedMedia(_ u: URL, shouldAutoLoad: Bool) {}
   func retryNow() { remoteRecoveryRetry?.cancel(); remoteRecoveryRetry = nil; retryRemotePlayback() }
   func installHooks() { addRemotePlaybackRecoveryHooks() }
   let mediaPreparationPending = false

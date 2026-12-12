@@ -307,12 +307,14 @@ class HistoryWindowController: NSWindowController, NSMenuItemValidation {
   private func play(ids: Set<String>, newWindow: Bool) {
     withAvailableEntries(ids) { entries in
       let player = newWindow ? PlayerCore.newPlayerCore : PlayerCore.active
-      player.openURLsAsync(entries.map(\.url), shouldAutoLoad: false)
+      player.openURLsAsync(entries.map(\.url), shouldAutoLoad: false, history: entries.map { $0.detachedCopy() })
     }
   }
 
   private func open(ids: Set<String>) {
-    withAvailableEntries(ids) { entries in PlayerCore.activeOrNew.openURL(entries[0].url) }
+    withAvailableEntries(ids) { entries in
+      PlayerCore.activeOrNew.openURLsAsync([entries[0].url], history: [entries[0].detachedCopy()])
+    }
   }
 
   private func reveal(ids: Set<String>) {

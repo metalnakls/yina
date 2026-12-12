@@ -462,7 +462,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
   private func showWelcomeWindow(resumingLatest: Bool = false) {
     if resumingLatest, !AppEnvironment.isCleanStart,
        let latest = HistoryController.shared.$history.withLock({ $0.first?.detachedCopy() }) {
-      PlayerCore.activeOrNew.openURLsAsync([latest.url], historyEntry: latest)
+      PlayerCore.activeOrNew.openURLsAsync([latest.url], history: [latest])
       return
     }
     let actionRawValue = Preference.integer(for: .actionAfterLaunch)

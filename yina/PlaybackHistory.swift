@@ -55,6 +55,8 @@ class PlaybackHistory: NSObject, NSSecureCoding {
     return dateFormatter
   }()
 
+  // Retain the identity used to write the checkpoint even after resolving a detached snapshot.
+  let originalURL: URL
   var url: URL
   var name: String
   var mpvMd5: String
@@ -103,6 +105,7 @@ class PlaybackHistory: NSObject, NSSecureCoding {
     let bookmarkData = aDecoder.containsValue(forKey: archiveKey(KeyBookmark))
       ? aDecoder.decodeObject(of: NSData.self, forKey: archiveKey(KeyBookmark)) as Data? : nil
 
+    originalURL = url as URL
     self.url = url as URL
     self.name = name as String
     self.mpvMd5 = md5 as String
@@ -116,6 +119,7 @@ class PlaybackHistory: NSObject, NSSecureCoding {
   }
 
   init(url: URL, duration: Double, name: String? = nil, title: String?, mpvMd5: String) {
+    originalURL = url
     self.url = url
     self.name = name ?? url.lastPathComponent
     self.mpvMd5 = mpvMd5
@@ -132,6 +136,7 @@ class PlaybackHistory: NSObject, NSSecureCoding {
   func detachedCopy() -> PlaybackHistory { PlaybackHistory(copying: self) }
 
   private init(copying entry: PlaybackHistory) {
+    originalURL = entry.originalURL
     url = entry.url
     name = entry.name
     mpvMd5 = entry.mpvMd5

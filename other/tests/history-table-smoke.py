@@ -71,7 +71,7 @@ final class HistoryController {
 final class PlayerCore {
   static var nonIdle: [PlayerCore] = []
   static let active = PlayerCore(), activeOrNew = PlayerCore(), newPlayerCore = PlayerCore()
-  func openURLsAsync(_ urls: [URL], shouldAutoLoad: Bool) { fatalError() }
+  func openURLsAsync(_ urls: [URL], shouldAutoLoad: Bool = true, history: [PlaybackHistory]) { fatalError() }
   func openURL(_ url: URL) { fatalError() }
 }
 enum AppEnvironment { static let isCleanStart = true }

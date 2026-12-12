@@ -37,13 +37,14 @@ methods = "\n\n".join(
         "  private func invalidateMediaPreparation() {",
     )
 )
-open_media = method(welcome_source, "  private func openMedia(_ url: URL, resolve: (() -> URL)? = nil) {")
+open_media = method(welcome_source, "  private func openMedia(_ url: URL) {")
 
 fixture = f"""
 import Foundation
 
 private enum State {{ case idle, playing, shuttingDown, shutDown }}
 private final class Info {{ var state: State = .idle }}
+private struct Entry {{ func detachedCopy() -> Entry {{ self }} }}
 private struct PreparedWelcomeMedia {{ let url: URL }}
 private final class FakeWindow {{ var isVisible = true }}
 private final class MainWindow {{
@@ -69,6 +70,7 @@ private final class PlayerCore {{
   func publishPlaybackActivity() {{}}
   private var mediaPreparationGeneration: UInt64 = 0
   private var mediaPreparationPending = false
+  var pendingOpening: URL?
   private var preparingURL: URL?
   private var idleRetirement: DispatchWorkItem?
   private(set) var retirementRequests = 0
@@ -81,14 +83,17 @@ private final class PlayerCore {{
   func invalidateForTest() {{ invalidateMediaPreparation() }}
   var reservedURL: URL? {{ preparingURL }}
   var isReserved: Bool {{ mediaPreparationPending }}
-  func prepareWelcomeMedia(_ url: URL) -> PreparedWelcomeMedia? {{
+  func prepareMedia(_ urls: [URL], history: [Entry]) -> PreparedWelcomeMedia? {{
+    let url = urls[0]
     Thread.sleep(forTimeInterval: 0.005)
     return PreparedWelcomeMedia(url: url)
   }}
-  func openPreparedWelcomeMedia(_ media: PreparedWelcomeMedia) {{ openedURLs.append(media.url) }}
+  func openPreparedMedia(_ media: PreparedWelcomeMedia) {{ openedURLs.append(media.url) }}
 }}
 
 private final class Welcome {{
+  var recentDocuments: [(url: URL, history: Entry?)] = []
+  var episodeHistory = [URL: Entry]()
   var player: PlayerCore?
   var window: FakeWindow? = FakeWindow()
   var pendingMediaPreparationToken: UInt64?
@@ -112,7 +117,9 @@ private enum Smoke {{
     // The old welcome I/O completes after a newer direct open. The production
     // completion method must only allow the direct request to open media.
     let welcome = player.beginMediaPreparation(welcomeURL)
+    player.pendingOpening = welcomeURL
     let direct = player.beginMediaPreparation(directURL)
+    precondition(player.pendingOpening == nil, "Previous episode survived a new open during stop")
     var results: [String] = []
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.005) {{
       if player.completeMediaPreparation(direct) {{ results.append("direct") }}

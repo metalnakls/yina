@@ -82,7 +82,7 @@ class PlayerCore: NSObject {
     guard self !== Self.first else { return }
     let work = DispatchWorkItem { [weak self] in
       guard let self, self.info.state == .idle, !self.backgroundTaskInUse,
-            !self.mediaPreparationPending, self.pendingUrl == nil,
+            !self.mediaPreparationPending, self.pendingOpening == nil,
             (!self.currentController.loaded || self.currentController.window?.isVisible != true) else { return }
       self.isRetiring = true
       self.shutdown()
@@ -116,52 +116,6 @@ class PlayerCore: NSObject {
   static func activeOrNewForMenuAction(isAlternative: Bool) -> PlayerCore {
     let useNew = Preference.bool(for: .alwaysOpenInNewWindow) != isAlternative
     return useNew ? newPlayerCore : active
-  }
-
-  /**
-   Opens the URLs in the right window or windows, depending on user settings.
-
-   - Returns: `nil` if no further action is needed, like opened a BD Folder; otherwise the
-   count of playable files.
-   */
-  @discardableResult
-  static func openURLs(_ urls: [URL]) -> Int? {
-    let openInCurrentWindow = !Preference.bool(for: .alwaysOpenInNewWindow)
-    if openInCurrentWindow {
-      // open all urls in the active window if any (or, all in one new window)
-      return activeOrNew.openURLs(urls)
-    } else if
-      urls.count > 1,
-      Preference.bool(for: .groupSimultaneousOpensInPlaylist)
-    {
-      // create new window, open all urls in that window
-      // this purposefully ignores `allowDuplicatePlayers`
-      return newPlayerCore.openURLs(urls)
-    } else {
-      // open each url in its own new window. accumulate the return values
-      return urls.reduce(nil) { currentReturnValue, url in
-        // skip if url is already open in some player
-        if !Preference.bool(for: .allowDuplicatePlayers) {
-          let activePlayerCores = playerCores.filter { $0.info.state != .idle }
-          let relevantActivePlayerCore = activePlayerCores.first { $0.info.currentURL == url }
-
-          if let relevantActivePlayerCore {
-            relevantActivePlayerCore.currentController.window?.makeKeyAndOrderFront(nil)
-            return currentReturnValue
-          }
-        }
-
-        // open url, combine open result into return value
-        let openResult = newPlayerCore.openURLs([url])
-
-        return
-          if let openResult {
-            (currentReturnValue ?? 0) + openResult
-          } else {
-            currentReturnValue
-          }
-      }
-    }
   }
 
   // MARK: - Fields
@@ -460,12 +414,8 @@ class PlayerCore: NSObject {
   @Atomic private var ignorePathInWatchLaterConfig: Bool?
   private var cachedGeometry: GeometryDef?
 
-  /// Whether to auto load files when opening the URL given in `pendingUrl`.
-  private var pendingAutoLoad = false
-
-  /// URL to open once an outstanding mpv stop command completes.
-  private var pendingUrl: URL?
-  private var pendingKnownRemoteFile: Bool?
+  /// Keep the URL, volume classification and recovered position together across stop.
+  private var pendingOpening: (media: PlaybackOpening, autoLoad: Bool)?
   private var renamedResume: (url: URL, position: Double)?
 
   /// Media waiting for the initial player window to finish creating its render context
@@ -556,78 +506,6 @@ class PlayerCore: NSObject {
 
   // MARK: - Control
 
-  private func open(_ url: URL?, shouldAutoLoad: Bool = false, knownRemoteFile: Bool? = nil) {
-    guard let url else {
-      log("empty file path or url", level: .error)
-      return
-    }
-    cancelRemotePlaybackRecovery()
-    guard !Utility.supportedFileExt[.audio]!.contains(url.pathExtension.lowercased()) else { return }
-    guard info.state != .stopping else {
-      // The mpv core is currently processing an asynchronous stop command. To avoid the complexity
-      // of coordinating two mpv commands executing at the same time, wait until the stop command
-      // finishes and the core becomes idle before sending the loadfile command. The stop command
-      // normally does not take long to complete, so this should not be noticeable to the user.
-      log("Waiting for stop command to finish before opening: \(url.absoluteString)")
-      pendingAutoLoad = shouldAutoLoad
-      pendingUrl = url
-      pendingKnownRemoteFile = knownRemoteFile
-      return
-    }
-    let isNetwork = !url.isFileURL || url.pathExtension.starts(with: "m3u")
-    let isRemoteFile = knownRemoteFile ?? (url.isFileURL &&
-      (try? url.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal) == false)
-    log("Open URL: \(url.absoluteString)")
-    if shouldAutoLoad {
-      info.shouldAutoLoadFiles = true
-    }
-    info.hdrEnabled = Preference.bool(for: .enableHdrSupport)
-    let path = url.isFileURL ? url.path : url.absoluteString
-    openMainWindow(path: path, url: url, isNetwork: isNetwork,
-                   isRemoteFile: isRemoteFile)
-  }
-
-  /**
-   Open the first playable URL. Local media gets its playlist from the containing folder.
-
-   - Returns: `nil` if no further action is needed, like opened a BD Folder; otherwise the
-   count of playable files.
-   */
-  @discardableResult
-  func openURLs(_ urls: [URL], shouldAutoLoad autoLoad: Bool = true) -> Int? {
-    guard !urls.isEmpty else { return 0 }
-    mainWindow.cancelPendingPiPEntry()
-    sharedShowLocalMediaChangeRequested()
-    invalidateMediaPreparation()
-    let urls = Utility.resolveURLs(urls)
-
-    // Handle folder URL (to support mpv shuffle, etc), BD folders and m3u / m3u8 files first.
-    // For these cases, mpv will load/build the playlist and notify YINA when it can be retrieved.
-    if urls.count == 1 {
-      let url = urls[0]
-
-      if isBDFolder(url)
-          || Utility.playlistFileExt.contains(url.absoluteString.lowercasedPathExtension) {
-        info.shouldAutoLoadFiles = false
-        open(url)
-        return nil
-      }
-    }
-
-    let playableFiles = getPlayableFiles(in: urls)
-    let count = playableFiles.count
-
-    // check playable files count
-    if count == 0 {
-      return 0
-    }
-
-    info.shouldAutoLoadFiles = autoLoad
-    open(playableFiles[0])
-    postNotification(.yinaPlaylistChanged)
-    return 1
-  }
-
   private static let mediaPreparationQueue: OperationQueue = {
     let queue = OperationQueue()
     queue.name = "tsmc.yina.media-preparation"
@@ -647,6 +525,7 @@ class PlayerCore: NSObject {
     cancelRemotePlaybackRecovery()
     mediaPreparationGeneration &+= 1
     mediaPreparationPending = true
+    pendingOpening = nil
     preparingURL = url
     idleRetirement?.cancel()
     idleRetirement = nil
@@ -740,11 +619,10 @@ class PlayerCore: NSObject {
     }
   }
 
-  func openURLsAsync(_ original: [URL], shouldAutoLoad: Bool = true, historyEntry: PlaybackHistory? = nil,
+  func openURLsAsync(_ original: [URL], shouldAutoLoad: Bool = true, history: [PlaybackHistory] = [],
                      completion: ((Int?) -> Void)? = nil) {
     precondition(Thread.isMainThread)
     guard !original.isEmpty else { completion?(0); return }
-    sharedShowLocalMediaChangeRequested()
     let generation = beginMediaPreparation(original.first)
 #if DEBUG
     let preparationStarted = CACurrentMediaTime()
@@ -759,68 +637,41 @@ class PlayerCore: NSObject {
              log: Self.mediaOpeningLog, type: .default, self.playerNumber,
              (CACurrentMediaTime() - preparationStarted) * 1000)
 #endif
-      // Resolve the detached Finder bookmark on this worker. A rename also
-      // changes mpv's path hash, so retain the previous file's checkpoint.
-      let resolved = historyEntry?.resolvedURL()
-      let urls = Utility.resolveURLs(resolved.map { [$0] } ?? original)
-      let renamedPosition: Double? = {
-        guard let resolved, resolved.isFileURL, let old = original.first,
-              resolved.standardizedFileURL != old.standardizedFileURL else { return nil }
-        if let position = historyEntry?.mpvProgress?.second { return position }
-        guard Preference.url(for: .iinaLastPlayedFilePath)?.standardizedFileURL == old.standardizedFileURL else { return nil }
-        return Preference.double(for: .iinaLastPlayedFilePosition)
-      }()
-      let container = urls.count == 1 && (Utility.playlistFileExt.contains(urls[0].pathExtension.lowercased()) ||
-        (urls[0].hasDirectoryPath && self.isBDFolder(urls[0])))
-      let playable = container ? urls : self.getPlayableFiles(in: urls)
-      let first = playable.first
-      let remote = first.map { $0.isFileURL &&
-        (try? $0.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal) == false } ?? false
+      let media = self.prepareMedia(original, history: history)
       DispatchQueue.main.async { [weak self] in
         guard let self, self.mediaPreparationGeneration == generation, self.mediaPreparationPending else { completion?(nil); return }
-        guard let first else { self.abandonMediaPreparation(generation); completion?(0); return }
+        guard let media else { self.abandonMediaPreparation(generation); completion?(0); return }
         guard self.completeMediaPreparation(generation) else { completion?(nil); return }
 #if DEBUG
         os_log("player=%{public}d stage=preparation complete elapsed_ms=%{public}.1f",
                log: Self.mediaOpeningLog, type: .default, self.playerNumber,
                (CACurrentMediaTime() - preparationStarted) * 1000)
 #endif
-        self.info.shouldAutoLoadFiles = shouldAutoLoad && !container
-        self.renamedResume = first == resolved ? renamedPosition.map { (first, $0) } : nil
-        self.open(first, knownRemoteFile: remote)
-        self.postNotification(.yinaPlaylistChanged)
-        completion?(container ? nil : 1)
+        self.openPreparedMedia(media, shouldAutoLoad: shouldAutoLoad)
+        completion?(media.container ? nil : 1)
       }
     }
   }
 
-  struct PreparedWelcomeMedia {
-    let urls: [URL]
-    let autoLoad: Bool
-    let isRemoteFile: Bool
+  func prepareMedia(_ urls: [URL], history: [PlaybackHistory]) -> PlaybackOpening? {
+    PlaybackOpening.prepare(urls, history: history, isBluRay: isBDFolder, playable: getPlayableFiles(in:))
   }
 
-  /// Alias resolution, directory scans and volume metadata can block on SMB.
-  /// The welcome window calls this only on its I/O queue, before touching player UI.
-  func prepareWelcomeMedia(_ original: URL) -> PreparedWelcomeMedia? {
-    precondition(!Thread.isMainThread)
-    guard let url = Utility.resolveURLs([original]).first else { return nil }
-    let isContainer = Utility.playlistFileExt.contains(url.pathExtension.lowercased()) ||
-      (url.hasDirectoryPath && isBDFolder(url))
-    let urls = isContainer ? [url] : getPlayableFiles(in: [url])
-    guard let first = urls.first else { return nil }
-    let remote = first.isFileURL &&
-      (try? first.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal) == false
-    return PreparedWelcomeMedia(urls: Array(urls.prefix(1)), autoLoad: !isContainer,
-                                isRemoteFile: remote)
-  }
-
-  func openPreparedWelcomeMedia(_ media: PreparedWelcomeMedia) {
+  func openPreparedMedia(_ media: PlaybackOpening, shouldAutoLoad: Bool = true) {
     precondition(Thread.isMainThread)
-    mainWindow.cancelPendingPiPEntry()
+    cancelRemotePlaybackRecovery()
+    guard info.state != .stopping else {
+      pendingOpening = (media, shouldAutoLoad)
+      return
+    }
+    let url = media.url
     sharedShowLocalMediaChangeRequested()
-    info.shouldAutoLoadFiles = media.autoLoad
-    open(media.urls[0], knownRemoteFile: media.isRemoteFile)
+    info.shouldAutoLoadFiles = shouldAutoLoad && !media.container
+    info.hdrEnabled = Preference.bool(for: .enableHdrSupport)
+    renamedResume = media.renamedPosition.map { (url, $0) }
+    openMainWindow(path: url.isFileURL ? url.path : url.absoluteString, url: url,
+                   isNetwork: !url.isFileURL || url.pathExtension.starts(with: "m3u"),
+                   isRemoteFile: media.isRemoteFile)
     postNotification(.yinaPlaylistChanged)
   }
 
@@ -1175,7 +1026,7 @@ class PlayerCore: NSObject {
   private var transport = PlaybackTransport()
   let playbackControls = PlaybackControls()
   private var publishedEffectivePause: Bool?
-  var isPreparingMedia: Bool { mediaPreparationPending || pendingUrl != nil || transport.isOpening }
+  var isPreparingMedia: Bool { mediaPreparationPending || pendingOpening != nil || transport.isOpening }
   private(set) var subtitleText = ""
   private(set) var secondarySubtitleText = ""
 
@@ -1346,10 +1197,9 @@ class PlayerCore: NSObject {
     let load = ["loadfile", path]
     let renamed = renamedResume
     renamedResume = nil
-    let previous = Preference.url(for: .iinaLastPlayedFilePath)?.standardizedFileURL
     let position = renamed?.url == info.currentURL ? renamed?.position : nil
     guard let url = info.currentURL, url.isFileURL,
-          let position = position ?? (previous == url.standardizedFileURL ? Preference.double(for: .iinaLastPlayedFilePosition) : nil),
+          let position = position ?? PlaybackResume.lastPosition(for: url),
           position.isFinite, position > 0, let key = info.mpvMd5 else {
       mpv.asyncClient.command(load, completion: completion)
       return
@@ -1361,13 +1211,7 @@ class PlayerCore: NSObject {
         completion(MPV_ERROR_COMMAND.rawValue)
         return
       }
-      var arguments = load
-      if options["resume-playback"] == "yes", options["start"] == "none",
-         options["watch-later-options"]?.split(separator: ",").contains("start") == true,
-         let directory = options["watch-later-directory"], directory.hasPrefix("/"),
-         Utility.playbackProgressFromWatchLater(key, in: URL(fileURLWithPath: directory)) == nil {
-        arguments += ["replace", "-1", "start=\(position)"]
-      }
+      let arguments = PlaybackResume.loadArguments(load, options: options, key: key, seconds: position)
       self.mpv.asyncClient.command(arguments, completion: completion)
     }
   }
@@ -1473,7 +1317,7 @@ class PlayerCore: NSObject {
     }
     guard info.state != .shuttingDown, info.state != .shutDown else { return }
     if info.state != .stopping {
-      if pendingUrl == nil { mainWindow.cancelPendingPiPEntry() }
+      if pendingOpening == nil { mainWindow.cancelPendingPiPEntry() }
       sharedShowLocalMediaChangeRequested()
       MainActor.assumeIsolated { sharedShow?.localStopRequested() }
       mediaPreparationGeneration &+= 1
@@ -3469,12 +3313,9 @@ class PlayerCore: NSObject {
       if AppEnvironment.sharedShowEnabled {
         DispatchQueue.main.async { [weak self] in self?.sharedShow?.stop() }
       }
-      if let pendingUrl {
-        self.pendingUrl = nil
-        log("Processing pending open")
-        let knownRemoteFile = pendingKnownRemoteFile
-        pendingKnownRemoteFile = nil
-        open(pendingUrl, shouldAutoLoad: pendingAutoLoad, knownRemoteFile: knownRemoteFile)
+      if let pendingOpening {
+        self.pendingOpening = nil
+        openPreparedMedia(pendingOpening.media, shouldAutoLoad: pendingOpening.autoLoad)
       }
     }
   }

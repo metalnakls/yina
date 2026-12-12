@@ -6,16 +6,16 @@ import tempfile
 
 repo = Path(__file__).resolve().parents[2]
 app = (repo / "yina/AppDelegate.swift").read_text()
-core = (repo / "yina/PlayerCore.swift").read_text()
 utility = (repo / "yina/Utility.swift").read_text()
 launch = app[app.index("    if resumingLatest,"):app.index("    let actionRawValue", app.index("    if resumingLatest,"))]
-resolve = core[core.index("      let resolved = historyEntry?"):core.index("      let container =",core.index("      let resolved = historyEntry?"))]
 aliases = utility[utility.index("  static func resolveURLs("):]
 aliases = aliases[:aliases.index("\n  }")+4]
 fixture = r'''
 import Cocoa
 struct VideoTime { let second: Double; init(_ seconds: Double) { second = seconds }; var stringRepresentation: String { "" } }
 enum Utility {
+  static let playlistFileExt = ["m3u"]
+  static func playbackProgressFromWatchLater(_ key: String, in directory: URL) -> VideoTime? { nil }
   static func playbackProgressFromWatchLater(_ key: String) -> VideoTime? {
     precondition(!Thread.isMainThread && key == "old-key")
     return VideoTime(19.375)
@@ -36,9 +36,19 @@ final class HistoryController {
 final class PlayerCore {
   static let activeOrNew = PlayerCore()
   var result: (URL, Double?)?
-  func openURLsAsync(_ original: [URL], historyEntry: PlaybackHistory?) {
+  func openURLsAsync(_ original: [URL], history: [PlaybackHistory]) {
     DispatchQueue.global().async {
-      // RESOLVE
+      let entry = history[0]
+      func prepare(_ urls: [URL], _ snapshot: PlaybackHistory) -> PlaybackOpening {
+        PlaybackOpening.prepare(urls, history: [snapshot], isBluRay: { _ in false }, playable: { $0 })!
+      }
+      let launch = prepare(original, entry)
+      // Both the refreshed shelf and History have already resolved the URL.
+      let refreshed = prepare([entry.url], entry.detachedCopy())
+      precondition(launch.url == refreshed.url && refreshed.renamedPosition == 19.375)
+      let other = entry.url.deletingLastPathComponent().appendingPathComponent("another.mkv")
+      precondition(prepare([other, entry.url], entry.detachedCopy()).renamedPosition == nil)
+      let urls = [launch.url], renamedPosition = launch.renamedPosition
       DispatchQueue.main.async { self.result = (urls[0], renamedPosition) }
     }
   }
@@ -66,11 +76,12 @@ enum AppEnvironment { static let isCleanStart = false }
     print("PASS: Command launch followed the rename and retained the original checkpoint")
   }
 }
-'''.replace("// ALIASES", aliases).replace("// RESOLVE", resolve).replace("// LAUNCH", launch.replace(".$history", ""))
+'''.replace("// ALIASES", aliases).replace("// LAUNCH", launch.replace(".$history", ""))
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp)
     (path / "launch.swift").write_text(fixture)
     subprocess.run(["xcrun", "swiftc", "-module-cache-path", os.environ.get("SWIFT_MODULE_CACHE_PATH", str(path / "modules")),
-                    "-parse-as-library", str(repo / "yina/PlaybackHistory.swift"), str(path / "launch.swift"),
+                    "-parse-as-library", str(repo / "yina/PlaybackHistory.swift"),
+                    str(repo / "yina/PlaybackResume.swift"), str(repo / "yina/PlaybackOpening.swift"), str(path / "launch.swift"),
                     "-o", str(path / "launch")], check=True)
     subprocess.run([path / "launch", path], check=True)

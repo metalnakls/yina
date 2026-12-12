@@ -22,6 +22,7 @@ class InitialWindowController: NSWindowController {
   private struct RecentDocument {
     let url: URL
     var isAvailable: Bool
+    var history: PlaybackHistory? = nil
   }
 
   weak var player: PlayerCore!
@@ -67,7 +68,7 @@ class InitialWindowController: NSWindowController {
   private var recentLayoutRevision = 0
   private var showFolders: [ShowFolder] = []
   private var showFolderGeneration: Int?
-  private var unresolvedEpisodes: [URL: PlaybackHistory] = [:]
+  private var episodeHistory: [URL: PlaybackHistory] = [:]
   private var pendingShowFolderResume: String?
   private var documentIconCache: [String: NSImage] = [:]
   private typealias CachedShowArtwork = (position: Double?, artwork: ShowFolderCardArtwork)
@@ -161,6 +162,7 @@ class InitialWindowController: NSWindowController {
     let dismissed = WelcomeRecentDismissals.dates
     var seen = Set<String>()
     var urls: [URL] = []
+    var snapshots: [URL: PlaybackHistory] = [:]
 
     func append(_ url: URL, playedAt: Date? = nil) {
       guard urls.count < Self.maximumRecentDocumentCount else { return }
@@ -179,7 +181,11 @@ class InitialWindowController: NSWindowController {
     if Preference.bool(for: .recordRecentFiles) {
       // History is newest first. Detach only candidates needed to fill the list.
       for entry in HistoryController.shared.history where entry.addedDate >= cutoffDate {
-        append(entry.detachedCopy().resolvedURL(), playedAt: entry.addedDate)
+        let snapshot = entry.detachedCopy()
+        let url = snapshot.resolvedURL()
+        let previousCount = urls.count
+        append(url, playedAt: entry.addedDate)
+        if urls.count > previousCount { snapshots[url] = snapshot }
         if urls.count == Self.maximumRecentDocumentCount { break }
       }
     } else {
@@ -190,7 +196,7 @@ class InitialWindowController: NSWindowController {
     }
 
     return urls.map { url in
-      RecentDocument(url: url, isAvailable: Self.isDocumentAvailable(url))
+      RecentDocument(url: url, isAvailable: Self.isDocumentAvailable(url), history: snapshots[url])
     }
   }
 
@@ -559,7 +565,8 @@ class InitialWindowController: NSWindowController {
         history.compactMap { entry in
           let url = resolving ? entry.resolvedURL().standardizedFileURL : entry.url
           guard url.isFileURL, Utility.playableFileExt.contains(url.pathExtension.lowercased()) else { return nil }
-          let position = entry.mpvProgress?.second ?? (url == lastURL && lastPosition > 0 ? lastPosition : 0)
+          let matchesLast = url == lastURL || entry.originalURL == lastURL
+          let position = entry.mpvProgress?.second ?? (matchesLast && lastPosition > 0 ? lastPosition : 0)
           return ShowFolderHistoryItem(url: url, lastPlayedAt: entry.addedDate, position: position,
                                        duration: entry.duration.second, thumbnailCacheName: entry.mpvMd5)
         }
@@ -570,13 +577,14 @@ class InitialWindowController: NSWindowController {
         let entries = Dictionary(history.map { ($0.url, $0.detachedCopy()) }, uniquingKeysWith: { first, _ in first })
         DispatchQueue.main.async { [weak self] in
           guard let self, self.coordinator.isCurrent(generation) else { return }
-          self.unresolvedEpisodes = entries
+          self.episodeHistory = entries
           self.publishShelf(early, generation: generation, validated: false)
         }
       }
       self.availabilityQueue.async { [weak self] in
         guard let self else { return }
         let historyItems = items(true)
+        let entries = Dictionary(history.map { ($0.url, $0) }, uniquingKeysWith: { first, _ in first })
         let excludedContainerPaths = Self.nonShowContainerPaths()
         let historyGroupedPaths = ShowFolder.groupedFolderPaths(from: historyItems,
                                                                 volumeRootPaths: excludedContainerPaths)
@@ -617,7 +625,7 @@ class InitialWindowController: NSWindowController {
 
         DispatchQueue.main.async { [weak self] in
           guard let self, self.coordinator.isCurrent(generation) else { return }
-          self.unresolvedEpisodes.removeAll()
+          self.episodeHistory = entries
           self.publishShelf(cards, generation: generation, validated: true)
         }
       }
@@ -736,11 +744,12 @@ class InitialWindowController: NSWindowController {
       return
     }
     guard let show = showFolders.first(where: { $0.identityPath == identity }) else { return }
-    let entry = unresolvedEpisodes[show.resumeURL]?.detachedCopy()
-    openMedia(show.resumeURL, resolve: { entry?.resolvedURL() ?? show.resumeURL })
+    openMedia(show.resumeURL)
   }
 
-  private func openMedia(_ url: URL, resolve: (() -> URL)? = nil) {
+  private func openMedia(_ url: URL) {
+    let entry = episodeHistory[url] ?? recentDocuments.first { $0.url == url }?.history
+    let history = entry.map { [$0.detachedCopy()] } ?? []
     pendingShowFolderResume = nil
     openRequestGeneration &+= 1
     let generation = openRequestGeneration
@@ -753,7 +762,7 @@ class InitialWindowController: NSWindowController {
       DispatchQueue.main.async { player?.abandonMediaPreparation(token) }
     }
     operation.addExecutionBlock { [weak self, weak operation] in
-      let media = operation?.isCancelled == false ? player.prepareWelcomeMedia(resolve?() ?? url) : nil
+      let media = operation?.isCancelled == false ? player.prepareMedia([url], history: history) : nil
       // The queue may release a finished operation before this main callback
       // runs. Record cancellation while the execution block still owns it;
       // generation, window, and player-token checks handle later cancellation.
@@ -766,7 +775,7 @@ class InitialWindowController: NSWindowController {
           return
         }
         if self.pendingMediaPreparationToken == token { self.pendingMediaPreparationToken = nil }
-        player.openPreparedWelcomeMedia(media)
+        player.openPreparedMedia(media)
       }
     }
     mediaOpenQueue.addOperation(operation)

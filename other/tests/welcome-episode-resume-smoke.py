@@ -29,10 +29,10 @@ final class Welcome {
   let coordinator = Coordinator()
   var showFolderGeneration = 0
   var pendingShowFolderResume: String?
-  var unresolvedEpisodes = [URL: Entry]()
+  var episodeHistory = [URL: Entry]()
   var showFolders = [ShowFolder]()
   var opened: [URL] = []
-  func openMedia(_ url: URL, resolve: (() -> URL)? = nil) { opened.append(resolve?() ?? url) }
+  func openMedia(_ url: URL) { opened.append(episodeHistory[url]?.resolvedURL() ?? url) }
 // ACTIONS
 }
 let now = Date()
@@ -61,7 +61,7 @@ welcome.showFolderGeneration = welcome.coordinator.currentGeneration
 welcome.openShowFolderCard(card)
 precondition(welcome.opened == [latest.url])
 let moved = URL(string: "file:///Volumes/fixture/show/renamed.mkv")!
-welcome.unresolvedEpisodes[latest.url] = Entry(url: moved)
+welcome.episodeHistory[latest.url] = Entry(url: moved)
 welcome.openShowFolderCard(card)
 precondition(welcome.opened.last == moved)
 print("PASS: first card, progress, thumbnail and click use current history before folder validation")

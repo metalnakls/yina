@@ -312,7 +312,7 @@ final class Engine {
     fixture.write_text(utility + "\n" + real_stub + method + "\n" + fallback + real_test)
     binary = scratch / "real"
     subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-module-cache-path", str(scratch / "modules"),
-                    "-I", str(root / "deps/include"), "-import-objc-header", str(header), str(root / "yina/StreamReader.swift"), str(fixture),
+                    "-I", str(root / "deps/include"), "-import-objc-header", str(header), str(root / "yina/StreamReader.swift"), str(root / "yina/PlaybackResume.swift"), str(fixture),
                     str(root / "deps/lib/libmpv.2.dylib"), "-Xlinker", "-rpath", "-Xlinker",
                     str(root / "deps/lib"), "-o", str(binary)], check=True)
     subprocess.run([str(binary), str(media), str(watch), hashlib.md5(str(media).encode()).hexdigest().upper(), hashlib.md5((str(media) + ".second.y4m").encode()).hexdigest().upper()], check=True, timeout=15)
