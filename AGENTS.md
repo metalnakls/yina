@@ -1,41 +1,27 @@
-# Working in this checkout
+# YINA
 
-The main checkout is `~/yina` on `meh`. Run Git, tests and build scripts from this directory. The `yina/` subdirectory contains the app source. Use `git worktree list` to identify linked feature checkouts. The nested `plugin-opensub/` has its own Git history. The Sketch original, recovery bundles and captured traces are local assets.
+Work from the checkout root. The main checkout is `~/yina` on `meh`, with app sources in `yina/`. Use `git worktree list` for linked checkouts. Keep the nested `plugin-opensub/` history separate. Preserve the Sketch original, traces and recovery bundles as local assets.
 
-Use a short level-1 Markdown heading for progress updates during longer tasks.
+## Player changes
 
-Before changing the app, read the [native UI and system guide](docs/native-ui-guide.md) and follow its link to the affected feature. Trace the input, state owner, native component and focused check in the current source. Extend that path. When adding a feature, put its shared states, actions, layout and effect styles in their owning component or module and add its entry to the guide in the same commit.
+Use the [native UI guide](docs/native-ui-guide.md#where-to-make-a-change) to find the state owner, renderer and focused check. Trace the input through the current code and update the guide alongside contract changes. Keep one implementation for equivalent controls and cards. Playback state belongs in the existing playback button and its rendered regression. Verify the visible result before the install build.
 
-Show the open media filename in the player title bar. Name preview files and windows for the feature, such as `QS Preview`, and show that name in the window. Extend preview content into a transparent thick unified title bar and use native translucent menus.
+Show the current media filename in the player title bar. Give authorized preview files and windows the feature name, display it in the window and extend content into a transparent thick unified title bar. Use native translucent menus.
 
-Use one shared component for equivalent controls and cards. Changes to their shared layout, effects, and interaction must apply to every instance; do not maintain separate implementations for individual cases.
+Use the requested app’s native MCP, including the specific MCP named by the user. If unavailable or incapable, explain the exact alternative and get approval before switching. Preserve focus, window placement, selection and zoom.
 
-Start new Apple UI in SwiftUI. Use AppKit for the platform behavior it owns. Resolve colors, typography, spacing, materials, blur and motion through native APIs or the feature’s named styles. Verify the user-visible result before the install build. A transport state change belongs in the existing playback button and its rendered regression.
+## Local install
 
-Keep one feature per commit. Include its implementation, tests and docs together. Review the staged diff before committing. Independent changes to settings, OSC movement, seeking or music-mode removal each belong in their own commit.
+For normal implementation work finish with [other/build_install.sh](other/build_install.sh). Pass an isolated, DerivedData directory excluded from Time Machine as its first argument. Preserve pinned `SourcePackages/` and prepared `deps/` for offline builds. “Nightly” is the local Xcode configuration. The app has one update channel.
 
-# Native MCP
+Use elevated Keychain access and the installer’s `DEFAULT_SIGN_IDENTITY`. Stop on ambiguity. An override through `IINA_CODESIGN_IDENTITY` needs explicit permission. Consult `app-build-install-scripts` and `macos-app-signing` for installer failures or build, CI and signing changes. Verify the signed installation at `/Applications/yina.app`. Keep the rotating backup at `.build-backups/yina.app`.
 
-Use the native MCP for the requested app, and use the specific MCP when the user names one. If it is unavailable or cannot perform the action, explain the limitation and the exact alternative, and obtain explicit permission before using any alternative. Do not silently substitute another method. Do not steal focus or change the user's window, selection, or zoom without permission.
+Preview cleanup with [other/clean_local_build_artifacts.sh](other/clean_local_build_artifacts.sh). Use `--apply` only for requested removal matching the preview. Preserve the installed app, backup, worktrees, sources and locked packages.
 
-# Local build and signing
+## Versions and publication
 
-For normal implementation work, finish with `other/build_install.sh`. It builds the locked local packages, signs and verifies `/Applications/yina.app`, and keeps the previous verified app in `.build-backups/yina.app`. The former script name is a compatibility link. “Nightly” in Xcode identifies this local build of YINA. The app uses a single update channel.
+[Deployment.xcconfig](Configs/Deployment.xcconfig) supplies both bundle versions from `YINA_VERSION`. Local builds derive a UTC timestamp. Change [VERSION](VERSION) only on explicit request, in the release commit. Preserve upstream history and provenance. Sparkle releases must increase.
 
-Use a dedicated DerivedData directory and exclude it from Time Machine with `tmutil addexclusion` before building. Verify the exclusion with `tmutil isexcluded` and pass the path to `other/build_install.sh`. Keep the pinned `SourcePackages/` and prepared `deps/` available for offline builds.
+Prepare on `meh` with `other/release.sh --dry-run`. It verifies the ad-hoc signed Release app, creates `yina.zip` and signs the update with the Sparkle Keychain key. Keep `SUFeedURL` and `SUPublicEDKey` in [Info.plist](yina/Info.plist) tied to YINA. Preserve the legacy `yina/dsa_pub.pem` fallback and keep private keys in Keychain or CI secrets.
 
-Use approved elevated local/Keychain access for the build. The installer's `DEFAULT_SIGN_IDENTITY` selects the Apple Development certificate. If a sandboxed run finds no valid identity, retry with approved local Keychain access. The signing key stays in the Keychain. Use `IINA_CODESIGN_IDENTITY` to select a different identity only with the user's approval. Fail on an ambiguous identity.
-
-For build-script, CI/CD or signing changes, or if the installer fails, consult the local [build/install](</Users/wsb/.codex/skills/app-build-install-scripts/SKILL.md>) and [signing](</Users/wsb/.codex/skills/macos-app-signing/SKILL.md>) skills.
-
-# Versions and publishing
-
-`Configs/Deployment.xcconfig` uses `YINA_VERSION` for both bundle version fields. Local installs derive a UTC timestamp. Published builds read the root `VERSION` file. Sparkle requires each published version to increase. Update `VERSION` only on an explicit version-change request and include the bump in the corresponding release commit. YINA maintains its own numbering and preserves upstream history and provenance.
-
-Release from `meh`. Use `other/release.sh --dry-run` to build and verify the ad-hoc signed Release app, make `yina.zip`, and sign the update with the Sparkle Keychain key. Publishing requires explicit push/release authorization. Push the reviewed commit to `yina/meh`, then run `other/release.sh` from that commit. The script tags the YINA version, publishes the release, and deploys the download page and feed through `gh-pages`.
-
-Keep `SUFeedURL` and `SUPublicEDKey` in `yina/Info.plist` tied to YINA's feed and key. Keep the Sparkle private key in the Keychain or CI secret. Preserve `yina/dsa_pub.pem` for the legacy Sparkle fallback.
-
-# Cleanup
-
-Run `other/clean_local_build_artifacts.sh` to preview its candidates. Use `--apply` only when the user requests removal and the listed paths match that request. Preserve the installed app, rotating backup, locked packages, source and Git worktrees.
+After explicit push and release approval, push the reviewed commit to `yina/meh`. Run [other/release.sh](other/release.sh) from that commit to tag, publish and deploy the page and feed through `gh-pages`.
