@@ -20,7 +20,7 @@ Preview cleanup with [other/clean_local_build_artifacts.sh](other/clean_local_bu
 
 ## Versions and publication
 
-[Deployment.xcconfig](Configs/Deployment.xcconfig) supplies both bundle versions from `YINA_VERSION`. Local builds derive a UTC timestamp. Change [VERSION](VERSION) only on explicit request, in the release commit. Preserve upstream history and provenance. Sparkle releases must increase.
+[Deployment.xcconfig](Configs/Deployment.xcconfig) uses `VERSION` via `YINA_VERSION` for Sparkle comparison. Local installs append a UTC timestamp only to `MARKETING_VERSION`. Published builds use the release number in both fields. Change [VERSION](VERSION) only on explicit request, in the release commit. Preserve upstream history and provenance. Sparkle releases must increase.
 
 Prepare on `meh` with `other/release.sh --dry-run`. It verifies the ad-hoc signed Release app, creates `yina.zip` and signs the update with the Sparkle Keychain key. Keep `SUFeedURL` and `SUPublicEDKey` in [Info.plist](yina/Info.plist) tied to YINA. Preserve the legacy `yina/dsa_pub.pem` fallback and keep private keys in Keychain or CI secrets.
 

@@ -52,16 +52,13 @@ if ! tmutil isexcluded "$DERIVED_DATA" | grep -q '^\[Excluded\]'; then
 fi
 mkdir -p "$MODULE_CACHE_DIR" "$SWIFTPM_CACHE_DIR"
 
-# yina uses one version number for both CFBundleVersion and CFBundleShortVersionString.
-# Sparkle compares CFBundleVersion, so it must rise for every release. Local builds
-# derive a date-based version so debugging never dirties the tree; releases set
-# YINA_VERSION explicitly from the VERSION file at the repository root.
-# See AGENTS.md for the bump rule.
-if [ -n "${YINA_VERSION:-}" ]; then
-  BUILD_VERSION="$YINA_VERSION"
-else
-  BUILD_VERSION="$(date -u +%Y%m%d%H%M)"
+# Sparkle compares the public version. Only About gets the UTC build stamp.
+BUILD_VERSION="${YINA_VERSION:-$(tr -d '[:space:]' < VERSION)}"
+if [[ ! "$BUILD_VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+  echo "Expected a numeric release version" >&2
+  exit 65
 fi
+DISPLAY_VERSION="$BUILD_VERSION.$(date -u +%Y%m%d%H%M)"
 
 # Keep compiler and SwiftPM caches with the build products. The host cache locations
 # are not guaranteed to be writable, and using the checked-out package graph keeps
@@ -80,6 +77,7 @@ xcodebuild \
   -disableAutomaticPackageResolution \
   -onlyUsePackageVersionsFromResolvedFile \
   YINA_VERSION="$BUILD_VERSION" \
+  MARKETING_VERSION="$DISPLAY_VERSION" \
   ARCHS=arm64 \
   ONLY_ACTIVE_ARCH=YES \
   MACOSX_DEPLOYMENT_TARGET=27.0 \
@@ -87,6 +85,8 @@ xcodebuild \
   build
 
 test -d "$BUILD_APP"
+test "$(plutil -extract CFBundleVersion raw "$BUILD_APP/Contents/Info.plist")" = "$BUILD_VERSION"
+test "$(plutil -extract CFBundleShortVersionString raw "$BUILD_APP/Contents/Info.plist")" = "$DISPLAY_VERSION"
 
 # Incremental builds may retain products from the removed Quick Look targets.
 # Remove only those obsolete products before validating and signing the bundle.
