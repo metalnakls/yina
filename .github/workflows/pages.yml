@@ -11,14 +11,16 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   deploy:
     if: github.ref == 'refs/heads/gh-pages'
     runs-on: ubuntu-latest
-    environment:
+    outputs: &outcome
+      deployment: ${{ steps.deployment.outcome }}
+    environment: &pages
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
@@ -30,4 +32,75 @@ jobs:
           include-hidden-files: true
       - name: Deploy
         id: deployment
+        # Let the next job inspect the completed check's annotations.
+        continue-on-error: true
         uses: actions/deploy-pages@v5.0.1
+
+  retry:
+    needs: deploy
+    if: needs.deploy.outputs.deployment == 'failure'
+    runs-on: ubuntu-latest
+    permissions: &read_failure
+      contents: read
+      actions: read
+      checks: read
+      pages: write
+      id-token: write
+    environment: *pages
+    outputs: *outcome
+    env:
+      PREVIOUS: deploy
+      DELAY: '20'
+    steps: &retry_steps
+      - name: Confirm the uploaded artifact was missing during lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          jobs="$repo/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs"
+          check=$(gh api "$jobs" | jq -r --arg previous "$PREVIOUS" '.jobs[] | select(.name == $previous) | .check_run_url | split("/") | last')
+          [[ "$check" =~ ^[0-9]+$ ]]
+          if ! gh api "$repo/check-runs/$check/annotations" |
+            jq -e 'any(.[]; .message | contains("No artifacts named \"github-pages\" were found for this workflow run."))' >/dev/null
+          then
+            echo "::error::Pages failed for another reason or the error could not be verified. See the preceding deployment."
+            exit 1
+          fi
+          echo "Waiting ${DELAY}s before retrying the same upload."
+          sleep "$DELAY"
+          # Even a manually rerun job must never roll the feed back.
+          head=$(gh api "$repo/git/ref/heads/gh-pages" --jq .object.sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "::error::A newer Pages commit has superseded this deployment."
+            exit 1
+          fi
+      - name: Retry deployment with the same artifact
+        id: deployment
+        continue-on-error: ${{ env.LAST_TRY != 'true' }}
+        uses: actions/deploy-pages@v5.0.1
+
+  retry2:
+    needs: retry
+    if: needs.retry.outputs.deployment == 'failure'
+    runs-on: ubuntu-latest
+    permissions: *read_failure
+    environment: *pages
+    outputs: *outcome
+    env:
+      PREVIOUS: retry
+      DELAY: '120'
+    steps: *retry_steps
+
+  retry3:
+    needs: retry2
+    if: needs.retry2.outputs.deployment == 'failure'
+    runs-on: ubuntu-latest
+    permissions: *read_failure
+    environment: *pages
+    env:
+      PREVIOUS: retry2
+      DELAY: '7200'
+      LAST_TRY: 'true'
+    steps: *retry_steps
