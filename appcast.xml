@@ -3,9 +3,9 @@
   <channel>
     <title>yina</title>
     <item>
-      <title>yina 9</title>
+      <title>yina 10</title>
       <sparkle:minimumSystemVersion>27.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/metalnakls/yina/releases/download/v9/yina.zip" sparkle:version="9" sparkle:shortVersionString="9" sparkle:edSignature="THd1h8cYaDSoIvaNFSKgmO8IGbA2zop7U0H7Xo7YKEsrav7kzLUaDGF4PRqzARjDRFxipzAmTU5lRW9UdRkEBQ==" length="75353200" type="application/octet-stream"/>
+      <enclosure url="https://github.com/metalnakls/yina/releases/download/v10/yina.zip" sparkle:version="10" sparkle:shortVersionString="10" sparkle:edSignature="6aJ4BKkKvmmGT8uWBp/DRVhyz3khsSDreezcSpOK4qVD2V3fuRkaYO/IUI9u0vPzigNgtClQZLZOiLzdxmCwAQ==" length="74920058" type="application/octet-stream"/>
     </item>
   </channel>
 </rss>
