@@ -19,6 +19,9 @@ methods = '\n'.join(method(s) for s in [
     'private func retryRemotePlayback(', 'private func finishRemotePlaybackRecovery(',
     'private func cancelPlaybackResumeWait(', 'private func startPlaybackResumeWait(',
     'private func publishPlaybackActivity(', 'private func runTransport(', 'private func completeTransport('])
+load = method('private func prepareWindowLoad(')
+assert '.set(MPVOption.Cache.cacheOnDisk, .flag(false))' in load
+assert 'info.isRemoteFile = url.isFileURL && isRemoteFile' in method('private func openMainWindow(')
 controller = (repo / 'yina/MPVController.swift').read_text()
 a = controller.index('    case MPV_EVENT_END_FILE:')
 end_event = controller[a:controller.index('\n    case MPV_EVENT_COMMAND_REPLY:', a)]

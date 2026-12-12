@@ -95,6 +95,12 @@ final class PlayerCore {
   func open(_ u: URL, shouldAutoLoad: Bool, knownRemoteFile: Bool?) {}
   func retryNow() { remoteRecoveryRetry?.cancel(); remoteRecoveryRetry = nil; retryRemotePlayback() }
   func installHooks() { addRemotePlaybackRecoveryHooks() }
+  let mediaPreparationPending = false
+  // The synthetic stream has no local watch-later bookmark.
+  private func loadWithResumeFallback(_ path: String, generation: UInt64,
+                                      completion: @escaping (Int32) -> Void) {
+    mpv.asyncClient.command(["loadfile", path], completion: completion)
+  }
   func start(_ path: String) {
     transport.beginOpen(path: path, pauseWhenOpen: true)
     transport.submitOpen()
@@ -160,7 +166,9 @@ final class Engine {
     self.player = player
     handle = mpv_create()!
     for (k, v) in ["config": "no", "load-scripts": "no", "vo": "null", "ao": "null", "idle": "yes",
-                   "cache": "no", "pause": "yes", "keep-open": "no", "terminal": "no",
+                   // Small packet budgets force seeks beyond the buffered window and let the fault reach mpv.
+                   "cache": "yes", "demuxer-max-bytes": "32KiB", "demuxer-max-back-bytes": "16KiB",
+                   "pause": "yes", "keep-open": "no", "terminal": "no",
                    "demuxer-readahead-secs": "0.2", "stream-buffer-size": "4KiB", "save-position-on-quit": "no"] {
       precondition(mpv_set_option_string(handle, k, v) >= 0)
     }
@@ -254,8 +262,12 @@ final class Engine {
     player.start(url.absoluteString)
     wait(engine, { engine.loads == 1 }, "Initial media did not load")
     engine.asyncClient.command(["loadfile", "nas-test://next.wav", "append"])
-    engine.asyncClient.command(["seek", "18", "absolute+exact"])
-    wait(engine, { abs((engine.number("time-pos") ?? 0) - 18) < 0.1 }, "Initial seek failed")
+    wait(engine, { (engine.number("demuxer-cache-duration") ?? 0) > 0 }, "No read-ahead")
+    precondition(!engine.flag("cache-on-disk") && (engine.number("demuxer-cache-duration") ?? .infinity) < 5)
+    for target in [24, 2, 18] {
+      engine.asyncClient.command(["seek", String(target), "absolute+exact"])
+      wait(engine, { abs((engine.number("time-pos") ?? -1) - Double(target)) < 0.1 }, "Seek failed")
+    }
     player.info.state = .paused
     player.updateObservedPlayback(["time-pos": 18.0, "duration": 30.0], identity: player.transport.media)
     player.waitForResume()

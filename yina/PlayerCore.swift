@@ -719,7 +719,7 @@ class PlayerCore: NSObject {
     info.hdrEnabled = Preference.bool(for: .enableHdrSupport)
     let path = url.isFileURL ? url.path : url.absoluteString
     openMainWindow(path: path, url: url, isNetwork: isNetwork,
-                   usesDiskCache: isNetwork || isRemoteFile)
+                   isRemoteFile: isRemoteFile)
   }
 
   /**
@@ -948,7 +948,7 @@ class PlayerCore: NSObject {
       mainWindow.cancelPendingPiPEntry()
       sharedShowLocalMediaChangeRequested()
       invalidateMediaPreparation()
-      openMainWindow(path: str, url: URL(string: "stdin")!, isNetwork: false, usesDiskCache: false)
+      openMainWindow(path: str, url: URL(string: "stdin")!, isNetwork: false, isRemoteFile: false)
       return
     }
     if str.first == "/" {
@@ -973,7 +973,8 @@ class PlayerCore: NSObject {
   ///   - path: Path to the media to open.
   ///   - url: URL of the media to open.
   ///   - isNetwork: Whether the media must be streamed over the network.
-  private func openMainWindow(path: String, url: URL, isNetwork: Bool, usesDiskCache: Bool) {
+  ///   - isRemoteFile: Whether the file lives on a mounted remote volume.
+  private func openMainWindow(path: String, url: URL, isNetwork: Bool, isRemoteFile: Bool) {
     cancelRemotePlaybackRecovery()
     idleRetirement?.cancel()
     idleRetirement = nil
@@ -990,7 +991,7 @@ class PlayerCore: NSObject {
     info.currentURL = url
     info.mpvMd5 = nil
     info.isNetworkResource = isNetwork
-    info.isRemoteFile = url.isFileURL && usesDiskCache
+    info.isRemoteFile = url.isFileURL && isRemoteFile
     publishPlaybackActivity()
     info.audioTracks = []
     info.chapters = []
@@ -1030,16 +1031,17 @@ class PlayerCore: NSObject {
       }
       self.recordMediaOpeningStage("render context ready")
       self.info.mpvMd5 = Utility.mpvWatchLaterMd5(url, ignorePath)
-      self.prepareWindowLoad(generation: generation, usesDiskCache: usesDiskCache)
+      self.prepareWindowLoad(generation: generation)
     }
   }
 
-  private func prepareWindowLoad(generation: UInt64, usesDiskCache: Bool) {
+  private func prepareWindowLoad(generation: UInt64) {
     // Reset the previous file's ICC state before libmpv configures the new VO.
     // A leftover automatic ICC profile can crash mpv's OSD (IINA #5727).
     var options: [MPVAsyncClient.Action] = [
       .set(MPVOption.GPURendererOptions.iccProfileAuto, .flag(false)),
-      .set(MPVOption.Cache.cacheOnDisk, .flag(usesDiskCache)),
+      // Keep packet read-ahead in memory under the configured demuxer limits.
+      .set(MPVOption.Cache.cacheOnDisk, .flag(false)),
       .set(MPVOption.Window.forceWindow, .string("immediate"))
     ]
     if Preference.bool(for: .autoRepeat) {
