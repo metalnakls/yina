@@ -30,9 +30,14 @@ requires the macOS compositor. [Apple’s ImageRenderer documentation](https://d
 
 The played track retains the existing 45% HDR lift. The floating and docked OSCs use a
 native SwiftUI `Slider` with its thumb continuously visible. In HDR the slider presents the thumb at playback white using the native knob dimensions. Embedded Quick Settings reads the same live headroom as the timeline. Image-adjustment glyphs mask playback white above their glass background. `OSCTimelineState`
-projects the player's position, chapter marks and A–B points; slider edits
-send seek and scrub-hold actions to `PlayerCore`. Pointer geometry feeds the
-existing time and thumbnail previews. Run `python3 other/tests/osc-button-color-smoke.py` for the
+projects the player's position, chapter marks and A–B points. Slider edits
+send seek and scrub-hold actions to `PlayerCore`. Both timeline hosts use
+`OSCTimelineGeometry.fraction` (0–1) for hover time and label placement.
+The thumb and A–B markers use percentages (0–100). The tooltip can show the
+full duration while the thumbnail requests a frame before EOF. The paused
+decoder checks the position once after restart and rejects a mismatched frame.
+Run `python3 other/tests/timeline-preview-smoke.py` for hover times and
+windowless libmpv rendering, `python3 other/tests/osc-button-color-smoke.py` for the
 SwiftUI row and `python3 other/tests/timeline-style-smoke.py` for AppKit tracking.
 
 `python3 other/tests/playback-ui-hdr-smoke.py` checks actual AppKit colors in four

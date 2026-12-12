@@ -3188,38 +3188,37 @@ class MainWindowController: PlayerWindowController {
 
   /** Display time label when mouse over slider */
   private func updateTimePreviewAndThumbnail(_ posInWindow: NSPoint) {
-    guard let duration = player.info.videoDuration else {
+    guard let duration = player.info.videoDuration?.second, duration.isFinite, duration > 0 else {
       thumbnailPeekView.isHidden = true
       timePreviewView.isHidden = true
       return
     }
 
     let sliderFrameInWindow = timelineFrameInWindow
-    let percentage: Double
+    let fraction: Double
     if swiftUITimelineFrameInWindow != nil {
-      let knobWidth = oscTimeline.knobSize.width
-      percentage = OSCTimelineGeometry.percent(at: posInWindow.x - sliderFrameInWindow.minX,
-                                               width: sliderFrameInWindow.width, knobWidth: knobWidth)
+      fraction = OSCTimelineGeometry.fraction(at: posInWindow.x - sliderFrameInWindow.minX,
+                                             width: sliderFrameInWindow.width, knobWidth: oscTimeline.knobSize.width)
     } else {
       let mouseXPos = playSlider.convert(posInWindow, from: nil).x
       let bar = playSlider.sliderCell.barRect(flipped: playSlider.isFlipped)
       let knob = playSlider.sliderCell.knobRect(flipped: playSlider.isFlipped)
-      let travel = max(1, bar.width - knob.width)
-      percentage = Double((mouseXPos - bar.minX - knob.width / 2) / travel).clamped(to: 0...1)
+      fraction = OSCTimelineGeometry.fraction(at: mouseXPos - bar.minX, width: bar.width, knobWidth: knob.width)
     }
 
     timePreviewView.isHidden = false
-    let previewTime = duration * percentage
-    updateTimePreview(percentage)
+    updateTimePreview(fraction)
+    let seconds = OSCTimelineGeometry.previewSeconds(fraction: fraction, duration: duration,
+                                                     frameRate: player.info.currentTrack(.video)?.demuxFps)
 
 #if IINA_ENABLE_METAL_RENDERER
     let canPreview = Preference.bool(for: .enableThumbnailPreview) && !player.info.isNetworkResource
 #else
-    let canPreview = player.info.thumbnailsReady && player.info.getThumbnail(forSecond: previewTime.second) != nil
+    let canPreview = player.info.thumbnailsReady && player.info.getThumbnail(forSecond: seconds) != nil
 #endif
     if canPreview {
 #if !IINA_ENABLE_METAL_RENDERER
-      if let image = player.info.getThumbnail(forSecond: previewTime.second)?.image {
+      if let image = player.info.getThumbnail(forSecond: seconds)?.image {
         thumbnailPeekView.setImage(image, rotation: rotation, hdrEnabled: player.info.hdrEnabled && !ProcessInfo.processInfo.isLowPowerModeEnabled)
         thumbnailPeekView.isHidden = false
       }
@@ -3242,16 +3241,16 @@ class MainWindowController: PlayerWindowController {
       thumbnailPeekView.frame.size = NSSize(width: width, height: height)
       thumbnailPeekView.frame.origin = NSPoint(x: round(posInWindow.x - thumbnailPeekView.frame.width / 2), y: yPos)
 #if IINA_ENABLE_METAL_RENDERER
-      thumbnailPeekView.renderPreview(player: player, seconds: previewTime.second)
+      thumbnailPeekView.renderPreview(player: player, seconds: seconds)
 #endif
     } else {
       thumbnailPeekView.isHidden = true
     }
   }
 
-  private func updateTimePreview(_ percentage: Double) {
+  private func updateTimePreview(_ fraction: Double) {
     guard let duration = player.info.videoDuration else { return }
-    let time = duration * percentage
+    let time = duration * fraction
     timePreviewView.update(time: time.stringRepresentation)
     timePreviewView.layoutSubtreeIfNeeded()
     let previewSize = timePreviewView.fittingSize
@@ -3266,7 +3265,7 @@ class MainWindowController: PlayerWindowController {
       timeLabelYPos = sliderFrame.maxY + 5
     }
     let targetFrame = NSRect(
-      x: round(sliderFrame.origin.x + sliderFrame.size.width * percentage - previewSize.width / 2),
+      x: round(sliderFrame.origin.x + sliderFrame.size.width * fraction - previewSize.width / 2),
       y: timeLabelYPos,
       width: previewSize.width,
       height: previewSize.height)

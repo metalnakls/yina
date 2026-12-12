@@ -8,10 +8,20 @@ enum OSCTimelineGeometry {
     return knob / 2 + max(0, width - knob) * CGFloat(min(max(percent, 0), 100) / 100)
   }
 
-  static func percent(at x: CGFloat, width: CGFloat, knobWidth: CGFloat) -> Double {
+  static func fraction(at x: CGFloat, width: CGFloat, knobWidth: CGFloat) -> Double {
     let knob = min(max(knobWidth, 0), max(width, 0))
     let travel = max(1, width - knob)
-    return min(max(Double((x - knob / 2) / travel * 100), 0), 100)
+    return min(max(Double((x - knob / 2) / travel), 0), 1)
+  }
+
+  static func percent(at x: CGFloat, width: CGFloat, knobWidth: CGFloat) -> Double {
+    fraction(at: x, width: width, knobWidth: knobWidth) * 100
+  }
+
+  static func previewSeconds(fraction: Double, duration: Double, frameRate: Double?) -> Double {
+    // The label can show the full duration. The decoder needs a frame before EOF.
+    let fps = frameRate.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 24
+    return max(0, min(duration * fraction, duration - 1 / fps))
   }
 }
 

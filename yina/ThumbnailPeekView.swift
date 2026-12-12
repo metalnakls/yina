@@ -381,6 +381,7 @@ final class MPVPreviewRenderer {
       // Discard completed events from the preceding request before issuing this seek.
       while mpv_wait_event(core, 0).pointee.event_id != MPV_EVENT_NONE {}
       let sameFile = loadedPath == request.path
+      if !sameFile { loadedPath = nil }
       let arguments = sameFile ? ["seek", String(request.seconds), "absolute+exact"] :
         ["loadfile", request.path, "replace", "-1", "start=\(request.seconds)"]
       guard command(arguments, id: request.id &* 128) else { return false }
@@ -425,8 +426,8 @@ final class MPVPreviewRenderer {
           if fileLoaded && (!sameFile || seekStarted) { restarted = true }
         case MPV_EVENT_END_FILE:
           // Replacing the previous file emits END_FILE before the new one is loaded.
-          if let data = event.data?.assumingMemoryBound(to: mpv_event_end_file.self),
-             data.pointee.error < 0 { loadedPath = nil; return false }
+          let failed = (event.data?.assumingMemoryBound(to: mpv_event_end_file.self).pointee.error ?? 0) < 0
+          if fileLoaded || failed { loadedPath = nil; return false }
         default: break
         }
         if replied && restarted {
@@ -452,11 +453,9 @@ final class MPVPreviewRenderer {
               loadedPath = request.path
               return true
             }
-            // The decoder may still be settling on the requested frame.
-            positionRequested = false
-            positionReceived = false
-            fpsReceived = false
-            position = nil
+            // This core is paused at PLAYBACK_RESTART. Polling the same frame
+            // cannot move it to the requested time (in particular at EOF).
+            return false
           }
         }
         // Let mpv advance while decoding, without showing an intermediate frame.
