@@ -33,6 +33,8 @@ The Settings command opens Quick Settings. The legacy settings host is scoped to
 
 File → Playlist exposes the playback queue. The Chapters menu appears when chapters are available. File → Shared Show owns watch-together actions and Glass episode requests. Verify these actions with `other/tests/shared-show-menu-smoke.py`.
 
+Playback history captures Finder bookmarks when adding entries. Archive writes serialize stored values without probing media paths. Verify with `other/tests/legacy-history-import-smoke.swift`.
+
 History uses a SwiftUI table in `HistoryWindowController`. Its grouped rows and selection actions are covered by `other/tests/history-table-smoke.py`.
 
 Control–Command–L opens the SwiftUI Log table in `LogWindowController`. The controller flushes logs while visible. Native scroll notifications track whether to follow new entries.

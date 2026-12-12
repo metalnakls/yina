@@ -91,8 +91,7 @@ class HistoryController: NSObject {
           return true
         }
         guard shouldSave else { break }
-        // Entries can refresh their bookmarks while encoding. Neither that nor
-        // archive replacement may run while a UI reader holds the history lock.
+        // Encode outside the lock. Only a newly played file needs a new bookmark.
         let snapshot = $history.withLock { $0.map { $0.detachedCopy() } }
         do {
           let data = try PlaybackHistory.encodeArchive(snapshot)

@@ -197,6 +197,7 @@ class PlaybackHistory: NSObject, NSSecureCoding {
     aCoder.encode(addedDate, forKey: KeyAddedDate)
     aCoder.encode(duration.second, forKey: KeyDuration)
     aCoder.encode(title, forKey: KeyTitle)
-    aCoder.encode(bookmarkData ?? Self.makeBookmark(for: url), forKey: KeyBookmark)
+    // Saving the archive must never probe an old or disconnected volume.
+    aCoder.encode(bookmarkData, forKey: KeyBookmark)
   }
 }
