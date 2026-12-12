@@ -56,6 +56,7 @@ final class Engine {
 }
 enum Logger { enum Level { case warning } }
 final class Core {
+  var renamedResume: (url: URL, position: Double)?
   let info = Info(), mpv = Engine(), sharedShow: Shared? = nil
   var playbackCheckpoint = Checkpoint()
   var transport = Transport(), cachedSavePositionOnQuit = true, isWaitingForRemoteMedia = false
@@ -258,6 +259,7 @@ final class Engine {
     mpv_terminate_destroy(reopened)
     precondition(!FileManager.default.fileExists(atPath: watch + "/" + core.info.mpvMd5!))
     try! "start=12.000000\n".write(to: checkpoint, atomically: true, encoding: .utf8)
+    core.renamedResume = (core.info.currentURL!, 23.5)
     let native = open(path, watch: watch, fallback: core)
     precondition(abs(position(native) - 12) < 0.1, "A valid native position takes precedence, including a rewind")
     precondition(mpv_set_property_string(native, "save-position-on-quit", "no") >= 0)
@@ -266,6 +268,12 @@ final class Engine {
     let consumed = open(path, watch: watch, fallback: core)
     precondition(abs(position(consumed) - 18) < 0.1, "Missing native checkpoint must use the final close position")
     mpv_terminate_destroy(consumed)
+    if FileManager.default.fileExists(atPath: checkpoint.path) { try! FileManager.default.removeItem(at: checkpoint) }
+    Preference.savedURL = nil
+    core.renamedResume = (core.info.currentURL!, 19.375)
+    let renamed = open(path, watch: watch, fallback: core)
+    precondition(abs(position(renamed) - 19.375) < 0.01 && core.renamedResume == nil)
+    mpv_terminate_destroy(renamed)
     // Close while mpv is stalled, then close another episode before returning.
     func stalledClose(_ episode: String, key: String, at seconds: Double) {
       let stalled = Core()

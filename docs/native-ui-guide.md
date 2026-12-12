@@ -26,7 +26,7 @@ Read the owning feature guide and follow the input from its entry point to the r
 
 Change a resting glyph in `PlaybackButtonState.Action.symbol`. The seeking branch of `PlaybackButtonGlyph` owns its circular progress view. The control keeps its action, alignment, focus and accessibility identifier across playback states. Give a new recurring effect a semantic owner and map its Sketch Layer Style or Symbol Source to that role when maintaining the design. Preserve the settings chosen for the source material.
 
-Holding Command while launching YINA or reopening it with no visible windows opens the newest playback-history entry through the History window’s usual playback and resume path. An explicit file open takes priority. An empty history uses the configured launch action.
+Holding Command during launch or reopen resolves the latest entry’s Finder bookmark on the media preparation queue. After a rename, the old checkpoint is a one-open fallback behind the resolved file’s native checkpoint. An explicit open takes priority. Empty history uses the configured launch action. Verify with `python3 other/tests/playback-close-position-smoke.py`.
 
 The Settings command opens Quick Settings. The legacy settings host is scoped to the Key Bindings and Plugins windows.
 

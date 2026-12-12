@@ -612,6 +612,7 @@ class PlayerCore: NSObject {
   /// URL to open once an outstanding mpv stop command completes.
   private var pendingUrl: URL?
   private var pendingKnownRemoteFile: Bool?
+  private var renamedResume: (url: URL, position: Double)?
 
   /// Media waiting for the initial player window to finish creating its render context
   /// and controls. Loading starts after that setup so callbacks see initialized views.
@@ -885,7 +886,8 @@ class PlayerCore: NSObject {
     }
   }
 
-  func openURLsAsync(_ original: [URL], shouldAutoLoad: Bool = true, completion: ((Int?) -> Void)? = nil) {
+  func openURLsAsync(_ original: [URL], shouldAutoLoad: Bool = true, historyEntry: PlaybackHistory? = nil,
+                     completion: ((Int?) -> Void)? = nil) {
     precondition(Thread.isMainThread)
     guard !original.isEmpty else { completion?(0); return }
     sharedShowLocalMediaChangeRequested()
@@ -903,7 +905,17 @@ class PlayerCore: NSObject {
              log: Self.mediaOpeningLog, type: .default, self.playerNumber,
              (CACurrentMediaTime() - preparationStarted) * 1000)
 #endif
-      let urls = Utility.resolveURLs(original)
+      // Resolve the detached Finder bookmark on this worker. A rename also
+      // changes mpv's path hash, so retain the previous file's checkpoint.
+      let resolved = historyEntry?.resolvedURL()
+      let urls = Utility.resolveURLs(resolved.map { [$0] } ?? original)
+      let renamedPosition: Double? = {
+        guard let resolved, resolved.isFileURL, let old = original.first,
+              resolved.standardizedFileURL != old.standardizedFileURL else { return nil }
+        if let position = historyEntry?.mpvProgress?.second { return position }
+        guard Preference.url(for: .iinaLastPlayedFilePath)?.standardizedFileURL == old.standardizedFileURL else { return nil }
+        return Preference.double(for: .iinaLastPlayedFilePosition)
+      }()
       let container = urls.count == 1 && (Utility.playlistFileExt.contains(urls[0].pathExtension.lowercased()) ||
         (urls[0].hasDirectoryPath && self.isBDFolder(urls[0])))
       let playable = container ? urls : self.getPlayableFiles(in: urls)
@@ -920,6 +932,7 @@ class PlayerCore: NSObject {
                (CACurrentMediaTime() - preparationStarted) * 1000)
 #endif
         self.info.shouldAutoLoadFiles = shouldAutoLoad && !container
+        self.renamedResume = first == resolved ? renamedPosition.map { (first, $0) } : nil
         self.open(first, knownRemoteFile: remote)
         self.postNotification(.yinaPlaylistChanged)
         completion?(container ? nil : 1)
@@ -1476,9 +1489,12 @@ class PlayerCore: NSObject {
   private func loadWithResumeFallback(_ path: String, generation: UInt64,
                                       completion: @escaping (Int32) -> Void) {
     let load = ["loadfile", path]
-    let position = Preference.double(for: .iinaLastPlayedFilePosition)
+    let renamed = renamedResume
+    renamedResume = nil
+    let previous = Preference.url(for: .iinaLastPlayedFilePath)?.standardizedFileURL
+    let position = renamed?.url == info.currentURL ? renamed?.position : nil
     guard let url = info.currentURL, url.isFileURL,
-          Preference.url(for: .iinaLastPlayedFilePath)?.standardizedFileURL == url.standardizedFileURL,
+          let position = position ?? (previous == url.standardizedFileURL ? Preference.double(for: .iinaLastPlayedFilePosition) : nil),
           position.isFinite, position > 0, let key = info.mpvMd5 else {
       mpv.asyncClient.command(load, completion: completion)
       return
