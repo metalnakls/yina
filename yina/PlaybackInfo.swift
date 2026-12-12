@@ -123,7 +123,6 @@ class PlaybackInfo {
   var justStartedFile: Bool = false
   var justOpenedFile: Bool = false
   var shouldAutoLoadFiles: Bool = false
-  var isMatchingSubtitles = false
   var disableOSDForFileLoading: Bool = false
 
   /** The current applied aspect, used for find current aspect in menu, etc. Maybe not a good approach. */
@@ -240,12 +239,10 @@ class PlaybackInfo {
     return chapters.last(where: { $0.time <= time })
   }
 
-  @Atomic var matchedSubs: [String: [URL]] = [:]
-
-  func getMatchedSubs(_ file: String) -> [URL]? { $matchedSubs.withLock { $0[file] } }
-
-  var currentSubsInfo: [FileInfo] = []
-  var currentVideosInfo: [FileInfo] = []
+  // Published together on main only after a complete, current folder scan.
+  var folderSubtitles: AutoFileMatcher.Result?
+  var currentSubsInfo: [FileInfo] { folderSubtitles?.subtitles ?? [] }
+  var currentVideosInfo: [FileInfo] { folderSubtitles?.videos ?? [] }
 
   func calculateTotalDuration() -> Double? {
     $playlist.withLock { playlist in

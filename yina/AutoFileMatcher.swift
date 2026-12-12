@@ -22,6 +22,13 @@ class AutoFileMatcher {
   private var subtitles: [FileInfo] = []
   private var subsGroupedBySeries: [String: [FileInfo]] = [:]
   private var unmatchedVideos: [FileInfo] = []
+  private var matches: [String: [URL]] = [:]
+
+  struct Result {
+    let videos: [FileInfo]
+    let subtitles: [FileInfo]
+    let matches: [String: [URL]]
+  }
 
   private let subsystem: Logger.Subsystem
 
@@ -131,12 +138,6 @@ class AutoFileMatcher {
     return subtitles
   }
 
-  private func addFilesToPlaylist() throws {
-    try checkTicket()
-    guard let currentPath = player.info.currentURL?.path else { return }
-    player.addFolderFilesToPlaylist(mediaFiles.map(\.path), currentPath: currentPath, ticket: ticket)
-  }
-
   private func matchVideoAndSubSeries() throws -> [String: String] {
     // A Levenshtein distance cannot be smaller than the length difference.
     // Keep only each side's closest candidate instead of a full distance matrix.
@@ -216,7 +217,7 @@ class AutoFileMatcher {
               video.relatedSubs.append(sub)
               if sub.prefix == matchedSubPrefix {
                 try checkTicket()
-                player.info.$matchedSubs.withLock { $0[video.path, default: []].append(sub.url) }
+                matches[video.path, default: []].append(sub.url)
                 sub.isMatched = true
                 matchedSubs.insert(sub)
               }
@@ -234,7 +235,7 @@ class AutoFileMatcher {
         }.forEach { sub in
           try checkTicket()
           log("Matched \(sub.filename) and \(video.filename)", level: .verbose)
-          player.info.$matchedSubs.withLock { $0[video.path, default: []].append(sub.url) }
+          matches[video.path, default: []].append(sub.url)
           sub.isMatched = true
           matchedSubs.insert(sub)
         }
@@ -264,24 +265,16 @@ class AutoFileMatcher {
             minOccurrences = sub.priorityStringOccurrences
           }
         }
-        try player.info.$matchedSubs.withLock { subs in
-          try matchedSubs
-            .filter { $0.priorityStringOccurrences > minOccurrences }  // eliminate false positives in filenames
-            .compactMap { subs[video.path]!.firstIndex(of: $0.url) }   // get index
-            .forEach { // move the sub with index to first
-              try checkTicket()
-              log("Move \(subs[video.path]![$0]) to front", level: .verbose)
-              if let s = subs[video.path]?.remove(at: $0) {
-                subs[video.path]!.insert(s, at: 0)
-              }
-            }
+        try checkTicket()
+        let preferred = Set(matchedSubs.filter { $0.priorityStringOccurrences > minOccurrences }.map(\.url))
+        if !preferred.isEmpty, let urls = matches[video.path] {
+          matches[video.path] = urls.filter { preferred.contains($0) } + urls.filter { !preferred.contains($0) }
         }
         log("Finished", level: .verbose)
       }
     }
 
     try checkTicket()
-    player.info.currentVideosInfo = mediaFiles
   }
 
   private func forceMatchUnmatchedVideos() throws {
@@ -292,89 +285,50 @@ class AutoFileMatcher {
     }
 
     log("Force matching unmatched videos, video=\(unmatchedVideos.count), sub=\(unmatchedSubs.count)...")
-    if unmatchedSubs.count > 0 && unmatchedVideos.count > 0 {
-      // calculate edit distance
-      log("Calculating edit distance...")
-      for sub in unmatchedSubs {
-        log("Calculating edit distance for \(sub.filename)", level: .verbose)
-        var minDistToVideo: UInt = .max
-        for video in unmatchedVideos {
-          try checkTicket()
-          let threshold = UInt(Double(video.filename.count + sub.filename.count) * 0.6)
-          let rawDist = ObjcUtils.levDistance(video.prefix, and: sub.prefix) + ObjcUtils.levDistance(video.suffix, and: sub.suffix)
-          let dist: UInt = rawDist < threshold ? rawDist : UInt.max
-          sub.dist[video] = dist
-          video.dist[sub] = dist
-          if dist < minDistToVideo { minDistToVideo = dist }
-        }
-        guard minDistToVideo != .max else { continue }
-        sub.minDist = mediaFiles.filter { sub.dist[$0] == minDistToVideo }
-      }
-
-      // match them
-      log("Force matching...")
-      for video in unmatchedVideos {
-        let minDistToSub = video.dist.reduce(UInt.max, { min($0, $1.value) })
-        guard minDistToSub != .max else { continue }
+    guard !unmatchedVideos.isEmpty, !unmatchedSubs.isEmpty else { return }
+    // Keep only candidate indices. FileInfo objects must never retain each
+    // other through the distance computation, even when checkTicket throws.
+    var subBest = Array(repeating: UInt.max, count: unmatchedSubs.count)
+    var videoBest = Array(repeating: UInt.max, count: unmatchedVideos.count)
+    var candidates = Array(repeating: [Int](), count: unmatchedVideos.count)
+    for (s, sub) in unmatchedSubs.enumerated() {
+      for (v, video) in unmatchedVideos.enumerated() {
         try checkTicket()
-        unmatchedSubs
-          .filter { video.dist[$0]! == minDistToSub && $0.minDist.contains(video) }
-          .forEach { sub in
-            player.info.$matchedSubs.withLock { $0[video.path, default: []].append(sub.url) }
-          }
+        let threshold = UInt(Double(video.filename.count + sub.filename.count) * 0.6)
+        let distance = ObjcUtils.levDistance(video.prefix, and: sub.prefix) +
+          ObjcUtils.levDistance(video.suffix, and: sub.suffix)
+        guard distance < threshold else { continue }
+        subBest[s] = min(subBest[s], distance)
+        if distance < videoBest[v] {
+          videoBest[v] = distance
+          candidates[v].removeAll(keepingCapacity: true)
+        }
+        if distance == videoBest[v] { candidates[v].append(s) }
+      }
+    }
+    for (v, video) in unmatchedVideos.enumerated() {
+      try checkTicket()
+      for s in candidates[v] where subBest[s] == videoBest[v] {
+        matches[video.path, default: []].append(unmatchedSubs[s].url)
       }
     }
   }
 
-  func startMatching() throws {
-    log("**Start matching")
-    let shouldAutoLoad = true // The playlist is always derived from the current folder.
+  func startMatching(for url: URL) throws -> Result {
+    try checkTicket()
+    currentFolder = url.deletingLastPathComponent()
+    let currentFiles = try getAllMediaFiles()
+    subtitles = try getAllPossibleSubs(currentFiles: currentFiles)
+    try checkTicket()
+    player.addFolderFilesToPlaylist(mediaFiles.map(\.path), currentPath: url.path, ticket: ticket)
 
-    do {
-      guard let folder = player.info.currentURL?.deletingLastPathComponent(), folder.isFileURL else { return }
-      currentFolder = folder
-
-      player.info.isMatchingSubtitles = true
-      let currentFiles = try getAllMediaFiles()
-
-      // get all possible subtitles
-      subtitles = try getAllPossibleSubs(currentFiles: currentFiles)
-      player.info.currentSubsInfo = subtitles
-
-      // add files to playlist
-      if shouldAutoLoad {
-        try addFilesToPlaylist()
-      }
-
-      // group video and sub files
-      log("Grouping video files...")
+    if !subtitles.isEmpty && !mediaFiles.isEmpty {
       videosGroupedBySeries = FileGroup.group(files: mediaFiles).flatten()
-      log("Finished with \(videosGroupedBySeries.count) groups")
-
-      log("Grouping sub files...")
       subsGroupedBySeries = FileGroup.group(files: subtitles).flatten()
-      log("Finished with \(subsGroupedBySeries.count) groups")
-
-      // match video and sub series
-      let matchedPrefixes = try matchVideoAndSubSeries()
-
-      // match sub stage 1
-      try matchSubs(withMatchedSeries: matchedPrefixes)
-      // match sub stage 2
-      if shouldAutoLoad {
-        try forceMatchUnmatchedVideos()
-      }
-
-      player.info.isMatchingSubtitles = false
-      player.postNotification(.yinaPlaylistChanged)
-      log("**Finished matching")
-    } catch PlayerCore.TicketExpiredError.ticketExpired {
-      player.info.isMatchingSubtitles = false
-      throw PlayerCore.TicketExpiredError.ticketExpired
-    } catch let err {
-      player.info.isMatchingSubtitles = false
-      log(err.localizedDescription, level: .error)
-      return
+      try matchSubs(withMatchedSeries: matchVideoAndSubSeries())
+      try forceMatchUnmatchedVideos()
     }
+    try checkTicket()
+    return Result(videos: mediaFiles, subtitles: subtitles, matches: matches)
   }
 }

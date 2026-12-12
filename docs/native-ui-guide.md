@@ -26,6 +26,8 @@ Read the owning feature guide and follow the input from its entry point to the r
 
 Change a resting glyph in `PlaybackButtonState.Action.symbol`. The seeking branch of `PlaybackButtonGlyph` owns its circular progress view. The control keeps its action, alignment, focus and accessibility identifier across playback states. Give a new recurring effect a semantic owner and map its Sketch Layer Style or Symbol Source to that role when maintaining the design. Preserve the settings chosen for the source material.
 
+`AutoFileMatcher` keeps fuzzy distances and candidate indices local to the scan. `PlayerCore.loadPlaybackExtras` publishes a complete folder result on the main queue after checking the media identity and scan ticket. The next episode in that playlist can reuse the result. A new open or stop clears it. Verify release of file records after completion and cancellation with `python3 other/tests/subtitle-lifetime-smoke.py`.
+
 Holding Command during launch or reopen resolves the latest entry’s Finder bookmark on the media preparation queue. After a rename, the old checkpoint is a one-open fallback behind the resolved file’s native checkpoint. An explicit open takes priority. Empty history uses the configured launch action. Verify with `python3 other/tests/playback-close-position-smoke.py`.
 
 The Settings command opens Quick Settings. The legacy settings host is scoped to the Key Bindings and Plugins windows.

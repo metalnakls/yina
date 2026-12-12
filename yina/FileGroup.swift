@@ -17,8 +17,6 @@ class FileInfo: Hashable {
   var ext: String
   var nameInSeries: String?
   var characters: [Character]
-  var dist: [FileInfo: UInt] = [:]
-  var minDist: [FileInfo] = []
   var relatedSubs: [FileInfo] = []
   var priorityStringOccurrences = 0
   var isMatched = false

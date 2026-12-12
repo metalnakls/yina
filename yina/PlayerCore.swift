@@ -342,7 +342,7 @@ class PlayerCore: NSObject {
 
    **See also**:
 
-   `autoLoadFilesInCurrentFolder(ticket:)`
+   `loadPlaybackExtras(for:url:)`
    */
   @Atomic var backgroundQueueTicket = 0
 
@@ -1012,6 +1012,7 @@ class PlayerCore: NSObject {
     guard transport.beginOpen(path: path, pauseWhenOpen: Preference.bool(for: .pauseWhenOpen)) else { return }
     publishTransport()
     mpv.resetPlaybackObservation()
+    info.folderSubtitles = nil
     subtitleText = ""
     secondarySubtitleText = ""
     postNotification(.yinaSubtitleTextChanged)
@@ -1649,7 +1650,7 @@ class PlayerCore: NSObject {
     guard !stopSavePending, !backgroundTaskInUse, info.state == .stopping else { return }
     log("Stopping playback")
     mainWindow.videoView.stopDisplayLink()
-    info.$matchedSubs.withLock { $0.removeAll() }
+    info.folderSubtitles = nil
     refreshSyncUITimer()
     transport.submitStop()
     runTransport()
@@ -3217,17 +3218,18 @@ class PlayerCore: NSObject {
     outstandingBackgroundTasks += 1
     backgroundQueue.async { [self] in
       do {
-        // add files in same folder
-        if shouldAutoLoadFiles {
-          log("Started auto load")
-          try autoLoadFilesInCurrentFolder(ticket: currentTicket)
-        }
-        let matched = self.info.getMatchedSubs(url.mpvStr) ?? []
+        let result = shouldAutoLoadFiles && url.isFileURL
+          ? try AutoFileMatcher(player: self, ticket: currentTicket).startMatching(for: url) : nil
         // Restore the previous downloaded selection without contacting a provider.
         let downloaded = OnlineSubtitle.cache.subtitles(for: url)
         try checkTicket(currentTicket)
         DispatchQueue.main.async { [weak self] in
           guard let self, self.transport.media == identity, self.backgroundQueueTicket == currentTicket else { return }
+          if let result {
+            self.info.folderSubtitles = result
+            self.postNotification(.yinaPlaylistChanged)
+          }
+          let matched = self.info.folderSubtitles?.matches[url.mpvStr] ?? []
           self.applyAutoLoadedSubtitles(matched, downloaded: downloaded, identity: identity)
         }
         autoSearchOnlineSub()
@@ -3905,23 +3907,6 @@ class PlayerCore: NSObject {
       }
     }
   }
-  /**
-   Add files in the same folder to playlist.
-   It basically follows the following steps:
-   - Get all files in current folder. Group and sort videos and audios, and add them to playlist.
-   - Scan subtitles from search paths, combined with subs got in previous step.
-   - Try match videos and subs by series and filename.
-   - For unmatched videos and subs, perform fuzzy (but slow, O(n^2)) match for them.
-
-   **Remark**:
-
-   This method is expected to be executed in `backgroundQueue` (see `backgroundQueueTicket`).
-   Therefore accesses to `self.info` and mpv playlist must be guarded.
-   */
-  private func autoLoadFilesInCurrentFolder(ticket: Int) throws {
-    try AutoFileMatcher(player: self, ticket: ticket).startMatching()
-  }
-
   /**
    Checks unsynchronized window options, such as those set via mpv before window loaded.
 
