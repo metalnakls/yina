@@ -15,6 +15,23 @@ fi
 
 FOUND_MACHO=false
 
+if [[ "${ROOT_PATH##*/}" == yina.app ]]; then
+  python3 - "$ROOT_PATH" <<'PY'
+import json, plistlib, subprocess, sys
+from pathlib import Path
+contents = Path(sys.argv[1]) / "Contents"
+info = plistlib.loads((contents / "Info.plist").read_bytes())
+if "CFBundleIconFile" in info or any(contents.rglob("*.icns")):
+    sys.exit("Unexpected legacy icon in YINA bundle")
+icon = info.get("CFBundleIconName")
+catalog = contents / "Resources/Assets.car"
+assets = json.loads(subprocess.check_output(["xcrun", "assetutil", "--info", catalog]))
+if not icon or not any(a.get("Name") == icon and a.get("AssetType") == "IconImageStack" for a in assets):
+    sys.exit("Missing Icon Composer stack for CFBundleIconName")
+print("Verified compiled Icon Composer asset", icon)
+PY
+fi
+
 verify_macho() {
   local path="$1"
   local architectures

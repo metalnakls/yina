@@ -13,6 +13,17 @@ if [[ ! -e "$ROOT_PATH" ]]; then
   exit 1
 fi
 
+# actool adds a legacy fallback even for an Icon Composer catalog. Strip
+# only YINA's generated fallback, before either signing pass seals the bundle.
+if [[ "$ROOT_PATH" == */Build/Products/*/yina.app ]]; then
+  plist="$ROOT_PATH/Contents/Info.plist"
+  test "$(plutil -extract CFBundleIconName raw "$plist")" = AppIcon
+  if plutil -extract CFBundleIconFile raw "$plist" >/dev/null 2>&1; then
+    plutil -remove CFBundleIconFile "$plist"
+  fi
+  rm -f -- "$ROOT_PATH/Contents/Resources/AppIcon.icns"
+fi
+
 modernize_macho() {
   local path="$1"
   local architectures
