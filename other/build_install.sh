@@ -9,7 +9,7 @@ COMMON_GIT_DIR="$(git -C "$REPO_DIR" rev-parse --path-format=absolute --git-comm
 readonly BACKUP_DIR="$(dirname "$COMMON_GIT_DIR")/.build-backups"
 readonly BACKUP_APP="$BACKUP_DIR/yina.app"
 readonly DERIVED_DATA="${1:-$REPO_DIR/build}"
-readonly BUILD_APP="$DERIVED_DATA/Build/Products/Nightly/yina.app"
+readonly BUILD_APP="$DERIVED_DATA/Build/Products/Release/yina.app"
 readonly MODULE_CACHE_DIR="$DERIVED_DATA/ModuleCache.noindex"
 readonly SWIFTPM_CACHE_DIR="$DERIVED_DATA/SwiftPMCache"
 readonly DEFAULT_SOURCE_PACKAGES_DIR="$REPO_DIR/SourcePackages"
@@ -73,7 +73,7 @@ export SWIFTPM_MODULECACHE_OVERRIDE="$MODULE_CACHE_DIR"
 xcodebuild \
   -project yina.xcodeproj \
   -scheme yina \
-  -configuration Nightly \
+  -configuration Release \
   -derivedDataPath "$DERIVED_DATA" \
   -clonedSourcePackagesDirPath "$SOURCE_PACKAGES_DIR" \
   -packageCachePath "$SWIFTPM_CACHE_DIR" \

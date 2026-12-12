@@ -12,7 +12,7 @@ Use the requested app’s native MCP, including the specific MCP named by the us
 
 ## Local install
 
-For normal implementation work finish with [other/build_install.sh](other/build_install.sh). Run it without arguments to reuse the checkout’s `build/` directory for DerivedData. The installer excludes it from Time Machine before building. An optional first argument selects an isolated directory already excluded from Time Machine. Preserve pinned `SourcePackages/` and prepared `deps/` for offline builds. “Nightly” is the local Xcode configuration. The app has one update channel.
+For normal implementation work finish with [other/build_install.sh](other/build_install.sh). Run it without arguments to reuse the checkout’s `build/` directory for DerivedData. The installer excludes it from Time Machine before building. An optional first argument selects an isolated directory already excluded from Time Machine. Preserve pinned `SourcePackages/` and prepared `deps/` for offline builds. Local installs and publication both use Release. The app has one update channel.
 
 Use elevated Keychain access and the installer’s `DEFAULT_SIGN_IDENTITY`. Stop on ambiguity. An override through `IINA_CODESIGN_IDENTITY` needs explicit permission. Consult `app-build-install-scripts` and `macos-app-signing` for installer failures or build, CI and signing changes. Verify the signed installation at `/Applications/yina.app`. Keep the rotating backup at `.build-backups/yina.app`.
 

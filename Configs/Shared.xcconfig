@@ -9,7 +9,7 @@
 #include "Availability.xcconfig"
 #include "Deployment.xcconfig"
 
-// Keep the installed Nightly and published Release on the same renderer.
+// Use the Metal renderer in all configurations.
 SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) IINA_ENABLE_METAL_RENDERER
 
 ALWAYS_SEARCH_USER_PATHS = NO

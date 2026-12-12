@@ -49,8 +49,8 @@ struct InfoDictionary {
   ///
   /// This corresponds to the Xcode build configuration.
   var buildType: BuildType {
-    guard let buildConfiguration else { return .nightly }
-    return BuildType(rawValue: buildConfiguration) ?? .nightly
+    guard let buildConfiguration else { return .release }
+    return BuildType(rawValue: buildConfiguration) ?? .release
   }
 
   /// A string identifying the Xcode build configuration that was used to generate this executable.
@@ -105,7 +105,6 @@ struct InfoDictionary {
   /// Enum corresponding to the build configurations in YINA's Xcode project.
   enum BuildType: String, CustomStringConvertible {
     case beta = "Beta"
-    case nightly = "Nightly"
     case release = "Release"
     case debug = "Debug"
 
@@ -115,7 +114,6 @@ struct InfoDictionary {
     var description: String {
       switch self {
       case .beta: return "BETA"
-      case .nightly: return "NIGHTLY"
       case .release: return "RELEASE"
       case .debug: return "DEBUG"
       }

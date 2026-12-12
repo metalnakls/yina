@@ -15,7 +15,7 @@ tmutil isexcluded /private/tmp/yina-local-build
 other/build_install.sh
 ```
 
-This builds and verifies `/Applications/yina.app` and keeps the previous signed app as a rotating backup. “Nightly” is the historical name of the local build configuration. Local installs use a UTC timestamp as the build version. Published releases take their number from [VERSION](VERSION) and use the same app identity.
+This builds and verifies `/Applications/yina.app` and keeps the previous signed app as a rotating backup. Local and published builds use the Release configuration. Local installs use a UTC timestamp as the build version. Published releases take their number from [VERSION](VERSION) and use the same app identity.
 
 On a fresh checkout, resolve the pinned Swift packages into the directory used by the installer.
 

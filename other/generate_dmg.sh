@@ -10,7 +10,7 @@
 
 # Running this script generates a YINA DMG file in Xcode's build directory.
 # Before running this script you must in Xcode edit the yina scheme and set the
-# build configuration to the desired type of YINA release (Beta, Debug, Nightly or
+# build configuration to the desired type of YINA release (Beta, Debug or
 # Release) and then build an arm64 yina.app for macOS 27. This script will
 # refuse to generate a DMG if any bundled Mach-O violates that contract. It also tests
 # that the Safari extension can be installed and uninstalled.
@@ -166,7 +166,7 @@ if [ -z  "$CONFIGURATION" ]; then
 fi
 validConfiguration() {
   CONFIG=$1
-  for valid in Beta Debug Nightly Release; do
+  for valid in Beta Debug Release; do
     if [ "$CONFIG" = "$valid" ]; then
       return 0
     fi
