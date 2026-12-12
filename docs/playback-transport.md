@@ -26,6 +26,8 @@ The player window opens while media preparation runs. With fullscreen-on-open en
 
 Folder enumeration, subtitle matching and the initial Now Playing metadata update begin once the output is ready and the transport has submitted the playback command. A file switch invalidates the previous folder scan immediately.
 
+Command-modified scrolling and one-finger trackpad movement cannot seek or hold playback. The player still honors scroll mappings for volume and speed. Timeline dragging owns the slider hold. Verify with `python3 other/tests/command-scroll-smoke.py` and `python3 other/tests/osc-swiftui-actions-smoke.py`.
+
 ## Playback button
 
 The floating and docked controls read `PlaybackControls.button`.

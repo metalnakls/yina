@@ -216,7 +216,7 @@ final class PlaySlider: NSSlider {
   /// position or click on a position within the slider.
   /// - Parameter event: Event indicating the scroll wheel position changed.
   override func scrollWheel(with event: NSEvent) {
-    // The window owns Command-modified seeking/volume and gesture completion.
+    // The window routes Command scroll for volume and speed.
     (window?.windowController as? PlayerWindowController)?.scrollWheel(with: event)
   }
 

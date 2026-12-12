@@ -57,8 +57,6 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
   
   // Cached user defaults values
   internal lazy var followGlobalSeekTypeWhenAdjustSlider: Bool = Preference.bool(for: .followGlobalSeekTypeWhenAdjustSlider)
-  internal lazy var useExactSeek: Preference.SeekOption = Preference.enum(for: .useExactSeek)
-  internal lazy var relativeSeekAmount: Int = Preference.integer(for: .relativeSeekAmount)
   internal lazy var volumeScrollAmount: Int = Preference.integer(for: .volumeScrollAmount)
   internal lazy var playbackSpeedScrollAmount: Int = Preference.integer(for: .playbackSpeedScrollAmount)
   internal lazy var singleClickAction: Preference.MouseClickAction = Preference.enum(for: .singleClickAction)
@@ -76,8 +74,6 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
     .themeMaterial,
     .showRemainingTime,
     .alwaysFloatOnTop,
-    .useExactSeek,
-    .relativeSeekAmount,
     .volumeScrollAmount,
     .playbackSpeedScrollAmount,
     .singleClickAction,
@@ -111,14 +107,6 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
         if player.info.state == .playing {
           setWindowFloatingOnTop(newValue)
         }
-      }
-    case PK.useExactSeek.rawValue:
-      if let newValue = change[.newKey] as? Int {
-        useExactSeek = Preference.SeekOption(rawValue: newValue)!
-      }
-    case PK.relativeSeekAmount.rawValue:
-      if let newValue = change[.newKey] as? Int {
-        relativeSeekAmount = newValue.clamped(to: 1...5)
       }
     case PK.volumeScrollAmount.rawValue:
       if let newValue = change[.newKey] as? Int {
@@ -163,16 +151,6 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
   internal var scrollDirection: ScrollDirection?
 
-  /** We need to pause the video when a user starts seeking by scrolling.
-   This property records whether the video is paused initially so we can
-   recover the status when scrolling finished. */
-  private var isScrollSeeking = false
-  
-  /** Subclasses should set these value to true if the mouse is in some
-   special views (e.g. volume slider, play slider) before calling
-   `super.scrollWheel()` and set them back to false after calling
-   `super.scrollWheel()`.*/
-  internal var seekOverride = false
   internal var volumeOverride = false
 
   internal var mouseActionDisabledViews: [NSView?] {[]}
@@ -557,10 +535,6 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
   
   override func scrollWheel(with event: NSEvent) {
     guard event.modifierFlags.contains(.command) else {
-      if isScrollSeeking {
-        isScrollSeeking = false
-        player.setScrubbing(.scroll, active: false)
-      }
       scrollDirection = nil
       return
     }
@@ -580,26 +554,10 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
       scrollDirection = nil
     }
 
-    let scrollAction: Preference.ScrollAction
-    if seekOverride {
-      scrollAction = .seek
-    } else if volumeOverride {
-      scrollAction = .volume
-    } else {
-      scrollAction = scrollDirection == .horizontal ? horizontalScrollAction : verticalScrollAction
-    }
-
-    if scrollAction == .seek && isTrackpadBegan {
-      isScrollSeeking = true
-      player.setScrubbing(.scroll, active: true)
-    }
-
-    defer {
-      if isTrackpadEnd && isScrollSeeking {
-        isScrollSeeking = false
-        player.setScrubbing(.scroll, active: false)
-      }
-    }
+    let directionAction = scrollDirection == .horizontal ? horizontalScrollAction : verticalScrollAction
+    let scrollAction: Preference.ScrollAction = volumeOverride ? .volume : directionAction
+    // Existing profiles can map either axis to seek. Ignore that gesture entirely.
+    guard scrollAction == .volume || scrollAction == .playbackSpeed else { return }
 
     // handle the delta value
 
@@ -620,9 +578,6 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
     // perform action
     
     switch scrollAction {
-    case .seek:
-      let seekAmount = (isMouse ? AppData.seekAmountMapMouse : AppData.seekAmountMap)[relativeSeekAmount] * delta
-      player.seek(relativeSecond: seekAmount, option: useExactSeek)
     case .volume:
       // don't use precised delta for mouse
       let newVolume = player.info.volume + (isMouse ? delta : AppData.volumeMap[volumeScrollAmount] * delta)

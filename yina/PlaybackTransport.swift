@@ -29,7 +29,7 @@ struct PlaybackTransport {
   }
 
   enum Hold: Hashable {
-    case slider, scroll
+    case slider
   }
 
   private enum Phase { case idle, loading, starting, loaded, ready, remoteWait, stopping, shuttingDown, shutDown }

@@ -1567,7 +1567,7 @@ class MainWindowController: PlayerWindowController {
 
   override func scrollWheel(with event: NSEvent) {
     if !event.modifierFlags.contains(.command) {
-      super.scrollWheel(with: event) // Ends an in-progress seek if Command was released first.
+      super.scrollWheel(with: event) // Reset scroll direction when Command is released.
       return
     }
     guard !interactiveMode.isActive else { return }
@@ -1591,20 +1591,18 @@ class MainWindowController: PlayerWindowController {
      */
     isMomentumScrollingAllowed = event.phase.contains(.ended) || isMouseInWindow // previous
     let overTimeline = swiftUITimelineFrameInWindow?.contains(event.locationInWindow) ?? false
-    if overTimeline && playSlider.isEnabled {
-      seekOverride = true
-    } else if (dockedVolumeFrameInWindow?.contains(event.locationInWindow) ?? false) && volumeSlider.isEnabled {
+    guard !overTimeline else { return }
+    if (dockedVolumeFrameInWindow?.contains(event.locationInWindow) ?? false) && volumeSlider.isEnabled {
       volumeOverride = true
     } else {
       guard !event.inAnyOf([currentControlBar]) else { return }
     }
 
     guard !event.inAnyOf(sidebars.mouseActionDisabledViews + [titleBarView])
-               || seekOverride || volumeOverride else { return }
+               || volumeOverride else { return }
 
     super.scrollWheel(with: event)
 
-    seekOverride = false
     volumeOverride = false
   }
 
