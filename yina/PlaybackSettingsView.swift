@@ -197,14 +197,24 @@ final class PlaybackSettingsModel: ObservableObject {
 
   func gain(_ band: Int) -> Double {
     let indices = Self.audioBands[band]
-    return indices.map { snapshot.audioGains[$0] }.reduce(0, +) / Double(indices.count)
+    return snapshot.audioGains[indices].reduce(0, +) / Double(indices.count)
   }
 
   func gainBinding(_ band: Int) -> Binding<Double> {
     Binding(get: { self.gain(band) }, set: { value in
-      for index in Self.audioBands[band] { self.snapshot.audioGains[index] = value.rounded() }
-      self.perform(.equalizer(self.snapshot.audioGains))
+      self.setGain(value, for: Self.audioBands[band])
     })
+  }
+
+  private func setGain(_ value: Double, for indices: Range<Int>) {
+    guard value.isFinite else { return }
+    let gain = value.rounded()
+    var gains = snapshot.audioGains
+    // A custom band's average may already match even when its frequencies differ.
+    guard indices.contains(where: { gains[$0] != gain }) else { return }
+    for index in indices { gains[index] = gain }
+    snapshot.audioGains = gains
+    perform(.equalizer(gains))
   }
 
   func cycleSubtitleStyle(_ direction: Int) {
@@ -249,8 +259,7 @@ final class PlaybackSettingsModel: ObservableObject {
   }
 
   func resetAudio() {
-    snapshot.audioGains = Array(repeating: 0, count: 10)
-    perform(.equalizer(snapshot.audioGains))
+    setGain(0, for: snapshot.audioGains.indices)
   }
 }
 

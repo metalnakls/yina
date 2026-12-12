@@ -2607,11 +2607,12 @@ class PlayerCore: NSObject {
   func setAudioEq(fromGains gains: [Double]) {
     let freqList = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
     guard gains.count == freqList.count, gains.allSatisfy({ $0.isFinite }) else { return }
-    let paramString = freqList.enumerated().map { (index, freq) in
-      "equalizer=f=\(freq):t=h:width=\(Double(freq) / 1.224744871):g=\(gains[index])"
-    }.joined(separator: ",")
-    let filter = MPVFilter(name: "lavfi", label: Constants.FilterName.audioEq, paramString: "[\(paramString)]")
     enqueueFilterOperation(key: "audio-equalizer") { player, identity, done in
+      // Only construct filters that survive pending-operation coalescing.
+      let paramString = freqList.enumerated().map { (index, freq) in
+        "equalizer=f=\(freq):t=h:width=\(Double(freq) / 1.224744871):g=\(gains[index])"
+      }.joined(separator: ",")
+      let filter = MPVFilter(name: "lavfi", label: Constants.FilterName.audioEq, paramString: "[\(paramString)]")
       player.performFilterMutation([.command(["af", "add", filter.stringFormat])], identity: identity, completion: done)
     }
   }

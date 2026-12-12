@@ -11,7 +11,9 @@ Audio and subtitle tracks sit on the left with EQ. Video tracks, crop, HDR and p
 - `PlaybackSettingsModel` owns the shared editable snapshot. `PlaybackSettingsCards` builds the embedded cards; `PlaybackSettingsView` builds the fallback form with native controls. `PlaybackSettingsPanel` owns fallback window sizing and restoration. [PlaybackSettingsView.swift](../yina/PlaybackSettingsView.swift)
 - `OSCFloatingView` limits the playback material to the transport row as the settings expand, leaving the individual cards over the video. `MainWindowController.setQuickSettingsHost` attaches the overlay to the video viewport and keeps the OSC visible. `OSCSettingsExpansion` keeps the form mounted until its SwiftUI removal transition completes and reuses it when opening interrupts a close. [OSCSettingsExpansion.swift](../yina/OSCSettingsExpansion.swift)
 
-The standalone fixture covers section selection, EQ band preservation, panel geometry and appearance. From the checkout, compile and run it in an excluded temporary directory.
+An EQ drag publishes one complete snapshot and sends one action per changed whole-decibel value. `PlaybackSettingsModel` checks every frequency in the edited group so custom gains survive in the other groups. `PlayerCore` builds the mpv filter only when the queued operation runs.
+
+The standalone fixture covers section selection, EQ update counts and band preservation, panel geometry and appearance. From the checkout, compile and run it in an excluded temporary directory.
 
 ```sh
 xcrun swiftc -parse-as-library yina/PlaybackSliderThumb.swift yina/PlaybackSettingsView.swift \

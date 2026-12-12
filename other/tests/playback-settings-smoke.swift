@@ -149,6 +149,29 @@ struct PlaybackSettingsSmoke {
     model.perform = { if case .equalizer(let gains) = $0 { sentGains = gains } }
     model.gainBinding(1).wrappedValue = 8
     precondition(sentGains == [-3, -2, -1, 8, 8, 8, 8, 5, 6, 7], "Editing mid erased another EQ band")
+    do {
+      let drag = PlaybackSettingsModel(styles: [], overrides: [])
+      var publications = 0
+      var actions: [[Double]] = []
+      drag.perform = { if case .equalizer(let gains) = $0 { actions.append(gains) } }
+      let observation = drag.objectWillChange.sink { publications += 1 }
+      let mid = drag.gainBinding(1)
+      for sample in 1...120 { mid.wrappedValue = Double(sample) / 10 }
+      mid.wrappedValue = .nan
+      precondition(publications == 12 && actions.count == 12)
+      for (offset, gains) in actions.enumerated() {
+        let value = Double(offset + 1)
+        precondition(gains == [0, 0, 0, value, value, value, value, 0, 0, 0])
+      }
+      drag.resetAudio()
+      drag.resetAudio()
+      precondition(publications == 13 && actions.count == 13 && drag.gain(1) == 0)
+      drag.snapshot.audioGains = [1, 0, -1, 2, -2, 3, -3, 4, 5, 6]
+      mid.wrappedValue = 0
+      precondition(actions.last == [1, 0, -1, 0, 0, 0, 0, 4, 5, 6])
+      observation.cancel()
+      print("PASS: 120 EQ samples produce 12 complete updates, custom gains and reset preserved")
+    }
     model.setEditing(true)
     model.imageBinding(0).wrappedValue = 72
     state.subtitleVisible = false
