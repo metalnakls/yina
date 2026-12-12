@@ -1,3 +1,4 @@
+#if DEBUG
 import Cocoa
 import QuartzCore
 import Metal
@@ -207,3 +208,4 @@ final class PiPTransitionTrace: @unchecked Sendable {
     flush()
   }
 }
+#endif

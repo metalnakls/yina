@@ -488,7 +488,9 @@ class MainWindowController: PlayerWindowController {
 
   // MARK: - PIP
 
+#if DEBUG
   var pipTransitionTrace: PiPTransitionTrace?
+#endif
 
   private var pipController: VideoPIPViewController?
 
@@ -738,7 +740,9 @@ class MainWindowController: PlayerWindowController {
     // Materialize the SwiftUI surfaces before mpv initializes its video layer.
     window.contentView?.layoutSubtreeIfNeeded()
     player.initVideo()
+#if DEBUG
     player.recordMediaOpeningStage("renderer initialization requested")
+#endif
     videoView.postsFrameChangedNotifications = true
 
     // osc views
@@ -1822,7 +1826,9 @@ class MainWindowController: PlayerWindowController {
     super.retireWindow()
     NotificationCenter.default.removeObserver(self)
     destroyTimer()
+#if DEBUG
     pipTransitionTrace?.finish()
+#endif
     pipController?.delegate = nil
     if let pipVideo, let pipController, pipTransition.hasSession {
       pipController.dismiss(pipVideo)
@@ -1908,7 +1914,9 @@ class MainWindowController: PlayerWindowController {
   ///     [willEnterFullScreenNotification](https://developer.apple.com/documentation/appkit/nswindow/willenterfullscreennotification).
   func windowWillEnterFullScreen(_ notification: Notification) {
     prepareNotchFullscreen()
+#if DEBUG
     player.recordMediaOpeningStage("fullscreen will enter")
+#endif
     log("Entering full screen mode")
     // When playback is paused the display link is stopped in order to avoid wasting energy on
     // needless processing. It must be running while transitioning to full screen mode.
@@ -1943,7 +1951,9 @@ class MainWindowController: PlayerWindowController {
   /// - Parameter notification: A notification named
   ///     [didEnterFullScreenNotification](https://developer.apple.com/documentation/appkit/nswindow/didenterfullscreennotification).
   func windowDidEnterFullScreen(_ notification: Notification) {
+#if DEBUG
     player.recordMediaOpeningStage("fullscreen did enter")
+#endif
     log("Entered full screen mode")
     fsState.finishAnimating()
     refreshNotchFullscreen()
@@ -3336,9 +3346,13 @@ extension MainWindowController: PIPViewControllerDelegate {
     guard pipStatus == .inPIP, let source = window, let host = videoView.window,
           host !== source, !pipPlaceholderState.isVisible else { return }
     if let session = pipTransition.sessionID { didAttachPiP(session) }
+#if DEBUG
     pipTransitionTrace?.sample("before-backdrop-reveal")
+#endif
     setPiPPlaceholderVisible(true)
+#if DEBUG
     pipTransitionTrace?.sample("after-backdrop-reveal")
+#endif
   }
 
   private func didAttachPiP(_ session: UInt64) {
@@ -3354,7 +3368,9 @@ extension MainWindowController: PIPViewControllerDelegate {
 
   func pipHostWindowDidChange(_ window: NSWindow?, from controller: VideoPIPViewController) {
     guard isCurrentPiPController(controller), pipStatus == .inPIP else { return }
+#if DEBUG
     pipTransitionTrace?.sample("pip-host-change")
+#endif
     if let window, window !== self.window {
       didAttachPiP(controller.sessionID)
       revealPiPBackdropIfDetached()
@@ -3531,6 +3547,7 @@ extension MainWindowController: PIPViewControllerDelegate {
     // prior controller cannot close or reattach the new session's video view.
     _ = makePiPController(session: session)
     pendingShow = false
+#if DEBUG
     pipTransitionTrace?.finish()
     let trace = PiPTransitionTrace(source: window, video: videoView,
       overlayVisible: { [weak self] in self?.pipPlaceholderState.isVisible ?? false })
@@ -3560,23 +3577,36 @@ extension MainWindowController: PIPViewControllerDelegate {
 #endif
     }
     trace.record("subtitle-dissolve-begin")
+#endif
     player.finishSubtitleDissolve()
+#if DEBUG
     trace.record("subtitle-session-begin")
+#endif
     startPiPSubtitleSession()
+#if DEBUG
     trace.record("live-text-clear-begin")
+#endif
     liveText.clearAnalysis()
+#if DEBUG
     trace.record("controls-hide-begin")
+#endif
     hideMainWindowControlsForPiP()
+#if DEBUG
     pipTransitionTrace?.sample("controls-hidden")
+#endif
 
     pipVideo = NSViewController()
     pipVideo.view = videoView
     pip.playing = player.info.state == .playing
     pip.title = window?.title
 
+#if DEBUG
     pipTransitionTrace?.sample("before-system-present")
+#endif
     pip.presentAsPicture(inPicture: pipVideo)
+#if DEBUG
     pipTransitionTrace?.sample("after-system-present")
+#endif
     // Presentation can return before AppKit reparents the video. The window
     // move callback reveals the inexpensive placeholder only after detachment.
     revealPiPBackdropIfDetached()
@@ -3612,7 +3642,9 @@ extension MainWindowController: PIPViewControllerDelegate {
   func exitPIP(restoringWindow: Bool = true) {
     guard pipStatus == .inPIP else { return }
     if pipTransition.deferExitUntilAttached(restoringWindow: restoringWindow) {
+#if DEBUG
       pipTransitionTrace?.record("exit-deferred-until-attachment")
+#endif
       return
     }
     prepareForPIPClosure(pip, restoringWindow: restoringWindow)
@@ -3670,7 +3702,9 @@ extension MainWindowController: PIPViewControllerDelegate {
   func prepareForPIPClosure(_ pip: PIPViewController, restoringWindow: Bool) {
     guard isCurrentPiPController(pip), let session = pipTransition.sessionID,
           pipTransition.beginExit(session, restoringWindow: restoringWindow) else { return }
+#if DEBUG
     pipTransitionTrace?.sample("prepare-close")
+#endif
     stopPiPSubtitleSession()
     guard let window else { return }
 

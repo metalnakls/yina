@@ -51,6 +51,7 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
     }
   }
 
+#if DEBUG
   @Atomic var pipTrace: PiPTransitionTrace? = nil
   @Atomic var resumeTrace: PiPTransitionTrace? = nil
 
@@ -67,6 +68,7 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
     pendingOpeningFramePlayer = playerNumber
     openingProbe = OpeningProbe(playerNumber: playerNumber, started: CACurrentMediaTime())
   }
+#endif
 
   private struct PresentationEligibility {
     var hasTarget = false
@@ -133,6 +135,7 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
     let visible = hasTarget && !isHidden && videoView?.isHiddenOrHasHiddenAncestor == false && hostCanPresent
     let previous = presentationEligibility
     presentationEligibility = PresentationEligibility(hasTarget: hasTarget, visible: visible)
+#if DEBUG
     if let probe = openingProbe, CACurrentMediaTime() - probe.started < 15,
        previous.hasTarget != hasTarget || previous.visible != visible {
       os_log("player=%{public}d stage=presentation eligibility target=%{public}d visible=%{public}d windowVisible=%{public}d windowOccluded=%{public}d layerHidden=%{public}d viewHidden=%{public}d",
@@ -141,6 +144,7 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
              window?.occlusionState.contains(.visible) == true ? 0 : 1, isHidden ? 1 : 0,
              videoView?.isHiddenOrHasHiddenAncestor == true ? 1 : 0)
     }
+#endif
     if visible && !previous.visible { update(force: true) }
   }
 
@@ -163,7 +167,9 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
     let size = CGSize(width: max(bounds.width * scale, 1),
                       height: max(bounds.height * scale, 1))
     guard drawableSize != size else { return }
+#if DEBUG
     pipTrace?.record("drawable-resize", "old=\(drawableSize) new=\(size)")
+#endif
     drawableSize = size
     // A view-frame notification can request a redraw before layer layout.
     // Paused playback needs another draw after the final drawable size is set.
@@ -171,10 +177,13 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
   }
 
   override func nextDrawable() -> CAMetalDrawable? {
+#if DEBUG
     let pip = pipTrace
     let resume = resumeTrace
     let began = pip != nil || resume != nil ? CACurrentMediaTime() : 0
+#endif
     let drawable = super.nextDrawable()
+#if DEBUG
     func recordDrawable(_ trace: PiPTransitionTrace?) {
       guard let trace, trace.isActive else { return }
       trace.record("drawable-acquired", "wait=\(CACurrentMediaTime() - began) available=\(drawable != nil)")
@@ -196,6 +205,7 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
         os_log("player=%{public}d stage=first drawable presented", log: Self.openingLog, type: .default, openingPlayer)
       }
     }
+#endif
     let pending = snapshotLock.withLock { () -> SnapshotRequest? in
       guard drawable != nil else { return nil }
       let pending = pendingSnapshot
@@ -231,21 +241,28 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
   }
 
   private func enqueueRender(force: Bool, snapshotRequest: SnapshotRequest?) {
+#if DEBUG
     let entryTrace = pipTrace
     let enqueued = entryTrace == nil ? 0 : CACurrentMediaTime()
+#endif
     renderQueue.async { [weak self] in
       guard let self else { return }
       guard snapshotRequest?.isFinished != true else { return }
+#if DEBUG
       let dequeued = entryTrace == nil ? 0 : CACurrentMediaTime()
       entryTrace?.record("render-dequeued", "wait=\(dequeued - enqueued) force=\(force)")
+#endif
       self.videoView.$isUninited.withReadLock { isUninited in
         guard !isUninited, let context = self.videoView.player.mpv.mpvRenderContext else {
           self.failPendingSnapshot()
           return
         }
 
+#if DEBUG
         let updateBegan = entryTrace == nil ? 0 : CACurrentMediaTime()
+#endif
         let needsFrame = self.videoView.player.mpv.shouldRenderUpdateFrame()
+#if DEBUG
         if let entryTrace, entryTrace.isActive {
           var frame = mpv_render_frame_info()
           withUnsafeMutablePointer(to: &frame) { pointer in
@@ -254,6 +271,7 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
           }
           entryTrace.record("render-update", "lockWait=\(updateBegan - dequeued) updateTime=\(CACurrentMediaTime() - updateBegan) needsFrame=\(needsFrame) flags=\(frame.flags) targetTime=\(frame.target_time)")
         }
+#endif
         guard force || needsFrame else { return }
 
         let eligibility = self.presentationEligibility
@@ -262,10 +280,12 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
         // Only frames going to a presentation target need to wait for their display time.
         var blockForTargetTime: CInt = canPresent ? 1 : 0
         let type = canPresent ? MPV_RENDER_PARAM_FLIP_Y : MPV_RENDER_PARAM_SKIP_RENDERING
+#if DEBUG
         let pip = self.pipTrace
         let resume = self.resumeTrace
         let began = pip != nil || resume != nil ? CACurrentMediaTime() : 0
         entryTrace?.record("render-begin", "present=\(canPresent) force=\(force)")
+#endif
         let result = withUnsafeMutablePointer(to: &value) { value in
           withUnsafeMutablePointer(to: &blockForTargetTime) { blockForTargetTime in
             var params = [
@@ -276,11 +296,13 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
             return mpv_render_context_render(context, &params)
           }
         }
+#if DEBUG
         if pip != nil || resume != nil {
           let detail = "present=\(canPresent) force=\(force) result=\(result) elapsed=\(CACurrentMediaTime() - began)"
           pip?.record("render", detail)
           resume?.record("render", detail)
         }
+#endif
         if !eligibility.hasTarget { self.failPendingSnapshot() }
       }
     }

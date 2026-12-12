@@ -718,8 +718,10 @@ class MPVController: NSObject {
     }
     chkErr(setOptionalOptionString(MPVOption.Input.inputConf, inputConfPath, level: .verbose))
 
+#if DEBUG
     // Receive log messages at warn level.
     chkErr(mpv_request_log_messages(mpv, MPVLogLevel))
+#endif
 
     // Request tick event.
     // chkErr(mpv_request_event(mpv, MPV_EVENT_TICK, 1))
@@ -1359,6 +1361,7 @@ class MPVController: NSObject {
         self.player.mpvHasShutdown()
       }
 
+#if DEBUG
     case MPV_EVENT_LOG_MESSAGE:
       let dataOpaquePtr = OpaquePointer(event.pointee.data)
       let msg = UnsafeMutablePointer<mpv_event_log_message>(dataOpaquePtr)
@@ -1370,6 +1373,7 @@ class MPVController: NSObject {
       // Message text stays private because mpv can include media paths or URLs.
       os_log("mpv prefix=%{public}@ level=%{public}@ message=%{private}@",
              log: playbackFailureLog, type: .error, prefix, level, text)
+#endif
 
     case MPV_EVENT_HOOK:
       let userData = event.pointee.reply_userdata
@@ -1621,7 +1625,9 @@ class MPVController: NSObject {
       }
       let paused = data.load(as: Int32.self) != 0
       let identity = engineMedia
+#if DEBUG
       player.playbackTrace?.record("pause-observer-mpv", "paused=\(paused)")
+#endif
       DispatchQueue.main.async { self.player.pauseChanged(paused, identity: identity) }
 
     case MPVProperty.chapter:

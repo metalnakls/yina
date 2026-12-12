@@ -242,15 +242,19 @@ class PlayerCore: NSObject {
   }
 
   static private func createPlayerCore() -> PlayerCore {
+#if DEBUG
     let startedAt = CACurrentMediaTime()
+#endif
     let pc = PlayerCore()
     pc.label = "\(playerCoreCounter)"
     playerCores.append(pc)
     pc.startMPV()
     pc.loadPlugins()
+#if DEBUG
     os_log("player=%{public}d stage=core ready elapsed_ms=%{public}.1f",
            log: mediaOpeningLog, type: .default,
            pc.playerNumber, (CACurrentMediaTime() - startedAt) * 1000)
+#endif
     playerCoreCounter += 1
     return pc
   }
@@ -499,7 +503,9 @@ class PlayerCore: NSObject {
     mainWindow.window?.title = Preference.bool(for: .showExtensions)
       ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent
     if mainWindow.window?.isVisible != true { mainWindow.showWindow(self) }
+#if DEBUG
     recordMediaOpeningStage("window shown")
+#endif
     publishPlaybackActivity()
     mainWindow.pendingShow = false
     requestedOpeningFullscreen = Preference.bool(for: .fullScreenWhenOpen)
@@ -608,6 +614,7 @@ class PlayerCore: NSObject {
   /// Media waiting for the initial player window to finish creating its render context
   /// and controls. Loading starts after that setup so callbacks see initialized views.
 
+#if DEBUG
   private static let mediaOpeningLog = OSLog(subsystem: "tsmc.yina", category: "MediaOpening")
   private var mediaOpeningStartedAt: CFTimeInterval?
 
@@ -619,6 +626,7 @@ class PlayerCore: NSObject {
            log: Self.mediaOpeningLog, type: .default,
            playerNumber, stage, (CACurrentMediaTime() - startedAt) * 1000)
   }
+#endif
 
   let playerNumber: Int
 
@@ -785,7 +793,9 @@ class PlayerCore: NSObject {
     preparingURL = url
     idleRetirement?.cancel()
     idleRetirement = nil
+#if DEBUG
     mediaOpeningStartedAt = CACurrentMediaTime()
+#endif
     let generation = mediaPreparationGeneration
     // CLI and URL-scheme callers may request PiP in the same main-loop turn.
     DispatchQueue.main.async { [weak self] in
@@ -878,15 +888,19 @@ class PlayerCore: NSObject {
     guard !original.isEmpty else { completion?(0); return }
     sharedShowLocalMediaChangeRequested()
     let generation = beginMediaPreparation(original.first)
+#if DEBUG
     let preparationStarted = CACurrentMediaTime()
+#endif
     Self.mediaPreparationQueue.addOperation { [weak self] in
       guard let self else {
         DispatchQueue.main.async { completion?(nil) }
         return
       }
+#if DEBUG
       os_log("player=%{public}d stage=preparation worker started elapsed_ms=%{public}.1f",
              log: Self.mediaOpeningLog, type: .default, self.playerNumber,
              (CACurrentMediaTime() - preparationStarted) * 1000)
+#endif
       let urls = Utility.resolveURLs(original)
       let container = urls.count == 1 && (Utility.playlistFileExt.contains(urls[0].pathExtension.lowercased()) ||
         (urls[0].hasDirectoryPath && self.isBDFolder(urls[0])))
@@ -898,9 +912,11 @@ class PlayerCore: NSObject {
         guard let self, self.mediaPreparationGeneration == generation, self.mediaPreparationPending else { completion?(nil); return }
         guard let first else { self.abandonMediaPreparation(generation); completion?(0); return }
         guard self.completeMediaPreparation(generation) else { completion?(nil); return }
+#if DEBUG
         os_log("player=%{public}d stage=preparation complete elapsed_ms=%{public}.1f",
                log: Self.mediaOpeningLog, type: .default, self.playerNumber,
                (CACurrentMediaTime() - preparationStarted) * 1000)
+#endif
         self.info.shouldAutoLoadFiles = shouldAutoLoad && !container
         self.open(first, knownRemoteFile: remote)
         self.postNotification(.yinaPlaylistChanged)
@@ -986,7 +1002,9 @@ class PlayerCore: NSObject {
     postNotification(.yinaSubtitleTextChanged)
     cachedRemaining = nil
     cachedScaledRemaining = nil
+#if DEBUG
     if presentedPreparation != mediaPreparationGeneration { mediaOpeningStartedAt = CACurrentMediaTime() }
+#endif
     log("Opening \(path) in main window")
     info.currentURL = url
     info.mpvMd5 = nil
@@ -1012,7 +1030,7 @@ class PlayerCore: NSObject {
 
     let generation = transport.generation
     let _ = mainWindow.window
-#if IINA_ENABLE_METAL_RENDERER
+#if DEBUG && IINA_ENABLE_METAL_RENDERER
     mainWindow.videoView.videoLayer.traceNextOpeningFrame(playerNumber: playerNumber)
 #endif
     if presentedPreparation == mediaPreparationGeneration {
@@ -1029,7 +1047,9 @@ class PlayerCore: NSObject {
         self.stop()
         return
       }
+#if DEBUG
       self.recordMediaOpeningStage("render context ready")
+#endif
       self.info.mpvMd5 = Utility.mpvWatchLaterMd5(url, ignorePath)
       self.prepareWindowLoad(generation: generation)
     }
@@ -1054,7 +1074,9 @@ class PlayerCore: NSObject {
       self.mpv.getPropertiesAsync([MPVOption.Window.geometry]) { [weak self] values in
         guard let self, self.transport.generation == generation else { return }
         self.cachedGeometry = GeometryDef.parse(values[MPVOption.Window.geometry] as? String ?? "")
+#if DEBUG
         self.recordMediaOpeningStage("load requested")
+#endif
         self.transport.submitOpen()
         self.runTransport()
       }
@@ -1122,7 +1144,9 @@ class PlayerCore: NSObject {
   }
 
   func startMPV() {
+#if DEBUG
     let startedAt = CACurrentMediaTime()
+#endif
     // set path for youtube-dl
     let oldPath = String(cString: getenv("PATH")!)
     var path = Utility.exeDirURL.path + ":" + oldPath
@@ -1147,9 +1171,11 @@ class PlayerCore: NSObject {
       self.addRemotePlaybackRecoveryHooks()
       self.events.emit(.mpvInitialized)
       self.refreshAudioDeviceSnapshot(reconcile: true)
+#if DEBUG
       os_log("player=%{public}d stage=mpv initialized elapsed_ms=%{public}.1f",
              log: Self.mediaOpeningLog, type: .default,
              self.playerNumber, (CACurrentMediaTime() - startedAt) * 1000)
+#endif
     }
     mpv.mpvInit()
   }
@@ -1297,6 +1323,7 @@ class PlayerCore: NSObject {
   private var cachedScaledRemaining: Double?
   var effectivePaused: Bool { transport.effectivePaused }
 
+#if DEBUG
   @Atomic var playbackTrace: PiPTransitionTrace? = nil
 
   /// Preserve the first attempt and subsequent clicks in one twelve-second capture.
@@ -1338,13 +1365,16 @@ class PlayerCore: NSObject {
   private var playbackTraceState: String {
     "state=\(info.state) requestedPause=\(String(describing: transport.requestedPause)) effectivePaused=\(effectivePaused) generation=\(transport.generation) eof=\(transport.eof) remoteWait=\(isWaitingForRemoteMedia) seeking=\(info.isSeeking) cachePaused=\(info.pausedForCache) position=\(info.videoPosition?.second ?? -1)"
   }
+#endif
 
   func togglePause(_ set: Bool? = nil, source: String = "toggle") {
     guard Thread.isMainThread else {
       DispatchQueue.main.async { [weak self] in self?.togglePause(set, source: source) }
       return
     }
+#if DEBUG
     tracePlaybackControl("input:\(source) explicit=\(String(describing: set))")
+#endif
     let paused = set ?? !effectivePaused
     paused ? pause() : resume()
   }
@@ -1354,7 +1384,9 @@ class PlayerCore: NSObject {
       DispatchQueue.main.async { [weak self] in self?.pause() }
       return
     }
+#if DEBUG
     tracePlaybackControl("pause-called")
+#endif
     cancelPlaybackResumeWait()
     guard info.state.active, !isWaitingForRemoteMedia else { return }
     sharedPlaybackControlChanged(.pause(true))
@@ -1373,12 +1405,14 @@ class PlayerCore: NSObject {
 
   /// Keep begin/end records even when session file logging is disabled. No media paths are logged.
   private func measureResumeStage<T>(_ stage: StaticString, _ operation: () -> T) -> T {
+#if DEBUG
     let started = ProcessInfo.processInfo.systemUptime
     os_log("Begin %{public}@", log: Self.resumeTimingLog, type: .default, String(describing: stage))
     defer {
       os_log("End %{public}@: %.1f ms", log: Self.resumeTimingLog, type: .default,
              String(describing: stage), (ProcessInfo.processInfo.systemUptime - started) * 1000)
     }
+#endif
     return operation()
   }
 
@@ -1390,7 +1424,9 @@ class PlayerCore: NSObject {
       DispatchQueue.main.async { [weak self] in self?.resume() }
       return
     }
+#if DEBUG
     tracePlaybackControl("resume-called")
+#endif
     guard info.state.active else { return }
     if isWaitingForRemoteMedia {
       remoteRecoveryRetry?.cancel()
@@ -1474,7 +1510,9 @@ class PlayerCore: NSObject {
     }
     switch request.command {
     case .pause(let paused):
+#if DEBUG
       playbackTrace?.record("pause-submit", "paused=\(paused) generation=\(request.generation)")
+#endif
       mpv.asyncClient.set(MPVOption.PlaybackControl.pause, .flag(paused), completion: complete)
     case .load(let path):
       loadWithResumeFallback(path, generation: request.generation, completion: complete)
@@ -1494,9 +1532,11 @@ class PlayerCore: NSObject {
   }
 
   private func completeTransport(_ request: PlaybackTransport.Request, error: Int32) {
+#if DEBUG
     if case .pause(let paused) = request.command {
       playbackTrace?.record("pause-reply", "paused=\(paused) generation=\(request.generation) error=\(error)")
     }
+#endif
     let result = transport.complete(request, success: error >= 0)
     switch result {
     case .loadFailed:
@@ -1516,7 +1556,9 @@ class PlayerCore: NSObject {
     case .playlistFailed:
       log("Playlist step rejected (\(error))", level: .verbose)
     case .accepted:
+#if DEBUG
       if case .load = request.command { recordMediaOpeningStage("load command returned") }
+#endif
       if case .stop = request.command {
         mpv.getPropertiesAsync([MPVProperty.idleActive]) { [weak self] values in
           guard let self, self.transport.generation == request.generation,
@@ -1561,7 +1603,9 @@ class PlayerCore: NSObject {
       mediaPreparationGeneration &+= 1
       mediaPreparationPending = false
       preparingURL = nil
+#if DEBUG
       mediaOpeningStartedAt = nil
+#endif
 
       stopSavePending = true
       savePlaybackPosition { [weak self] in
@@ -1982,10 +2026,12 @@ class PlayerCore: NSObject {
       if automatic { pendingAutomaticSubtitleID = index }
       else { rememberSubtitleSelection(index) }
     }
+#if DEBUG
     if forType == .video {
       os_log("player=%{public}d requested_video_track=%{public}d",
              log: Self.mediaOpeningLog, type: .default, playerNumber, index)
     }
+#endif
     finishSubtitleDissolve()
     let name: String
     switch forType {
@@ -3246,7 +3292,9 @@ class PlayerCore: NSObject {
       stop()
       return
     }
+#if DEBUG
     recordMediaOpeningStage("file loaded")
+#endif
     log("File loaded")
     applyMusicMetadata(values)
     info.chapter = Int(values[MPVProperty.chapter] as? Int64 ?? -1)
@@ -3556,7 +3604,9 @@ class PlayerCore: NSObject {
   }
 
   func pauseChanged(_ paused: Bool, identity: PlaybackTransport.Media?) {
+#if DEBUG
     playbackTrace?.record("pause-observer-main", "paused=\(paused) \(playbackTraceState)")
+#endif
     transport.observePause(paused, media: identity)
     MainActor.assumeIsolated { sharedShow.playbackPauseObserved(paused) }
     if paused && transport.requestedPause != false { cancelPlaybackResumeWait() }
@@ -3597,7 +3647,9 @@ class PlayerCore: NSObject {
     guard transport.observeRestart(identity) else { return false }
     publishTransport()
     MainActor.assumeIsolated { sharedShow.playbackRestartObserved() }
+#if DEBUG
     playbackTrace?.record("playback-restarted", playbackTraceState)
+#endif
     log("Playback restarted")
 
     // Important to synchronize the time as mpv may slightly alter the playback position during a
@@ -4136,16 +4188,20 @@ class PlayerCore: NSObject {
     let pipOwnsPresentation = mainWindow.presentPendingPiPIfReady()
     if becameReady && pipOwnsPresentation {
       currentController.pendingShow = false
+#if DEBUG
       mediaOpeningStartedAt = nil
+#endif
     } else if currentController.pendingShow && !pipOwnsPresentation {
       currentController.pendingShow = false
       currentController.showWindow(self)
+#if DEBUG
       recordMediaOpeningStage("window shown")
       let view = mainWindow.videoView
       os_log("player=%{public}d video_width=%{public}.1f video_height=%{public}.1f layer_width=%{public}.1f layer_height=%{public}.1f attached=%{public}d hidden=%{public}d",
              log: Self.mediaOpeningLog, type: .default, playerNumber,
              view.bounds.width, view.bounds.height, view.videoLayer.bounds.width, view.videoLayer.bounds.height,
              view.window == nil ? 0 : 1, view.isHiddenOrHasHiddenAncestor ? 1 : 0)
+#endif
     }
     if becameReady {
       AppDelegate.shared.openURLWindow.close()

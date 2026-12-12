@@ -236,7 +236,9 @@ class VideoView: NSView {
   }
 
   @objc private func displayLinkDidFire(_ displayLink: CADisplayLink) {
+#if DEBUG
     videoLayer.pipTrace?.record("display-link", "timestamp=\(displayLink.timestamp) target=\(displayLink.targetTimestamp)")
+#endif
     $isUninited.withReadLock() { isUninited in
       guard !isUninited else { return }
       player.mpv.mpvReportSwap()
@@ -541,7 +543,9 @@ private struct HDRPlaybackPolicy {
 
 extension VideoView {
   func refreshEdrMode() {
+#if DEBUG
     player.mainWindow.pipTransitionTrace?.sample("hdr-refresh-request")
+#endif
     guard player.mainWindow.loaded, player.info.state.loaded, let displayId = currentDisplay,
           let mpv = player.mpv else { return }
     // Wake/display callbacks run on the UI thread even while NAS I/O can stall mpv.
@@ -562,7 +566,9 @@ extension VideoView {
   }
 
   private func applyEdrMode() {
+#if DEBUG
     player.mainWindow.pipTransitionTrace?.sample("hdr-apply")
+#endif
     guard player.mainWindow.loaded, player.info.state.loaded, let displayId = currentDisplay else { return }
     if let screen = self.window?.screen {
       NSScreen.logEDR("Refreshing HDR for \(player.subsystem.rawValue) on display\(displayId)",
@@ -775,12 +781,16 @@ extension VideoView {
   }
 
   private func setRenderFlag(_ name: String, _ value: Bool) {
+#if DEBUG
     player.mainWindow.pipTransitionTrace?.record("render-option", "\(name)=\(value)")
+#endif
     player.mpv?.setAsync(name, .flag(value))
   }
 
   private func setRenderString(_ name: String, _ value: String) {
+#if DEBUG
     player.mainWindow.pipTransitionTrace?.record("render-option", "\(name)=\(value)")
+#endif
     player.mpv?.setAsync(name, .string(value))
   }
 

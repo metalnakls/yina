@@ -37,6 +37,8 @@ History uses a SwiftUI table in `HistoryWindowController`. Its grouped rows and 
 
 Control–Command–L opens the SwiftUI Log table in `LogWindowController`. The controller flushes logs while visible. Native scroll notifications track whether to follow new entries.
 
+Playback and PiP recordings, Metal frame probes and media opening timings compile only in Debug. Run `python3 other/tests/pip-trace-smoke.py` to check both trace writers with isolated output.
+
 ## Fullscreen playback
 
 **View → Use Full Display Height** is on by default. On a display with a camera housing it extends picture to the top edge when the video reaches the top of the standard fullscreen viewport. A pinch inward returns to the standard height. A pinch outward restores full height on eligible video. The rendered aspect ratio is preserved and the top playback controls stay below the housing.

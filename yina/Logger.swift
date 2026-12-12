@@ -133,7 +133,11 @@ class Logger: NSObject {
     }
   }
 
+#if DEBUG
   static let enabled = Preference.bool(for: .enableAdvancedSettings) && Preference.bool(for: .enableLogging)
+#else
+  static let enabled = false
+#endif
 
   static let logDirectory: URL = {
     // get path
