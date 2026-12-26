@@ -299,6 +299,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
   @discardableResult
   func handleKeyBinding(_ keyBinding: KeyMapping) -> Bool {
+    guard let command = keyBinding.action.first else { return false }
     if keyBinding.isYINACommand {
       // - YINA command
       if let yinaCommand = YINACommand(rawValue: keyBinding.rawAction) {
@@ -353,7 +354,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
       }
       let returnValue: Int32
       // execute the command
-      switch keyBinding.action.first! {
+      switch command {
 
       case MPVCommand.abLoop.rawValue:
         abLoop()

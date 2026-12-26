@@ -6,13 +6,12 @@
 - 2026-12-26 — Try a separate 3D glass play button that appears just outside the hovered card. Proposal only, deferred.
 - 2026-12-26 — Defer card entry and removal animations until the carousel is settled.
 - 2026-12-26 — Try the episode number above the card title and the episode name as a subtitle below it. Deferred.
-- 2026-12-26 — Ignore blank bindings and count UTF-8 bytes in filter values (IINA #6665, #6666).
-- 2026-12-26 — Check HDR screenshot tags on SDR, cursor hiding after Command-scroll, saved HTTP account updates and the playlist save alert (IINA #6718, #6762, #6669, #6674).
 - 2026-12-26 — Measure Welcome launch and first play together on the next authorized build.
 
 ## Queue
 - 2026-12-27 — Preview the movie glass, animated play control, card transitions and episode layout before integration.
 - 2026-12-27 — Animate the loading glass as frame artwork arrives.
+- 2026-12-27 — Check HDR screenshot tags on SDR, cursor hiding after Command-scroll, saved HTTP account updates and the playlist save alert (IINA #6718, #6762, #6669, #6674).
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -46,3 +45,4 @@
 - 2026-12-27 — Publish yina 12 and verify the archive and both Sparkle feeds
 - 2026-12-27 — Adjust the OSC chapter marker colors and draw the vertical lines behind the playback thumb.
 - 2026-12-27 — Install the signed yina 12 build with adaptive OSC chapter marks behind the playback thumb.
+- 2026-12-27 — Ignore blank bindings and count UTF-8 bytes in filter values (IINA #6665, #6666).
