@@ -5,7 +5,7 @@
 - 2026-12-26 — Check HDR screenshot tags on SDR, cursor hiding after Command-scroll, saved HTTP account updates and the playlist save alert (IINA #6718, #6762, #6669, #6674).
 
 ## Queue
-- 2026-12-26 — Loop the welcome cards in a 3D Metal carousel. Momentum snap chosen. Shows only, face-on cards, irregular drift, layered text, soft reflections and a blurred lower arc. Backlight and glass edge previews await design approval before implementation.
+- 2026-12-26 — Loop the welcome cards in a 3D Metal carousel. Shows only with momentum snap, irregular drift, subtle tilt, layered text, reflections and a blurred lower arc. Preview combines glass edge progress with a moving glow and light parallax. Hold implementation for approval.
 - 2026-12-26 — Select matched subtitles by actual track ID in stable order. Preserve explicit choices and language pairing (IINA #6750, #6723).
 - 2026-12-26 — Show MP4 track names and Forced or SDH labels. Size secondary subtitles independently (IINA #6454, #6384, #6631).
 - 2026-12-26 — Measure Welcome launch and first play with both mpv instances deferred. Let FFmpeg cancel stale card reads (IINA #6724, #6489).
