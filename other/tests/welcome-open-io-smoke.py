@@ -59,6 +59,7 @@ class Probe {
  var window:FakeWindow? = FakeWindow()
  var openRequestGeneration=0
  var pendingMediaPreparationToken:UInt64?
+ var openingCardURL:URL?
  var pendingShowFolderResume:String?
 '''+queue+'\n'+open_method+'''
 }

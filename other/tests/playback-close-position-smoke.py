@@ -12,6 +12,9 @@ end = source.index("\n  func getGeometry()", start)
 method = source[start:end].replace("  private func savePlaybackPosition(", "  func savePlaybackPosition(", 1)
 stub = r'''
 import Foundation
+enum WelcomeMovieDiscovery {
+  static func recordPlayback(url: URL, position: Double?, duration: Double?, completed: Bool) {}
+}
 struct VideoTime { var second: Double; init(second: Double) { self.second = second }; init(_ value: Double) { second = value } }
 struct Media: Equatable { let serial: Int }
 struct Checkpoint { var generation: UInt64 = 0 }

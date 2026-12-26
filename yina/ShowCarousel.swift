@@ -125,6 +125,33 @@ struct ShowCarouselMotion {
   }
 }
 
+/// A small damped displacement in the moving window's coordinate system.
+/// The grab stays nearly pinned. Each of its neighbors has its own response.
+struct ShowCardSpring {
+  private(set) var offset = SIMD2<Float>.zero
+  private var velocity = SIMD2<Float>.zero
+  var moving: Bool { offset != .zero || velocity != .zero }
+
+  mutating func advance(by seconds: Double, travel: SIMD2<Float>, index: Int, grabbed: Bool) {
+    guard moving || travel != .zero else { return }
+    let phase = Float(index) * 2.39996
+    let extent: Float = grabbed ? 2.2 : 11 + 3 * sin(phase)
+    let follow: Float = grabbed ? 0.085 : 0.39 + 0.11 * cos(phase)
+    let d = offset - travel * follow
+    let x = d * min(1, extent / max(0.001, simd_length(d)))
+    let dt = Float(min(0.064, max(0, seconds)))
+    let frequency: Float = grabbed ? 32 : 23 + 3.8 * sin(phase + 1.3)
+    let decay = frequency * 0.68
+    let omega = sqrt(frequency * frequency - decay * decay)
+    let fade = exp(-decay * dt), c = cos(omega * dt), s = sin(omega * dt) / omega
+    offset = fade * (x * c + (velocity + x * decay) * s)
+    velocity = fade * (velocity * c - (velocity * decay + x * (frequency * frequency)) * s)
+    if simd_length_squared(offset) < 0.0004 && simd_length_squared(velocity) < 0.16 {
+      self = ShowCardSpring()
+    }
+  }
+}
+
 /// A plane projects from centered card points to top-left-origin view points.
 /// The Metal vertex stage and AppKit hit testing share exactly this homography.
 struct ShowCardPose {
@@ -143,6 +170,28 @@ struct ShowCardPose {
   func project(_ local: SIMD2<Float>) -> CGPoint {
     let p = projection * SIMD3(local, 1)
     return CGPoint(x: CGFloat(p.x / p.z), y: CGFloat(p.y / p.z))
+  }
+
+  /// Bring even a small rear card forward from its own location. Remove the
+  /// perspective before handing the interior of the glass to the video layer.
+  func playbackTarget(in bounds: CGRect) -> ShowCardPose {
+    let factor = max(scale, Float(min(bounds.width / 800, bounds.height / 450)) * 1.12)
+    let half = metrics.halfSize * factor
+    let origin = projection.columns.2
+    let center = simd_clamp(SIMD2(origin.x, origin.y), half + 4,
+                            SIMD2(Float(bounds.width), Float(bounds.height)) - half - 4)
+    let flat = simd_float3x3(columns: (SIMD3(factor, 0, 0), SIMD3(0, factor, 0), SIMD3(center, 1)))
+    return ShowCardPose(index: index, metrics: metrics, scale: factor, projection: flat,
+                        parallax: .zero, light: light, cast: cast, radiance: radiance,
+                        depth: 0, blur: 0, alpha: 1)
+  }
+
+  func approaching(_ target: ShowCardPose, fraction t: Float) -> ShowCardPose {
+    let remaining = 1 - t
+    return ShowCardPose(index: index, metrics: metrics, scale: scale * remaining + target.scale * t,
+                        projection: projection * remaining + target.projection * t,
+                        parallax: parallax * remaining, light: light, cast: cast, radiance: radiance,
+                        depth: depth * remaining, blur: blur * remaining, alpha: alpha * remaining + t)
   }
 
   var frame: CGRect {
@@ -243,7 +292,8 @@ enum ShowCarouselLayout {
 
   static func poses(count: Int, size: CGSize, motion: ShowCarouselMotion,
                     pointer: SIMD2<Float>, attention: Float, time: Double,
-                    reduced: Bool, metrics: (Int) -> ShowFolderCardMetrics = { _ in .standard }) -> [ShowCardPose] {
+                    reduced: Bool, displacement: (Int) -> SIMD2<Float> = { _ in .zero },
+                    metrics: (Int) -> ShowFolderCardMetrics = { _ in .standard }) -> [ShowCardPose] {
     guard count > 0, size.width > 0, size.height > 0 else { return [] }
     let view = SIMD2(Float(size.width), Float(size.height))
     let fit = min(view.x / 666.667, view.y / 375)
@@ -284,6 +334,8 @@ enum ShowCarouselLayout {
         center.y += cos(t) * (0.005 + weight * 0.024) * p.z
       }
       center *= view
+      let lag = reduced ? .zero : displacement(i)
+      center += lag
       let pad = face.halfSize.y * scale + 12 * fit
       center.y = max(pad, min(view.y - pad, center.y))
       let tilt: Float = reduced ? 0 : 8
@@ -293,8 +345,8 @@ enum ShowCarouselLayout {
       let turn = sin(seconds * (0.31 + 0.04 * cos(seed)) + seed * 1.32)
       let nod = cos(seconds * (0.25 + 0.04 * sin(seed)) + seed * 0.77)
       let roll = tilt * 0.105 * sin(seconds * (0.265 - 0.039 * cos(seed)) + seed) * .pi / 180
-      let yaw = tilt * (max(-1.48, min(1.48, p.x * 2.15 - 0.98 * parallax.x - 0.24 * lean * front)) + 0.45 * turn)
-      let pitch = tilt * (max(-0.83, min(0.83, 0.73 * parallax.y + 0.4 * (p.y - 0.35) + 0.11 * weight * cos(seed))) + 0.28 * nod)
+      let yaw = tilt * (max(-1.48, min(1.48, p.x * 2.15 - 0.98 * parallax.x - 0.24 * lean * front)) + 0.45 * turn) + lag.x * 0.22
+      let pitch = tilt * (max(-0.83, min(0.83, 0.73 * parallax.y + 0.4 * (p.y - 0.35) + 0.11 * weight * cos(seed))) + 0.28 * nod) - lag.y * 0.22
       let sx = sin(pitch * .pi / 180), cx = cos(pitch * .pi / 180)
       let sy = sin(yaw * .pi / 180), cy = cos(yaw * .pi / 180)
       let sr = sin(roll), cr = cos(roll)

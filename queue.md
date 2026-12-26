@@ -11,10 +11,13 @@
 - 2026-12-26 — Measure Welcome launch and first play together on the next authorized build.
 
 ## Queue
-- 2026-12-26 — Start playback inside the selected glass card and expand the live video to fullscreen without interrupting sound or video.
-- 2026-12-26 — Implement [movie discovery](docs/welcome-movie-discovery.md). Infer sources from Movies and watched folders including mounted shares. Use removal feedback and privacy exclusions.
+- 2026-12-26 — Improve low-resolution blur on the back cards, especially the titles. Deferred.
+- 2026-12-26 — Verify live playback from the glass card through fullscreen with the display awake. Confirm video and audio timestamps advance on one player and Metal layer.
 
 ## Completed
+- 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
+- 2026-12-26 — Fit the transparent window to the moving cards. Drag the whole group with a small spring on each card and scroll with the wheel or trackpad.
+- 2026-12-26 — Add [movie discovery](docs/welcome-movie-discovery.md) for Movies and watched directories including mounted shares. Honor removal feedback and folder exclusions.
 - 2026-12-26 — Brighten overlapping glass cards with SVG gradients and native refraction.
 - 2026-12-26 — Preview the welcome cards in Icon Composer format with eight SVG layers extending past the mask.
 - 2026-12-26 — Generate a yina icon concept with overlapping translucent color cards.

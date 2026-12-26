@@ -32,9 +32,25 @@ import Foundation
 
 enum MPVOption { enum Window { static let fullscreen = "fullscreen"; static let ontop = "ontop" } }
 enum Preference {
-  enum Key { case fullScreenWhenOpen, showExtensions }
+  enum Key { case fullScreenWhenOpen, showExtensions, disableAnimations }
   static var fullScreenWhenOpen = true
-  static func bool(for key: Key) -> Bool { key == .fullScreenWhenOpen ? fullScreenWhenOpen : true }
+  static func bool(for key: Key) -> Bool { key == .fullScreenWhenOpen ? fullScreenWhenOpen : key == .showExtensions }
+}
+enum Utility {
+  enum Media { case audio }
+  static let supportedFileExt: [Media: [String]] = [.audio: ["wav"]]
+}
+struct NSWorkspace {
+  static var shared = NSWorkspace()
+  var accessibilityDisplayShouldReduceMotion = false
+}
+struct MockWelcome {
+  func ownsCardOpen(_ owner: PlayerCoreHarness, token: UInt64) -> Bool { token == 1 }
+  func stageCardOpen(_ owner: PlayerCoreHarness, token: UInt64) -> Int? { 1 }
+}
+struct AppDelegate {
+  static var shared = AppDelegate()
+  var initialWindow: MockWelcome?
 }
 struct PlaybackState { var active = true }
 final class PlaybackInfo { var state = PlaybackState() }
@@ -58,6 +74,8 @@ final class StubWindow {
   var hasPendingPiPEntry = false
   var pipStatus = PiP.notInPIP
   var pendingShow = true
+  var welcomePlayback: Int?
+  func beginWelcomePlayback(_ source: Int) { welcomePlayback = source }
   var loaded = true
   var isOntop = false
   var toggleCount = 0
@@ -79,6 +97,10 @@ final class PlayerCoreHarness {
   let mpv = StubMPV()
   var transport = Transport()
   var requestedOpeningFullscreen = false
+  var disableWindowAnimation = false
+  var mediaPreparationPending = false
+  var presentedPreparation: UInt64?
+  var mediaPreparationGeneration: UInt64 = 1
   var keepCurrentFileWindowed = false
   func recordMediaOpeningStage(_ stage: String) {}
   func publishPlaybackActivity() {}
@@ -107,6 +129,21 @@ precondition(short.mainWindow.toggleCount == 2, "finished manual exit was revers
 short.transport.isOpening = false
 short.fullscreenChanged(true)
 precondition(short.mainWindow.toggleCount == 3, "later manual enter stopped working")
+AppDelegate.shared.initialWindow = MockWelcome()
+let card = PlayerCoreHarness()
+card.mediaPreparationPending = true
+card.presentedPreparation = 1
+card.present(URL(fileURLWithPath: "/tmp/card.mkv"))
+precondition(card.mainWindow.shows == 0 && card.presentedPreparation == nil)
+card.mediaPreparationPending = false
+card.present(URL(fileURLWithPath: "/tmp/card.mkv"))
+card.fullscreenChanged(true)
+precondition(card.mainWindow.shows == 1 && card.mainWindow.welcomePlayback != nil && card.mainWindow.toggleCount == 0)
+let motion = PlayerCoreHarness()
+motion.disableWindowAnimation = true
+motion.present(URL(fileURLWithPath: "/tmp/card.mkv"))
+precondition(motion.mainWindow.welcomePlayback == nil && motion.mainWindow.toggleCount == 1)
+AppDelegate.shared.initialWindow = nil
 let pip = PlayerCoreHarness()
 pip.mainWindow.hasPendingPiPEntry = true
 pip.present(URL(fileURLWithPath: "/tmp/clip.mkv"))

@@ -38,7 +38,7 @@ class InitialWindowController: NSWindowController {
   private let showFolderShelf = ShowFolderShelfView(frame: .zero)
   private var isShowingWelcome = false
 
-  private let observedPrefKeys: [Preference.Key] = [.themeMaterial]
+  private let observedPrefKeys: [Preference.Key] = [.themeMaterial, .recordPlaybackHistory]
   private let historyQueue = DispatchQueue(label: "YINAWelcomeHistory", qos: .userInitiated)
   private let availabilityQueue = DispatchQueue(label: "YINAInitialWindowAvailability", qos: .utility)
   private let artworkQueue = DispatchQueue(label: "YINAInitialWindowArtwork", qos: .utility)
@@ -51,6 +51,7 @@ class InitialWindowController: NSWindowController {
   }()
   private var openRequestGeneration = 0
   private var pendingMediaPreparationToken: UInt64?
+  private var openingCardURL: URL?
   private let coordinator = WelcomeWindowCoordinator()
   private let folderClassificationCache = WelcomeFolderClassificationCache()
   private var showFolders: [ShowFolder] = []
@@ -60,11 +61,15 @@ class InitialWindowController: NSWindowController {
   private typealias CachedShowArtwork = (position: Double?, artwork: ShowFolderCardArtwork)
   private var showFolderArtworkCache: [URL: CachedShowArtwork] = [:]
   private var artworkRequests: [String: WelcomeArtworkRequest] = [:]
+  private let movieDiscovery = WelcomeMovieDiscovery()
+  private var attemptedMovieArtwork = Set<String>()
 
   override func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey : Any]?, context: UnsafeMutableRawPointer?) {
     guard let keyPath, let change else { return }
 
     switch keyPath {
+    case Preference.Key.recordPlaybackHistory.rawValue, MovieFeedback.exclusionKey:
+      historyDidUpdate()
 
     case Preference.Key.themeMaterial.rawValue:
       if let newValue = change[.newKey] as? Int {
@@ -110,8 +115,8 @@ class InitialWindowController: NSWindowController {
     loaded = true
     mainView.registerForDraggedTypes([.nsFilenames, .nsURL, .string])
     mainView.wantsLayer = true
-    showFolderShelf.autoresizingMask = [.width, .height]
     showFolderShelf.frame = mainView.bounds
+    showFolderShelf.fitWindow = { [weak self] extent in self?.fitWelcomeWindow(around: extent) }
     showFolderShelf.isHidden = true
     mainView.addSubview(showFolderShelf)
     configureEmptyState()
@@ -121,6 +126,7 @@ class InitialWindowController: NSWindowController {
     observedPrefKeys.forEach { key in
       AppEnvironment.defaults.addObserver(self, forKeyPath: key.rawValue, options: .new, context: nil)
     }
+    AppEnvironment.defaults.addObserver(self, forKeyPath: MovieFeedback.exclusionKey, options: .new, context: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(historyDidUpdate),
                                            name: .yinaHistoryUpdated, object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(updateShelfWindowVisibility),
@@ -193,6 +199,9 @@ class InitialWindowController: NSWindowController {
 
   @objc private func initialWindowWillClose() {
     isShowingWelcome = false
+    window?.ignoresMouseEvents = false
+    window?.alphaValue = 1
+    openingCardURL = nil
     pendingShowFolderResume = nil
     updateShelfWindowVisibility()
     openRequestGeneration &+= 1
@@ -202,6 +211,9 @@ class InitialWindowController: NSWindowController {
     mediaOpenQueue.cancelAllOperations()
     coordinator.invalidate()
     cancelArtworkRequests()
+    movieDiscovery.reset()
+    attemptedMovieArtwork.removeAll()
+    for movie in showFolders where movie.isMovie { showFolderArtworkCache.removeValue(forKey: movie.resumeURL) }
     showFolders = []
     episodeHistory = [:]
     showFolderGeneration = nil
@@ -223,6 +235,28 @@ class InitialWindowController: NSWindowController {
     let fit = min(1, rect.width / size.width, rect.height / size.height)
     window.setFrame(NSRect(x: rect.midX - size.width * fit / 2, y: rect.midY - size.height * fit / 2,
                            width: size.width * fit, height: size.height * fit).integral, display: false)
+    showFolderShelf.frame = mainView.bounds
+  }
+
+  /// Crop the window around the projected faces, keeping the layout canvas
+  /// fixed on screen. Feeding the crop back into the orbit would rescale it.
+  private func fitWelcomeWindow(around faces: CGRect) {
+    guard let window, isShowingWelcome, !showFolderShelf.isHidden else { return }
+    let canvas = showFolderShelf
+    var crop = faces.insetBy(dx: -22, dy: -18)
+    crop.size.height += 22  // soft reflection below the lowest face
+    let visible = canvas.convert(mainView.bounds, from: mainView)
+    // Let ambient motion breathe inside the padding. Avoid a synchronous
+    // WindowServer resize on every display-link tick.
+    guard !visible.contains(crop.insetBy(dx: 9, dy: 9)) ||
+          !crop.insetBy(dx: -15, dy: -15).contains(visible) else { return }
+    var target = window.convertToScreen(canvas.convert(crop, to: nil)).integral
+    if let screen = window.screen {
+      target.origin.y -= max(0, target.maxY - screen.visibleFrame.maxY)
+    }
+    guard target != window.frame else { return }
+    window.setFrame(target, display: false)
+    canvas.setFrameOrigin(NSPoint(x: -crop.minX, y: crop.maxY - canvas.bounds.height))
   }
 
   @objc private func updateShelfWindowVisibility() {
@@ -232,10 +266,28 @@ class InitialWindowController: NSWindowController {
   }
 
   private func reloadData() {
+    guard !showFolderShelf.openingVideo else { return }
     coordinator.invalidate()
-    let cachedCards = showFolders.isEmpty ? ShowFolderSnapshotStore.loadCards() : showFolders
-    if cachedCards.isEmpty { emptyState.isHidden = false }
+    let generation = coordinator.currentGeneration
+    let allowed = showFolders.filter { !$0.isMovie || movieDiscovery.permits($0) }
+    if allowed != showFolders { displayShowFolders(allowed) }
+    let cachedCards = showFolders.isEmpty ? ShowFolderSnapshotStore.loadCards() : showFolders.filter { !$0.isMovie }
+    if cachedCards.isEmpty && showFolders.isEmpty { emptyState.isHidden = false }
     reloadShowFolders(cachedCards: cachedCards)
+    movieDiscovery.refresh(excluding: Set(cachedCards.map(\.identityPath))) { [weak self] in
+      self?.showFolderShelf.whenSettled { [weak self] in
+        guard let self, self.isShowingWelcome, self.coordinator.isCurrent(generation) else { return }
+        let shows = self.showFolders.filter { !$0.isMovie }
+        let cards = self.combinedCards(shows: shows, movies: self.movieDiscovery.suggestions)
+        if cards != self.showFolders { self.displayShowFolders(cards) }
+      }
+    }
+  }
+
+  private func combinedCards(shows: [ShowFolder], movies: [ShowFolder]) -> [ShowFolder] {
+    let folders = Set(shows.map(\.identityPath))
+    let allowed = movies.filter { !folders.contains($0.folderURL.path) && movieDiscovery.permits($0) }
+    return shows + allowed.prefix(max(0, Self.maximumShowFolderCount - shows.count))
   }
 
   private func reloadShowFolders(cachedCards: [ShowFolder]) {
@@ -314,8 +366,9 @@ class InitialWindowController: NSWindowController {
   }
 
   private func publishShelf(_ cards: [ShowFolder], generation: Int, validated: Bool) {
-    let needsArtwork = cards != showFolders || showFolderGeneration != generation
-    if cards != showFolders { displayShowFolders(cards) }
+    let combined = combinedCards(shows: cards, movies: showFolders.filter(\.isMovie))
+    let needsArtwork = combined != showFolders || showFolderGeneration != generation
+    if combined != showFolders { displayShowFolders(combined) }
     if validated { ShowFolderSnapshotStore.save(cards) }
     self.showFolderGeneration = generation
     if let identity = self.pendingShowFolderResume {
@@ -329,7 +382,7 @@ class InitialWindowController: NSWindowController {
         }
       }
     }
-    emptyState.isHidden = !cards.isEmpty
+    emptyState.isHidden = !combined.isEmpty
     guard needsArtwork else { return }
 
     // Publish the stable shelf before doing any thumbnail I/O or image
@@ -384,6 +437,15 @@ class InitialWindowController: NSWindowController {
     }
   }
 
+  private func requestNextMovieArtwork() {
+    guard isShowingWelcome, !artworkRequests.values.contains(where: \.isMovie),
+          let movie = showFolders.first(where: {
+            $0.isMovie && !attemptedMovieArtwork.contains($0.identityPath) && movieDiscovery.permits($0)
+          }) else { return }
+    attemptedMovieArtwork.insert(movie.identityPath)
+    requestArtwork(for: movie)
+  }
+
   private func requestArtwork(for show: ShowFolder) {
     if let existing = artworkRequests[show.identityPath] {
       guard !existing.matches(show) else { return }
@@ -394,14 +456,18 @@ class InitialWindowController: NSWindowController {
     let request = WelcomeArtworkRequest(id: requestID, show: show) { [weak self] artwork, thumbnail in
       guard let self else { return }
       guard self.artworkRequests[show.identityPath]?.id == requestID else { return }
-      defer { self.artworkRequests.removeValue(forKey: show.identityPath) }
+      defer {
+        self.artworkRequests.removeValue(forKey: show.identityPath)
+        if show.isMovie { self.requestNextMovieArtwork() }
+      }
+      guard !show.isMovie || self.movieDiscovery.permits(show) else { return }
       guard self.showFolders.contains(where: {
               $0.identityPath == show.identityPath && $0.resumeURL == show.resumeURL && $0.position == show.position
             }),
             let artwork else { return }
       self.showFolderArtworkCache[show.resumeURL] = (show.position, artwork)
       self.showFolderShelf.setThumbnail(artwork, for: show)
-      if let thumbnail {
+      if !show.isMovie, let thumbnail {
         self.artworkQueue.async {
           ThumbnailCache.write([thumbnail], forName: WelcomeArtworkRequest.cacheName(for: show), forVideo: show.resumeURL)
         }
@@ -417,6 +483,10 @@ class InitialWindowController: NSWindowController {
   }
 
   private func resumeShowFolder(identity: String) {
+    if let movie = showFolders.first(where: { $0.identityPath == identity && $0.isMovie }) {
+      openMedia(movie.resumeURL)
+      return
+    }
     // A history change can invalidate a visible card while a click is in flight.
     guard showFolderGeneration == coordinator.currentGeneration else {
       guard let card = showFolders.first(where: { $0.identityPath == identity }) else { return }
@@ -429,6 +499,7 @@ class InitialWindowController: NSWindowController {
   }
 
   private func openMedia(_ url: URL) {
+    openingCardURL = url
     let entry = episodeHistory[url]
     let history = entry.map { [$0.detachedCopy()] } ?? []
     pendingShowFolderResume = nil
@@ -455,16 +526,37 @@ class InitialWindowController: NSWindowController {
           player.abandonMediaPreparation(token)
           return
         }
-        if self.pendingMediaPreparationToken == token { self.pendingMediaPreparationToken = nil }
         player.openPreparedMedia(media)
+        if self.pendingMediaPreparationToken == token { self.pendingMediaPreparationToken = nil }
       }
     }
     mediaOpenQueue.addOperation(operation)
   }
 
+  func ownsCardOpen(_ owner: PlayerCore, token: UInt64) -> Bool {
+    owner === player && isShowingWelcome && window?.isVisible == true &&
+      pendingMediaPreparationToken == token && (openingCardURL != nil || pendingShowFolderResume != nil)
+  }
+
+  func stageCardOpen(_ owner: PlayerCore, token: UInt64) -> WelcomeCardPlayback? {
+    guard ownsCardOpen(owner, token: token), let url = openingCardURL,
+          let source = showFolderShelf.focusForPlayback(url) else { return nil }
+    // Keep the chosen card and its rim stable while the first frame arrives.
+    coordinator.invalidate()
+    movieDiscovery.cancel()
+    cancelArtworkRequests()
+    window?.ignoresMouseEvents = true
+    return WelcomeCardPlayback(welcome: self, frame: source.frame, radius: source.radius)
+  }
+
   @objc private func dismissShowFolderCard(_ sender: NSMenuItem) {
     guard let identifier = sender.representedObject as? String,
           let show = showFolders.first(where: { $0.identityPath == identifier }) else { return }
+    if show.isMovie {
+      movieDiscovery.remove(show, visible: showFolders)
+      displayShowFolders(showFolders.filter { !$0.isMovie || movieDiscovery.permits($0) })
+      return
+    }
     ShowFolderDismissalStore.dismiss(show)
     let remaining = showFolders.filter { $0.identityPath != identifier }
     ShowFolderSnapshotStore.save(remaining)
@@ -479,6 +571,7 @@ class InitialWindowController: NSWindowController {
 
   private func displayShowFolders(_ cards: [ShowFolder]) {
     showFolders = cards
+    attemptedMovieArtwork.formIntersection(cards.map(\.identityPath))
     for (identity, request) in artworkRequests where !cards.contains(where: { $0.identityPath == identity && request.matches($0) }) {
       request.cancel()
       artworkRequests.removeValue(forKey: identity)
@@ -496,7 +589,10 @@ class InitialWindowController: NSWindowController {
     }
     showFolderShelf.isHidden = cards.isEmpty
     emptyState.isHidden = !cards.isEmpty
+    if cards.isEmpty, !mainView.bounds.contains(emptyState.frame) { centerWelcomeComposition() }
     updateShelfWindowVisibility()
+    movieDiscovery.didDisplay(cards)
+    requestNextMovieArtwork()
     if !cards.isEmpty, window?.firstResponder === window { window?.makeFirstResponder(showFolderShelf) }
   }
 
@@ -593,6 +689,7 @@ private final class WelcomeFolderClassificationCache {
 private final class WelcomeArtworkRequest: NSObject, FFmpegControllerDelegate {
   let id: UUID
   private let show: ShowFolder
+  var isMovie: Bool { show.isMovie }
   private let completion: (ShowFolderCardArtwork?, FFThumbnail?) -> Void
   private let controller = FFmpegController()
   private let lifecycleQueue = DispatchQueue(label: "YINAWelcomeArtworkLifecycle", qos: .utility)
@@ -616,7 +713,7 @@ private final class WelcomeArtworkRequest: NSObject, FFmpegControllerDelegate {
 
   func start() {
     lifecycleQueue.async { [self] in
-      controller.generateThumbnail(forFile: show.resumeURL.path, atTime: show.position, thumbWidth: 960)
+      controller.generateThumbnail(forFile: show.resumeURL.path, atTime: show.isMovie ? 90 : show.position, thumbWidth: 960)
     }
   }
 

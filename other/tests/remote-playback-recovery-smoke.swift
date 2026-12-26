@@ -1,5 +1,9 @@
 import Cocoa
 
+enum WelcomeMovieDiscovery {
+  static func recordPlayback(url: URL, position: Double?, duration: Double?, completed: Bool) {}
+}
+
 enum YINAError: Error { case unsupportedMPVNodeFormat(UInt32) }
 enum Logger { enum Level { case verbose, warning } }
 enum MPVProperty {

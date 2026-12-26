@@ -53,6 +53,7 @@ private final class MainWindow {{
   var hasPendingPiPEntry = false
   var pipStatus = PiPStatus.notInPIP
   func cancelPendingPiPEntry() {{ hasPendingPiPEntry = false }}
+  func finishWelcomePlayback() {{}}
   func close() {{}}
 }}
 private enum Utility {{
@@ -100,6 +101,7 @@ private final class Welcome {{
   func playerForOpen() -> PlayerCore {{ player! }}
   var window: FakeWindow? = FakeWindow()
   var pendingMediaPreparationToken: UInt64?
+  var openingCardURL: URL?
   var pendingShowFolderResume: String?
   var openRequestGeneration: UInt64 = 0
   let mediaOpenQueue = OperationQueue()

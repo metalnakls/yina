@@ -184,7 +184,7 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
     float2 episodePoint = p - parallax * float2(4.33f, 2.6f);
     float width = card.surface.y;
     float capsule = roundedBox(episodePoint - float2(size.x - min(15.f, inset) - width * 0.5f, 24.5f), float2(width * 0.5f, 10), 10);
-    if (capsule < 5 + feather) {
+    if (width > 0 && capsule < 5 + feather) {
       float3 frost = frameAt(frame, previous, filmUV, max(4.4f, lod), blend);
       float3 glass = frost * 0.48f + 0.05f;
       rgb = mix(rgb, glass, 0.64f * (1 - smoothstep(-feather, feather, capsule)));

@@ -51,7 +51,12 @@ with tempfile.TemporaryDirectory(prefix="playback-", dir=derived) as folder:
     run("xcrun", "swiftc", "-module-cache-path", cache, "-parse-as-library", "yina/PiPTransitionState.swift",
         tests / "pip-transition-state-smoke.swift", "-o", tmp / "pip-state")
     run(tmp / "pip-state")
+    run("xcrun", "swiftc", "-module-cache-path", cache, "-parse-as-library",
+        "yina/AppEnvironment.swift", "yina/PlaybackHistory.swift", "yina/ShowFolder.swift",
+        "yina/WelcomeMovieDiscovery.swift", tests / "welcome-movie-discovery-smoke.swift", "-o", tmp / "discovery")
+    run(tmp / "discovery", "--clean-start")
     for name in ("command-resume", "welcome-episode-resume", "welcome-open-io", "media-preparation",
+                 "short-file-fullscreen",
                  "playback-checkpoint-policy", "playback-close-position",
                  "playback-crash-recovery", "mpv-quit-acceptance", "remote-playback-recovery", "pip-transition"):
         print("Checking", name, flush=True)

@@ -216,6 +216,8 @@
 		D5C0A0012F00000000000001 /* ShowCarousel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5C0A0002F00000000000001 /* ShowCarousel.swift */; };
 		D5C0A0112F00000000000001 /* ShowCarouselRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5C0A0102F00000000000001 /* ShowCarouselRenderer.swift */; };
 		D5C0A0212F00000000000001 /* ShowFolderShelfView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5C0A0202F00000000000001 /* ShowFolderShelfView.swift */; };
+		D5C0A0412F00000000000001 /* WelcomeMovieDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5C0A0402F00000000000001 /* WelcomeMovieDiscovery.swift */; };
+		D5C0A0512F00000000000001 /* WelcomeCardPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5C0A0502F00000000000001 /* WelcomeCardPlayback.swift */; };
 		D5C0A0312F00000000000001 /* ShowCarousel.metal in Resources */ = {isa = PBXBuildFile; fileRef = D5C0A0302F00000000000001 /* ShowCarousel.metal */; };
 		A32910012F00000000000001 /* MPVAsyncClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A32910002F00000000000001 /* MPVAsyncClient.swift */; };
 		A32910012F00000000000002 /* SubtitlePresentationState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A32910002F00000000000002 /* SubtitlePresentationState.swift */; };
@@ -741,6 +743,8 @@
 		D5C0A0002F00000000000001 /* ShowCarousel.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ShowCarousel.swift; sourceTree = "<group>"; };
 		D5C0A0102F00000000000001 /* ShowCarouselRenderer.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ShowCarouselRenderer.swift; sourceTree = "<group>"; };
 		D5C0A0202F00000000000001 /* ShowFolderShelfView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ShowFolderShelfView.swift; sourceTree = "<group>"; };
+		D5C0A0402F00000000000001 /* WelcomeMovieDiscovery.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = WelcomeMovieDiscovery.swift; sourceTree = "<group>"; };
+		D5C0A0502F00000000000001 /* WelcomeCardPlayback.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = WelcomeCardPlayback.swift; sourceTree = "<group>"; };
 		D5C0A0302F00000000000001 /* ShowCarousel.metal */ = {isa = PBXFileReference; fileEncoding = 4; explicitFileType = text; path = ShowCarousel.metal; sourceTree = "<group>"; };
 		A32910002F00000000000001 /* MPVAsyncClient.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MPVAsyncClient.swift; sourceTree = "<group>"; };
 		A32910002F00000000000002 /* SubtitlePresentationState.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SubtitlePresentationState.swift; sourceTree = "<group>"; };
@@ -1199,6 +1203,8 @@
 				D5C0A0002F00000000000001 /* ShowCarousel.swift */,
 				D5C0A0102F00000000000001 /* ShowCarouselRenderer.swift */,
 				D5C0A0202F00000000000001 /* ShowFolderShelfView.swift */,
+				D5C0A0402F00000000000001 /* WelcomeMovieDiscovery.swift */,
+				D5C0A0502F00000000000001 /* WelcomeCardPlayback.swift */,
 				D5C0A0302F00000000000001 /* ShowCarousel.metal */,
 				A32910002F00000000000001 /* MPVAsyncClient.swift */,
 				A32910002F00000000000002 /* SubtitlePresentationState.swift */,
@@ -1947,6 +1953,8 @@
 				D5C0A0012F00000000000001 /* ShowCarousel.swift in Sources */,
 				D5C0A0112F00000000000001 /* ShowCarouselRenderer.swift in Sources */,
 				D5C0A0212F00000000000001 /* ShowFolderShelfView.swift in Sources */,
+				D5C0A0412F00000000000001 /* WelcomeMovieDiscovery.swift in Sources */,
+				D5C0A0512F00000000000001 /* WelcomeCardPlayback.swift in Sources */,
 				A32910012F00000000000001 /* MPVAsyncClient.swift in Sources */,
 				A32910012F00000000000002 /* SubtitlePresentationState.swift in Sources */,
 				A32800012F00000000000001 /* ShowEpisodeIndexReader.swift in Sources */,

@@ -1,42 +1,33 @@
 # Movie discovery in Welcome
 
-Design proposal. The current carousel contains shows only. The rules below are starting values for a future implementation.
+Welcome keeps its show resume cards and fills up to three spare places with unopened movies, within the 20-card limit. A movie uses its filename without the extension, with no episode capsule or progress light. Opening it follows the same playback handoff as a show. Artwork never creates playback history or a checkpoint.
 
-## What appears
+## Sources
 
-Keep the selected show and all resume cards in place. Fill up to three spare slots with unopened movies. Take one from each eligible folder before taking a second from any folder. Prefer recent additions and keep the order stable while Welcome is open. Never move the card under a pointer or interrupt a swipe to publish a result.
+Discovery runs only when playback history is enabled and the app is outside clean start. `WelcomeMovieCatalog` considers the user's Movies directory and immediate children with a movie-library word in their name. It also learns exact containing directories from retained playback history. A watched directory never grants access to its parent or siblings.
 
-Use the same glass, title wrapping and video proportions as the show cards. Omit the episode capsule, progress stroke, bright tip and glow until there is real playback progress. A thumbnail request must never create a history entry, advance the player or set a checkpoint.
+- A movie must run at least 20 minutes. Three distinct films played to the end or to a position of at least ten minutes over two or more days in the last 60 days qualify a folder.
+- Existing versions discarded checkpoints at completion. To bootstrap, older long movie entries without a qualifying checkpoint count at one quarter weight. They can help qualify a folder with at least five distinct films spread over three days. Brief opens after the first discovery scan carry no weight.
+- Rank by total weight minus active removal penalties, then by most recent play. For each eligible source, try one movie before taking a second movie from any source. Prefer newer additions within a directory. Keep existing cards in place as other results arrive.
+- Under `/Volumes`, require a current visible mount. A network share root can qualify through its own playback history. Local volume roots, the home directory, the Desktop, Documents and Downloads roots are skipped. The app never mounts a share or searches the network.
 
-## Where to look
+Discovery reads immediate files only. Hidden files, symbolic links, aliases, packages, ubiquitous items, known show folders, recognizable episodes, GIFs, trailers and extras are excluded. The catalog rejects retained history paths and mpv checkpoints, including filename-only checkpoints. New playback bookmarks also record the file identifier and volume UUID when available, so renaming a file can preserve its watched status without resolving a bookmark on a disconnected volume. Older bookmarks and filesystems without stable identifiers may only match by path.
 
-When discovery is enabled, start with the user's Movies directory. Consider another local folder only after three distinct movies there have been watched on at least two different days in the last 60 days. Count each movie once. A manual play qualifies after ten minutes or reaching the end. Opening a file briefly, watching a series or hovering a preview does not qualify a directory.
-
-Use the exact containing directory. Never infer permission for a parent or sibling. Enumerate its immediate files only. Reject hidden entries, aliases, symbolic links, packages, directories, cloud placeholders that need downloading and unavailable volumes. Do not probe network or removable storage automatically. A separate per-folder inclusion can permit a mounted library. Keep the home directory and volume roots out of discovery.
-
-Use the video extensions in `Utility`, exclude known show folders and episode filenames, and skip trailers, extras and short clips. Reject a candidate with an existing history entry or checkpoint, even when there is no current progress. Match by volume and file identity where available to avoid rediscovering a watched or dismissed movie after a rename. If identity or play status is uncertain, skip that candidate.
-
-## What a removal means
+## Feedback
 
 | Signal | Effect |
 | --- | --- |
-| One **remove** | Hide that movie immediately. Do not refill its slot from the same folder in this session. Subtract half a watch from the folder's rank for 30 days. The movie stays hidden. |
-| Two distinct removals among the last three suggestions from that folder, with no new qualifying play | Pause the folder for 30 days. Suppress its remaining suggestions and cancel its pending thumbnail requests. |
-| A new qualifying play from a paused folder | Lift the automatic pause and clear its removal streak. Keep individual dismissals. |
-| An explicit folder exclusion | Hide every suggestion from that folder and its descendants, cancel work and discard discovery previews. Never relearn it until the user explicitly reinstates it. |
+| **remove** | Hide that movie and hold its source's remaining lineup for this Welcome session. Subtract half a watch from the folder's score for 30 days. |
+| Two removals among a folder's last three distinct suggestions | Pause the folder for 30 days. Withdraw its remaining suggestions and cancel their artwork. |
+| A qualifying play after a removal | Clear the automatic pause and penalty. Individual dismissals remain. |
+| Folder exclusion | The local defaults array `YINAWelcomeMovieExcludedFolders` accepts absolute paths and paths starting with `~/`. It excludes those directories and descendants until removed from the array. There is no Settings interface for this yet. |
 
-Rank eligible directories by distinct qualifying watches in the last 60 days minus their active removal penalties, then by most recent qualifying play. Movies remains a candidate even with no history. Apply pauses and exclusions before ranking. A single disliked film in a heavily used library costs it a little priority. A private folder can be excluded immediately without training the ranking system.
+Removing a suggestion never deletes the file or changes playback history. Source and dismissal identifiers are local SHA-256 digests. History removal clears corresponding playback signals. Clearing history forgets inferred sources and keeps dismissals and exclusions. Suggested cards and their artwork stay out of Welcome's saved show snapshot and timeline cache.
 
-Keep the card context menu to one action, **remove**. Manage source folders, pauses and permanent exclusions separately in Settings. Removing a suggestion never deletes the file, edits playback history or hides unrelated resume cards.
+## Work limits
 
-## Local state and timing
+The existing show pipeline remains independent. Discovery checks retained history for opened files and considers up to 240 recent long movies as source evidence. It inspects the first 128 entries under Movies for library children, then at most three ranked directories and 1,024 entries per directory. Up to 32 candidates per directory are checked for checkpoints and indexed duration. If Spotlight lacks duration, a 128 MiB minimum serves as a heuristic, so unusually large clips may appear and small movies may be missed.
 
-Use a detached history snapshot from `HistoryController`. Its entries are deduplicated and a missing mpv checkpoint can also mean playback finished. Track the qualifying playback signal separately, keyed to the retained history identity. Do not infer ten minutes of viewing from duration alone. Delete learned signals when their history is removed. Clearing history discards the inferred sources and suggestion cache. Keep explicit privacy exclusions and dismissals separate so clearing history cannot undo them.
+Local and mounted-directory operations run on separate serial utility queues. Results wait for the shelf to settle. Generation checks discard stale work on refresh and close. A single movie artwork request at a time seeks to 90 seconds for a preview, independent of playback position. Closing Welcome releases the images.
 
-Respect clean start and disabled history recording. In either case skip discovery, including any restored suggestions. Keep all source and ranking data local. Check exclusions before listing a folder, before fetching artwork and again before publication. Keep discovery thumbnails out of the system recent documents list and the timeline cache.
-
-Publish the existing cards first. On a bounded worker, inspect at most the three best eligible directories per refresh. Read metadata before requesting a frame. Decode only the selected candidates, with at most one preview request in flight. Reuse Welcome's generation and cancellation rules. Never block first display, wait for a share or leave a background directory watcher running.
-
-## Cases to check before enabling
-
-Use fixture directories to cover a single bad recommendation, two consecutive dismissals, an explicitly excluded folder with frequent plays, removal during a thumbnail read, a renamed file, a completed movie with no checkpoint, a disabled history profile and a disconnected share. Verify the unopened card draws no progress light and survives an interrupted swipe without changing the current selection.
+The synthetic fixture in `other/tests/welcome-movie-discovery-smoke.swift` uses a clean temporary profile. It exercises eligibility, exclusions, renames, removals, pause recovery, snapshot isolation, cancellation and the invisible progress tip.

@@ -311,6 +311,23 @@ class PlayerCore: NSObject {
 
   private func presentOpeningWindow(_ url: URL) {
     guard !mainWindow.hasPendingPiPEntry, mainWindow.pipStatus == .notInPIP else { return }
+    requestedOpeningFullscreen = requestedOpeningFullscreen || Preference.bool(for: .fullScreenWhenOpen)
+    if requestedOpeningFullscreen, !disableWindowAnimation, !Preference.bool(for: .disableAnimations),
+       !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+       !Utility.supportedFileExt[.audio]!.contains(url.pathExtension.lowercased()),
+       case .windowed = mainWindow.fsState,
+       let welcome = AppDelegate.shared.initialWindow, welcome.ownsCardOpen(self, token: mediaPreparationGeneration) {
+      if mediaPreparationPending {
+        // An alias, a renamed file or a stalled share can still change the
+        // result. Leave the carousel interactive until this open wins.
+        presentedPreparation = nil
+        return
+      }
+      if mainWindow.window?.isVisible != true,
+         let source = welcome.stageCardOpen(self, token: mediaPreparationGeneration) {
+        mainWindow.beginWelcomePlayback(source)
+      }
+    }
     mainWindow.window?.title = Preference.bool(for: .showExtensions)
       ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent
     if mainWindow.window?.isVisible != true { mainWindow.showWindow(self) }
@@ -319,8 +336,7 @@ class PlayerCore: NSObject {
 #endif
     publishPlaybackActivity()
     mainWindow.pendingShow = false
-    requestedOpeningFullscreen = requestedOpeningFullscreen || Preference.bool(for: .fullScreenWhenOpen)
-    if requestedOpeningFullscreen, case .windowed = mainWindow.fsState {
+    if requestedOpeningFullscreen, mainWindow.welcomePlayback == nil, case .windowed = mainWindow.fsState {
       mainWindow.toggleWindowFullScreen()
     }
   }
@@ -527,6 +543,7 @@ class PlayerCore: NSObject {
   /// A later welcome or direct request invalidates the earlier result.
   func beginMediaPreparation(_ url: URL?) -> UInt64 {
     precondition(Thread.isMainThread)
+    mainWindow.finishWelcomePlayback()
     mainWindow.cancelPendingPiPEntry()
     cancelRemotePlaybackRecovery()
     mediaPreparationGeneration &+= 1
@@ -774,7 +791,7 @@ class PlayerCore: NSObject {
       presentOpeningWindow(url)
     }
     presentedPreparation = nil
-    AppDelegate.shared.initialWindow?.close()
+    if mainWindow.welcomePlayback == nil { AppDelegate.shared.initialWindow?.close() }
     mpv.whenRenderingReady { [weak self] ready in
       guard let self, self.transport.generation == generation else { return }
       guard ready, let ignorePath = self.ignorePathInWatchLaterConfig else {
@@ -1337,6 +1354,7 @@ class PlayerCore: NSObject {
       return
     }
     guard info.state != .shuttingDown, info.state != .shutDown else { return }
+    mainWindow.finishWelcomePlayback()
     if info.state != .stopping {
       if pendingOpening == nil { mainWindow.cancelPendingPiPEntry() }
       sharedShowLocalMediaChangeRequested()
@@ -2727,6 +2745,9 @@ class PlayerCore: NSObject {
     let sharedMedia = info.currentURL
     let sharedPosition = info.videoPosition?.second
     let sharedDuration = info.videoDuration?.second
+    if let url = sharedMedia, info.state.loaded, !info.justStartedFile, !transport.eof {
+      WelcomeMovieDiscovery.recordPlayback(url: url, position: sharedPosition, duration: sharedDuration, completed: false)
+    }
     // A stalled mpv read can outlive the application's termination timeout.
     // Publish the observed frame while the closing file still owns its identity.
     let bookmarkKey = info.mpvMd5
@@ -3197,6 +3218,10 @@ class PlayerCore: NSObject {
     if isWaitingForRemoteMedia { return }
     let replacingMedia = info.state == .loading || info.state == .starting
     if completed && !replacingMedia {
+      if let url = info.currentURL {
+        WelcomeMovieDiscovery.recordPlayback(url: url, position: info.videoPosition?.second,
+                                             duration: info.videoDuration?.second, completed: true)
+      }
       transport.observeEOF(true)
       clearCompletedPlaybackCheckpoint()
     }
@@ -3299,6 +3324,7 @@ class PlayerCore: NSObject {
 
   func fullscreenChanged(_ fs: Bool) {
     guard mainWindow.loaded, info.state.active else { return }
+    guard mainWindow.welcomePlayback == nil else { return }
     if case .animating = mainWindow.fsState { return }
     if requestedOpeningFullscreen && transport.isOpening && !fs { return }
     if fs != mainWindow.fsState.isFullscreen {
@@ -3955,7 +3981,9 @@ class PlayerCore: NSObject {
         mainWindow.videoView.displayIdle()
       }
       refreshSyncUITimer()
-      if requestedOpeningFullscreen && !pipOwnsPresentation {
+      if let source = mainWindow.welcomePlayback, !pipOwnsPresentation {
+        MainActor.assumeIsolated { source.awaitVideo(in: mainWindow) }
+      } else if requestedOpeningFullscreen && !pipOwnsPresentation {
         mpv.setAsync(MPVOption.Window.fullscreen, .flag(mainWindow.fsState.isFullscreen))
       }
       requestedOpeningFullscreen = false

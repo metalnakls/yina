@@ -1,16 +1,24 @@
 # Welcome cards
 
-Welcome displays one card per resumable show. There is no file list. History and the system recent documents menu retain their own data. When there are no shows, the existing “play something” prompt appears in the center. File drops use the global open policy.
+Welcome displays one card per resumable show and up to three suggestions for unopened movies. There is no file list. History and the system recent documents menu retain their own data. When there are no cards, the existing “play something” prompt appears in the center. File drops use the global open policy.
 
 ## Presentation and input
 
 `InitialWindowController` owns one transparent, borderless window. Its `ShowFolderShelfView` runs a `CAMetalDisplayLink` while the window is visible and cards exist. Closing clears the showing flag before AppKit can deliver a late visibility change. Occlusion and close invalidate the link. Close also cancels artwork work and pending media preparation. Run `python3 other/tests/welcome-shelf-lifecycle-smoke.py` to exercise the presentation gate.
 
-Each folder has a native button and a masked AppKit backdrop. The window server blurs the desktop under the front cards. Their masks fade out as the glass becomes opaque further back. Metal softens the returning cards past their outlines. It composites the pictures, native text masks, reflected light and short mirrors in a single transparent pass. The shader is bundled as a text resource and compiled once on the renderer queue. Unsupported devices retain native buttons. Reduce Transparency disables the desktop material. Reduce Motion and Disable Animations skip tilt, drift, spring travel and artwork fades.
+Each card has a native button and a masked AppKit backdrop. The window server blurs the desktop under the front cards. Their masks fade out as the glass becomes opaque further back. Metal softens the returning cards past their outlines. It composites the pictures, native text masks, reflected light and short mirrors in a single transparent pass. The shader is bundled as a text resource and compiled once on the renderer queue. Unsupported devices retain native buttons. Reduce Transparency disables the desktop material. Reduce Motion and Disable Animations skip tilt, drift, spring travel and artwork fades.
 
-Drag a card, scroll or use the arrow keys to change the selection. Finger travel controls position directly. The spring predicts one destination from release velocity and ignores the system momentum tail. The resting layout depends on the number of shows. Small rows keep their order, four shows share the front and back equally, and larger libraries follow a looping path. There are at most ten visible cards. Direction changes can interrupt a snap. The system haptic performer handles hover and the detents during direct manipulation.
+Drag any card or the space between cards to move the window. Once pointer travel exceeds three points, the window server owns the drag. Each card trails the motion by a few points on its own spring. The grabbed card stays closest to the pointer. A crop around the projected faces leaves a little space for shadows and reflections. The logical layout stays fixed as the window changes size.
 
-Clicking a visible card resumes that episode. Return resumes the selected target, including during a snap. The projected rounded silhouette determines the hit area. Blank space drags the window. The **remove** item in the context menu hides the show until it is played again without deleting media or history. Keep the folder identity on both the button and the menu item.
+Scroll with a mouse or trackpad, or use the arrow keys to change the selection. Finger travel controls position directly. The spring predicts one destination from release velocity and ignores the system momentum tail. The resting layout depends on the number of shows. Small rows keep their order, four shows share the front and back equally, and larger libraries follow a looping path. There are at most ten visible cards. Direction changes can interrupt a snap. The system haptic performer handles hover and the detents during direct manipulation.
+
+Click a visible card to resume the episode or start the movie. Return opens the selected target, including during a snap. The projected rounded silhouette determines the hit area. The **remove** item hides a show until its next play or dismisses a suggested movie and lowers the source’s ranking. Keep the card identity on both the button and menu item. Removing a card leaves media and playback history intact.
+
+## Playback handoff
+
+Only a winning Welcome open can start the transition. The player verifies its preparation token and waits for the media worker to finish while the cards remain interactive. When fullscreen on open and animations are enabled, the picked card faces forward and the ordinary player window fits just inside its glass edge. The native controls stay hidden until the transition finishes.
+
+After output becomes ready, the first presented Metal drawable triggers a short crossfade to live video. The same player, audio session and video layer continue through AppKit’s fullscreen animation. The normal window frame is calculated separately for exiting fullscreen. Close, replacement, minimization, PiP, a missing drawable and failed fullscreen entry restore the window and controls. Other opens and Reduce Motion use the usual presentation path.
 
 ## Episode resume
 
@@ -24,7 +32,7 @@ The glass follows the aspect of its decoded frame. A 16:9 placeholder stands in 
 
 The shelf accepts timeline previews that cover the calculated shape at 2× scale. It retains dedicated 960-pixel frames even for unusually wide sources. Matching decodes survive history refreshes. The controller discards stale disk and decode results. A reused button clears its artwork when the episode changes. An updated frame for the same episode and shape crossfades over two seconds. Textures and mipmaps are prepared on content changes. There is no synchronous GPU readback on a display tick.
 
-The progress tip follows the lower glass edge. Keep `ShowFolderCardMetrics.progressTip`, `ShowCardPose.contains` and the shader’s cubic corner equation in sync. Animated light moves independently of the saved position. The renderer refracts the underlying picture near the curved sides and keeps text on a separate plane. The [movie discovery proposal](welcome-movie-discovery.md) describes future unopened cards.
+The progress tip follows the lower glass edge. Keep `ShowFolderCardMetrics.progressTip`, `ShowCardPose.contains` and the shader’s cubic corner equation in sync. Animated light moves independently of the saved position. The renderer refracts the underlying picture near the curved sides and keeps text on a separate plane. An unopened [movie suggestion](welcome-movie-discovery.md) has no progress light or episode capsule.
 
 ## Render a fixture
 

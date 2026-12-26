@@ -27,9 +27,12 @@ struct ShowFolder: Equatable {
   let duration: Double
   let thumbnailCacheName: String
 
+  var movieIdentity: String? = nil
+  var isMovie: Bool { movieIdentity != nil }
+
   // A normalized path comes from the worker. Standardizing it again while
   // drawing can block the UI on a mounted share.
-  var identityPath: String { folderURL.path }
+  var identityPath: String { movieIdentity.map { "movie:" + $0 } ?? folderURL.path }
 
   var progress: Double {
     guard duration.isFinite, duration > 0, position.isFinite else { return 0 }
@@ -47,11 +50,11 @@ struct ShowFolder: Equatable {
   }
 
   var resumeActionLabel: String {
-    "Resume \(resumeItemTitle)"
+    isMovie ? primaryTitle : "Resume \(resumeItemTitle)"
   }
 
   var resumeActionHelp: String {
-    "Opens \(resumeItemTitle) from \(containerTitle) at your saved position"
+    isMovie ? containerTitle : "Opens \(resumeItemTitle) from \(containerTitle) at your saved position"
   }
 
   private static func fileDisplayName(for url: URL) -> String {
@@ -209,6 +212,7 @@ enum ShowFolderSnapshotStore {
   }
 
   static func save(_ shows: [ShowFolder], defaults: UserDefaults = AppEnvironment.defaults) {
+    let shows = shows.filter { !$0.isMovie }
     let cards = shows.map(Card.init)
     if let data = try? PropertyListEncoder().encode(cards) {
       defaults.set(data, forKey: cardsKey)

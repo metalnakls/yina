@@ -178,11 +178,14 @@ final class ShowCarouselRenderer {
 
     let episode = show.secondaryTitle as NSString
     let episodeFont = NSFont.preferredFont(forTextStyle: .footnote)
-    let episodeWidth = min(contentWidth, ceil(episode.size(withAttributes: [.font: episodeFont]).width) + 16)
-    style.alignment = .center
-    episode.draw(in: CGRect(x: size.width - min(15, inset) - episodeWidth + 7, y: size.height - 32,
-                            width: episodeWidth - 14, height: 14),
-                 withAttributes: [.font: episodeFont, .foregroundColor: NSColor.white, .paragraphStyle: style])
+    var episodeWidth: CGFloat = 0
+    if episode.length > 0 {
+      episodeWidth = min(contentWidth, ceil(episode.size(withAttributes: [.font: episodeFont]).width) + 16)
+      style.alignment = .center
+      episode.draw(in: CGRect(x: size.width - min(15, inset) - episodeWidth + 7, y: size.height - 32,
+                              width: episodeWidth - 14, height: 14),
+                   withAttributes: [.font: episodeFont, .foregroundColor: NSColor.white, .paragraphStyle: style])
+    }
     let config = NSImage.SymbolConfiguration(pointSize: 26, weight: .bold)
     let symbol = NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)?.withSymbolConfiguration(config)
     symbol?.draw(in: CGRect(x: size.width + 5, y: size.height / 2 - 14, width: 26, height: 28))

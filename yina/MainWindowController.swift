@@ -109,6 +109,7 @@ class MainWindowController: PlayerWindowController {
   private(set) var displayedVideoSize: NSSize?
   private let videoBackdropView = VideoBackdropView()
   private let playerOverlayView = MainWindowContentView(frame: .zero)
+  private(set) var welcomePlayback: WelcomeCardPlayback?
   var titleBarView: Titlebar!
   var titleBarHeightConstraint: NSLayoutConstraint!
   var oscBottomView: OSCBottomView!
@@ -763,7 +764,7 @@ class MainWindowController: PlayerWindowController {
     // fade-able views
 
     fadeableViews.add(resolving: { [weak self] in self?.window?.playbackTitlebarContainer }) { [weak self] in
-      guard let self else { return .alwaysHidden }
+      guard let self, self.welcomePlayback == nil else { return .alwaysHidden }
       return fsState == .windowed && !Preference.isDocked && sidebars.leadingSidebar.status == .hidden
         ? .auto : .alwaysShown
     }
@@ -1403,6 +1404,10 @@ class MainWindowController: PlayerWindowController {
   // MARK: - Mouse / Trackpad events
 
   override func keyDown(with event: NSEvent) {
+    if welcomePlayback != nil, event.keyCode == 53, case .windowed = fsState {
+      finishWelcomePlayback()
+      return
+    }
     if quickSettingsHost != nil, event.keyCode == 53 {
       PlaybackSettingsWindowController.dismiss(for: player)
       return
@@ -1818,6 +1823,7 @@ class MainWindowController: PlayerWindowController {
   }
 
   override func retireWindow() {
+    finishWelcomePlayback()
     super.retireWindow()
     NotificationCenter.default.removeObserver(self)
     destroyTimer()
@@ -1835,6 +1841,7 @@ class MainWindowController: PlayerWindowController {
   }
 
   func windowWillClose(_ notification: Notification) {
+    finishWelcomePlayback()
     finishClockTimer?.invalidate()
     leaveNotchFullscreen()
     PlaybackSettingsWindowController.dismiss(for: player)
@@ -1868,6 +1875,25 @@ class MainWindowController: PlayerWindowController {
 
   // MARK: - Window delegate: Full screen
 
+  func beginWelcomePlayback(_ source: WelcomeCardPlayback) {
+    guard let window else { return }
+    welcomePlayback = source
+    playerOverlayView.alphaValue = 0
+    fadeableViews.update()
+    source.prepare(window, video: videoViewContainer)
+  }
+
+  func finishWelcomePlayback() {
+    guard let source = welcomePlayback, let window else { return }
+    welcomePlayback = nil
+#if IINA_ENABLE_METAL_RENDERER
+    videoView.videoLayer.onNextWelcomeFrame = nil
+#endif
+    source.finish(window, video: videoViewContainer, restore: fsState == .windowed)
+    playerOverlayView.alphaValue = 1
+    fadeableViews.update()
+  }
+
   func customWindowsToEnterFullScreen(for window: NSWindow) -> [NSWindow]? {
     return [window]
   }
@@ -1877,8 +1903,10 @@ class MainWindowController: PlayerWindowController {
   }
 
   func window(_ window: NSWindow, startCustomAnimationToEnterFullScreenOn screen: NSScreen, withDuration duration: TimeInterval) {
+    welcomePlayback?.expand(video: videoViewContainer, duration: duration)
     NSAnimationContext.runAnimationGroup({ context in
       context.duration = duration
+      if welcomePlayback != nil { context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 0.74, 0.23, 1) }
       window.animator().setFrame(screen.frame, display: true, animate: !Preference.bool(for: PK.disableAnimations))
     }, completionHandler: nil)
   }
@@ -1935,7 +1963,7 @@ class MainWindowController: PlayerWindowController {
     timePreviewView.isHidden = true
     isMouseInSlider = false
 
-    fsState.startAnimatingToFullScreen(priorWindowedFrame: window!.frame)
+    fsState.startAnimatingToFullScreen(priorWindowedFrame: welcomePlayback?.restoreFrame ?? window!.frame)
     setWindowToolbar()
     fadeableViews.update()
   }
@@ -1953,6 +1981,7 @@ class MainWindowController: PlayerWindowController {
 #endif
     log("Entered full screen mode")
     fsState.finishAnimating()
+    finishWelcomePlayback()
     refreshNotchFullscreen()
     wasFullscreenOnActiveSpace = window?.isOnActiveSpace == true
 
@@ -2016,6 +2045,7 @@ class MainWindowController: PlayerWindowController {
     // will correctly set the state to windowed.
     fsState = .animating(toFullscreen: false, priorWindowedFrame: priorWindowedFrame)
     fsState.finishAnimating()
+    finishWelcomePlayback()
 
     titleBarView.update(hasOSC: oscPosition == .top, inFullScreen: false)
     setWindowToolbar()
@@ -2320,6 +2350,7 @@ class MainWindowController: PlayerWindowController {
   }
 
   func windowWillMiniaturize(_ notification: Notification) {
+    finishWelcomePlayback()
     isMiniaturizingOrMiniaturized = true
     if Preference.bool(for: .pauseWhenMinimized), player.info.state == .playing {
       isPausedDueToMiniaturization = true
@@ -2632,7 +2663,7 @@ class MainWindowController: PlayerWindowController {
     var rect: NSRect
     let needResizeWindow: Bool
 
-    let frame = fsState.priorWindowedFrame ?? window.frame
+    let frame = fsState.priorWindowedFrame ?? welcomePlayback?.restoreFrame ?? window.frame
 
     if player.info.justStartedFile {
       // Many settings can require the window to be resized/repositioned:
@@ -2726,7 +2757,9 @@ class MainWindowController: PlayerWindowController {
     // Geometry options, saved sizes and screen constraints must not distort video.
     rect = rect.centeredResize(to: originalVideoSize.shrink(toSize: rect.size))
 
-    if fsState.isFullscreen {
+    if let welcomePlayback, case .windowed = fsState {
+      welcomePlayback.restoreFrame = rect
+    } else if fsState.isFullscreen {
       log("In full screen mode, setting prior window frame")
       fsState.priorWindowedFrame = rect
     } else {
@@ -3543,6 +3576,7 @@ extension MainWindowController: PIPViewControllerDelegate {
   }
 
   private func enterPIP(forSpaceChange: Bool) {
+    finishWelcomePlayback()
     PlaybackSettingsWindowController.dismiss(for: player)
     if pipStatus == .intermediate {
       pipTransition.waitForVideo()

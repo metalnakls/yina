@@ -29,6 +29,7 @@ final class ShowFolderCardView: NSButton {
   private(set) var progress: SIMD4<Float>
   private(set) var labels: ShowCarouselRenderer.Labels?
   private(set) var source: CGImage?
+  fileprivate var spring = ShowCardSpring()
   private var frameImage: ShowCarouselRenderer.Artwork?
   private var previous: ShowCarouselRenderer.Artwork?
   private var uploading = false
@@ -163,7 +164,12 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   private var horizontalScroll = false
   private var hapticTime = -Double.infinity
   private weak var feltHover: ShowFolderCardView?
-  private var touch: (button: ShowFolderCardView, start: CGFloat, last: CGFloat, moved: Bool)?
+  private var touch: (button: ShowFolderCardView, down: NSEvent)?
+  private var dragOrigin: CGPoint?
+  private weak var grabbed: ShowFolderCardView?
+  private var settledWork: (() -> Void)?
+  private var playback: (from: ShowCardPose, to: ShowCardPose, start: Double)?
+  var fitWindow: ((CGRect) -> Void)?
   private weak var selected: ShowFolderCardView?
   private weak var hover: ShowFolderCardView?
   fileprivate private(set) var appearDuration = 0.25
@@ -173,6 +179,49 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   override var acceptsFirstResponder: Bool { true }
   var selectedIdentity: String? {
     motion.selectedIndex(count: cards.count).map { cards[$0].show.identityPath }
+  }
+
+  private var interacting: Bool {
+    motion.moving || lastScroll != nil || touch != nil || dragOrigin != nil ||
+      playback != nil || cards.contains { $0.spring.moving }
+  }
+
+  var openingVideo: Bool { playback != nil }
+
+  func focusForPlayback(_ url: URL) -> (frame: CGRect, radius: CGFloat)? {
+    guard let window, window.isVisible, !reduced, renderer != nil, !isHidden,
+          let from = poses.first(where: { cards[$0.index].show.resumeURL == url }) else { return nil }
+    let to = from.playbackTarget(in: bounds)
+    fitWindow?(poses.reduce(to.frame.integral) { $0.union($1.frame.integral) })
+    playback = (from, to, CACurrentMediaTime())
+    inside = false
+    settledWork = nil
+    requestFrame()
+    let frame = window.convertToScreen(convert(to.frame, to: nil))
+    // Leave the original Metal bevel visible around the live image.
+    let radius = CGFloat(to.metrics.radius * to.scale) * 0.69
+    return (frame.insetBy(dx: 1.5, dy: 1.5).integral, max(0, radius - 1.5))
+  }
+
+  /// Merge only the latest discovery batch, after the gesture finishes.
+  func whenSettled(_ work: @escaping () -> Void) {
+    settledWork = nil
+    if interacting {
+      settledWork = work
+      requestFrame()
+    } else {
+      work()
+    }
+  }
+
+  private func finishInteraction() {
+    guard settledWork != nil, !interacting else { return }
+    // A reload can replace the card array. Never do that inside a draw.
+    DispatchQueue.main.async { [weak self] in
+      guard let self, let work = self.settledWork, !self.interacting else { return }
+      self.settledWork = nil
+      work()
+    }
   }
 
   override init(frame frameRect: NSRect) {
@@ -244,6 +293,9 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       lastTick = 0
       lastScroll = nil
       touch = nil
+      dragOrigin = nil
+      grabbed = nil
+      for card in cards { card.spring = ShowCardSpring() }
       inside = false
       attention = 0
       hover = nil
@@ -317,7 +369,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
                                          backdrop: backdropEnabled) else { return }
       buffer.present(drawable)
       buffer.commit()
-      let active = motion.moving || lastScroll != nil || abs(attention - (inside ? 1 : 0)) > 0.001 ||
+      let active = interacting || abs(attention - (inside ? 1 : 0)) > 0.001 ||
         simd_distance_squared(pointer, aim) > 0.000001 || draws.contains { $0.blend < 1 || ($0.play > 0 && $0.play < 1) }
       refreshRate(active: active)
       link.isPaused = reduced && !active
@@ -333,6 +385,20 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       self.lastScroll = nil
     }
     motion.advance(by: dt, count: cards.count, reduced: instantaneous)
+    var travel = SIMD2<Float>.zero
+    if let previous = dragOrigin, let window {
+      let origin = window.frame.origin
+      travel = SIMD2(Float(origin.x - previous.x), Float(previous.y - origin.y))
+      dragOrigin = NSEvent.pressedMouseButtons & 1 == 0 ? nil : origin
+    }
+    for (index, card) in cards.enumerated() {
+      if instantaneous {
+        card.spring = ShowCardSpring()
+      } else {
+        card.spring.advance(by: dt, travel: travel, index: index, grabbed: card === grabbed)
+      }
+    }
+    if dragOrigin == nil && !cards.contains(where: { $0.spring.moving }) { grabbed = nil }
     // Give the light some inertia independently of direct finger travel.
     // Two exponential filters avoid sudden changes of direction on entry.
     let response = instantaneous ? 1 : Float(1 - exp(-11 * dt))
@@ -341,9 +407,15 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     attention += ((inside ? 1 : 0) - attention) * response
     poses = ShowCarouselLayout.poses(count: cards.count, size: bounds.size, motion: motion,
                                     pointer: pointer, attention: attention,
-                                    time: time - epoch, reduced: instantaneous, metrics: { cards[$0].metrics })
+                                    time: time - epoch, reduced: instantaneous,
+                                    displacement: { cards[$0].spring.offset }, metrics: { cards[$0].metrics })
+    if let playback {
+      let t = Float(min(1, max(0, (time - playback.start) / 0.16)))
+      poses.removeAll { $0.index == playback.from.index }
+      poses.append(playback.from.approaching(playback.to, fraction: 1 - pow(1 - t, 3)))
+    }
     // Keep hover through the card's own bobbing at the pointer boundary.
-    if !inside || touch != nil || motion.moving {
+    if !inside || touch != nil || dragOrigin != nil || motion.moving {
       hover = nil
     } else if !poses.contains(where: { cards[$0.index] === hover && $0.contains(mousePoint, margin: 5) }) {
       hover = card(at: mousePoint)
@@ -354,11 +426,13 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       next?.setAccessibilityValue(1)
       selected = next
     }
+    var extent = CGRect.null
     var visible: UInt32 = 0
     let draws = poses.compactMap { pose -> ShowCarouselRenderer.Draw? in
       let card = cards[pose.index]
       visible |= 1 << pose.index
       let frame = pose.frame.integral
+      if pose.alpha > 0.01 { extent = extent.union(frame) }
       if card.frame != frame { card.frame = frame }
       if card.isHidden { card.isHidden = false }
       // Once the Metal face is opaque, retire the desktop material. Its
@@ -377,10 +451,13 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       card.isHidden = true
       card.backdrop.isHidden = true
     }
+    if !extent.isNull, dragOrigin == nil, touch == nil, playback == nil { fitWindow?(extent) }
+    finishInteraction()
     return draws
   }
 
   func reload(shows: [ShowFolder], target: AnyObject, openAction: Selector, dismissAction: Selector) {
+    if shows.isEmpty { settledWork = nil; playback = nil }
     let paths = shows.map(\.identityPath)
     let changed = paths != cards.map { $0.show.identityPath }
     let selectedPath = selectedIdentity
@@ -488,35 +565,35 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
 
   override func mouseDown(with event: NSEvent) {
     let point = convert(event.locationInWindow, from: nil)
-    guard let button = card(at: point) else { window?.performDrag(with: event); return }
-    touch = (button, point.x, point.x, false)
+    guard let button = card(at: point) else { beginWindowDrag(event, card: nil); return }
+    touch = (button, event)
+  }
+
+  private func beginWindowDrag(_ event: NSEvent, card: ShowFolderCardView?) {
+    guard let window else { return }
+    touch = nil
+    grabbed = card
+    inside = false
+    dragOrigin = window.frame.origin
+    requestFrame()
+    // The window server owns the drag and need not deliver a mouse-up.
+    window.performDrag(with: event)
   }
 
   override func mouseDragged(with event: NSEvent) {
-    guard var touch, cards.count > 1 else { return }
-    let x = convert(event.locationInWindow, from: nil).x
-    if !touch.moved {
-      guard abs(x - touch.start) > 3 else { return }
-      touch.moved = true
-      lastScroll = nil
-      motion.begin(at: event.timestamp)
-      inside = false
-    }
-    drag(by: touch.last - x, at: event.timestamp)
-    touch.last = x
-    self.touch = touch
-    requestFrame()
+    guard let touch else { return }
+    let start = touch.down.locationInWindow, now = event.locationInWindow
+    guard hypot(now.x - start.x, now.y - start.y) > 3 else { return }
+    beginWindowDrag(touch.down, card: touch.button)
   }
 
   override func mouseUp(with event: NSEvent) {
     guard let touch else { return }
     self.touch = nil
-    if touch.moved {
-      motion.end(at: event.timestamp)
-      mouseMoved(with: event)
-    } else if card(at: convert(event.locationInWindow, from: nil)) === touch.button {
+    if card(at: convert(event.locationInWindow, from: nil)) === touch.button {
       touch.button.sendAction(touch.button.action, to: touch.button.target)
     }
+    finishInteraction()
   }
 
   override func scrollWheel(with event: NSEvent) {

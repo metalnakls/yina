@@ -82,6 +82,7 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
   private let snapshotQueue = DispatchQueue(label: "tsmc.yina.mpvmetal.snapshot", qos: .userInitiated)
   private let snapshotLock = Lock()
   private var pendingSnapshot: SnapshotRequest?
+  @Atomic var onNextWelcomeFrame: (() -> Void)? = nil
   private lazy var imageContext = CIContext(mtlDevice: metalDevice)
 
   private var metalDevice: MTLDevice {
@@ -216,6 +217,13 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
     guard let drawable else {
       failPendingSnapshot()
       return nil
+    }
+    let firstFrame = $onNextWelcomeFrame.withLock { callback in
+      defer { callback = nil }
+      return callback
+    }
+    if let firstFrame {
+      drawable.addPresentedHandler { _ in DispatchQueue.main.async { firstFrame() } }
     }
     if let pending, !pending.isFinished {
       drawable.addPresentedHandler { [weak self] _ in

@@ -72,6 +72,13 @@ class PlaybackHistory: NSObject, NSSecureCoding {
   var title: String?
   private var bookmarkData: Data?
 
+  // Reading embedded values avoids resolving paths on unmounted volumes.
+  private static let identityKeys: Set<URLResourceKey> = [.fileIdentifierKey, .volumeUUIDStringKey]
+  var bookmarkedIdentity: URLResourceValues? {
+    guard let bookmarkData else { return nil }
+    return URL.resourceValues(forKeys: Self.identityKeys, fromBookmarkData: bookmarkData)
+  }
+
   /// A description of this playback history entry suitable to include in a log message.
   override var description: String {
     var description = """
@@ -191,7 +198,7 @@ class PlaybackHistory: NSObject, NSSecureCoding {
 
   private static func makeBookmark(for url: URL) -> Data? {
     guard url.isFileURL, FileManager.default.fileExists(atPath: url.path) else { return nil }
-    return try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+    return try? url.bookmarkData(options: [], includingResourceValuesForKeys: identityKeys, relativeTo: nil)
   }
 
   func encode(with aCoder: NSCoder) {
