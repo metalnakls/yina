@@ -27,15 +27,21 @@
           }
         }
       ],
-      "opacity": 0.45,
+      "opacity": 0.61,
       "shadow": {
         "kind": "layer-color",
-        "opacity": 0.08
+        "opacity": 0.035
       },
       "translucency": {
         "enabled": true,
-        "value": 0.45
-      }
+        "value": 0.68
+      },
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.44,
+        "strength": 0.54
+      },
+      "blur-material": 0.025
     },
     {
       "name": "Yellow",
@@ -53,15 +59,21 @@
           }
         }
       ],
-      "opacity": 0.68,
+      "opacity": 0.86,
       "shadow": {
         "kind": "layer-color",
-        "opacity": 0.08
+        "opacity": 0.035
       },
       "translucency": {
         "enabled": true,
-        "value": 0.45
-      }
+        "value": 0.68
+      },
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.44,
+        "strength": 0.54
+      },
+      "blur-material": 0.025
     },
     {
       "name": "Mint",
@@ -79,15 +91,21 @@
           }
         }
       ],
-      "opacity": 0.68,
+      "opacity": 0.86,
       "shadow": {
         "kind": "layer-color",
-        "opacity": 0.08
+        "opacity": 0.035
       },
       "translucency": {
         "enabled": true,
-        "value": 0.45
-      }
+        "value": 0.68
+      },
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.44,
+        "strength": 0.54
+      },
+      "blur-material": 0.025
     },
     {
       "name": "Rose",
@@ -105,15 +123,21 @@
           }
         }
       ],
-      "opacity": 0.68,
+      "opacity": 0.86,
       "shadow": {
         "kind": "layer-color",
-        "opacity": 0.08
+        "opacity": 0.035
       },
       "translucency": {
         "enabled": true,
-        "value": 0.45
-      }
+        "value": 0.68
+      },
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.44,
+        "strength": 0.54
+      },
+      "blur-material": 0.025
     },
     {
       "name": "Violet",
@@ -131,15 +155,21 @@
           }
         }
       ],
-      "opacity": 0.68,
+      "opacity": 0.86,
       "shadow": {
         "kind": "layer-color",
-        "opacity": 0.08
+        "opacity": 0.035
       },
       "translucency": {
         "enabled": true,
-        "value": 0.45
-      }
+        "value": 0.68
+      },
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.44,
+        "strength": 0.54
+      },
+      "blur-material": 0.025
     },
     {
       "name": "Apricot",
@@ -157,15 +187,21 @@
           }
         }
       ],
-      "opacity": 0.68,
+      "opacity": 0.86,
       "shadow": {
         "kind": "layer-color",
-        "opacity": 0.08
+        "opacity": 0.035
       },
       "translucency": {
         "enabled": true,
-        "value": 0.45
-      }
+        "value": 0.68
+      },
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.44,
+        "strength": 0.54
+      },
+      "blur-material": 0.025
     },
     {
       "name": "Blue",
@@ -183,15 +219,21 @@
           }
         }
       ],
-      "opacity": 0.68,
+      "opacity": 0.86,
       "shadow": {
         "kind": "layer-color",
-        "opacity": 0.08
+        "opacity": 0.035
       },
       "translucency": {
         "enabled": true,
-        "value": 0.45
-      }
+        "value": 0.68
+      },
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.44,
+        "strength": 0.54
+      },
+      "blur-material": 0.025
     },
     {
       "name": "Coral",
@@ -209,18 +251,27 @@
           }
         }
       ],
-      "opacity": 0.68,
+      "opacity": 0.86,
       "shadow": {
         "kind": "layer-color",
-        "opacity": 0.08
+        "opacity": 0.035
       },
       "translucency": {
         "enabled": true,
-        "value": 0.45
-      }
+        "value": 0.68
+      },
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.44,
+        "strength": 0.54
+      },
+      "blur-material": 0.025
     }
   ],
   "supported-platforms": {
     "squares": "shared"
-  }
+  },
+  "features": [
+    "refractivity"
+  ]
 }
