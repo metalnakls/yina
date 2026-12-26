@@ -2074,7 +2074,8 @@ class MPVController: NSObject {
   private func setOptionFloat(_ name: String, _ value: Float, level: Logger.Level = .debug,
                               verboseIfDefault: Bool = false) -> Int32 {
     let levelToUse: Logger.Level = {
-      guard verboseIfDefault, let defaultValue = MPVOptionDefaults.shared.getDouble(name),
+      guard verboseIfDefault, Logger.isEmitting(level),
+            let defaultValue = MPVOptionDefaults.shared.getDouble(name),
             abs(Double(value).distance(to: defaultValue)) <= Double.leastNonzeroMagnitude else {
         return level
       }
@@ -2087,7 +2088,7 @@ class MPVController: NSObject {
 
   private func setOptionInt(_ name: String, _ value: Int, level: Logger.Level = .debug,
                             verboseIfDefault: Bool = false) -> Int32 {
-    let levelToUse: Logger.Level = verboseIfDefault &&
+    let levelToUse: Logger.Level = verboseIfDefault && Logger.isEmitting(level) &&
       MPVOptionDefaults.shared.getInt(name) == value ? .verbose  : level
     log("Set option: \(name)=\(value)", level: levelToUse)
     var data = Int64(value)
@@ -2097,7 +2098,7 @@ class MPVController: NSObject {
   @discardableResult
   private func setOptionString(_ name: String, _ value: String, level: Logger.Level = .debug,
                                verboseIfDefault: Bool = false) -> Int32 {
-    let levelToUse: Logger.Level = verboseIfDefault &&
+    let levelToUse: Logger.Level = verboseIfDefault && Logger.isEmitting(level) &&
       MPVOptionDefaults.shared.getString(name) == value ? .verbose  : level
     log("Set option: \(name)=\(value)", level: levelToUse)
     return mpv_set_option_string(mpv, name, value)
@@ -2111,7 +2112,8 @@ class MPVController: NSObject {
       // The default value for options of type color is currently returned by mpv in the alternative
       // string format that specifies component values in hex. Must convert to the form that uses
       // floating point to be able to compare the strings.
-      guard verboseIfDefault, let defaultValue = MPVOptionDefaults.shared.getString(name),
+      guard verboseIfDefault, Logger.isEmitting(level),
+            let defaultValue = MPVOptionDefaults.shared.getString(name),
             hexColorToFloat(defaultValue) == value else {
         return level
       }

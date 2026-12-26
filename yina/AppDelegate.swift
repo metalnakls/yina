@@ -219,32 +219,34 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     // Start the log file by logging the version of YINA producing the log file.
     let (version, build) = InfoDictionary.shared.version
-    let type = InfoDictionary.shared.buildTypeIdentifier
-    Logger.log("yina \(version) Build \(build)" + (type == nil ? "" : " " + type!))
+    if Logger.isEmitting(.debug) {
+      let type = InfoDictionary.shared.buildTypeIdentifier
+      Logger.log("yina \(version) Build \(build)" + (type == nil ? "" : " " + type!))
 
-    // The copyright is used in the Finder "Get Info" window which is a narrow window so the
-    // copyright consists of multiple lines.
-    let copyright = InfoDictionary.shared.copyright
-    copyright.enumerateLines { line, _ in
-      Logger.log(line)
+      // The copyright is used in the Finder "Get Info" window which is a narrow window so the
+      // copyright consists of multiple lines.
+      let copyright = InfoDictionary.shared.copyright
+      copyright.enumerateLines { line, _ in
+        Logger.log(line)
+      }
+
+      // The first player logs libmpv versions once its engine is ready.
+      Logger.log("FFmpeg \(String(cString: av_version_info()))")
+      // FFmpeg libraries and their versions in alphabetical order.
+      let libraries: [(name: String, version: UInt32)] = [("libavcodec", avcodec_version()), ("libavformat", avformat_version()), ("libavutil", avutil_version()), ("libswscale", swscale_version())]
+      for library in libraries {
+        // The version of FFmpeg libraries is encoded into an unsigned integer in a proprietary
+        // format which needs to be decoded into a string for display.
+        Logger.log("  \(library.name) \(AppDelegate.versionAsString(library.version))")
+      }
+
+      logBuildDetails()
+      logPlatformDetails()
+      logScreenDetails()
+      Preference.logSettings()
+
+      Logger.log("App will launch")
     }
-
-    // The first player logs libmpv versions once its engine is ready.
-    Logger.log("FFmpeg \(String(cString: av_version_info()))")
-    // FFmpeg libraries and their versions in alphabetical order.
-    let libraries: [(name: String, version: UInt32)] = [("libavcodec", avcodec_version()), ("libavformat", avformat_version()), ("libavutil", avutil_version()), ("libswscale", swscale_version())]
-    for library in libraries {
-      // The version of FFmpeg libraries is encoded into an unsigned integer in a proprietary
-      // format which needs to be decoded into a string for display.
-      Logger.log("  \(library.name) \(AppDelegate.versionAsString(library.version))")
-    }
-
-    logBuildDetails()
-    logPlatformDetails()
-    logScreenDetails()
-    Preference.logSettings()
-
-    Logger.log("App will launch")
 
     // Start asynchronously gathering and caching information about the hardware decoding
     // capabilities of this Mac.

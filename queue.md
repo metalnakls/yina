@@ -50,3 +50,4 @@
 - 2026-12-27 — Ignore blank bindings and count UTF-8 bytes in filter values (IINA #6665, #6666).
 - 2026-12-27 — Check HDR screenshot tags on SDR, cursor hiding after Command-scroll, saved HTTP account updates and the playlist save alert (IINA #6718, #6762, #6669, #6674).
 - 2026-12-27 — Measure isolated yina 12 startup. Empty Welcome took 2.0 s, four uncached previews 3.9 s and advancing local playback 5.8–11.3 s in separate launches.
+- 2026-12-27 — Skip display inspection, option comparison and mpv version lookups when their diagnostic logs are off.

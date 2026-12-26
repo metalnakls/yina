@@ -23,6 +23,7 @@ class DisplayController {
   ///
   /// The details of any newly discovered displays will be logged.
   func addNewDisplays() {
+    guard Logger.isEmitting(.debug) else { return }
     // Get the number of displays.
     var maxDisplays: CGDisplayCount = 0
     var result = CGGetOnlineDisplayList(0, nil, &maxDisplays)

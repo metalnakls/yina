@@ -916,7 +916,7 @@ class PlayerCore: NSObject {
 
     mpv.whenReady { [weak self] ready in
       guard ready, let self else { return }
-      if self.playerNumber == 0 {
+      if self.playerNumber == 0, Logger.isEmitting(.debug) {
         MPVOptionDefaults.shared.getVersions { mpvVersion, libassVersion in
           Logger.log(mpvVersion ?? "Unable to obtain mpv version number")
           Logger.log("libass \(libassVersion ?? "Unable to obtain libass version number")")
