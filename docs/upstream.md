@@ -24,7 +24,7 @@ Reviewed against IINA `develop` at [8f92756a](https://github.com/iina/iina/commi
 | [#6758](https://github.com/iina/iina/pull/6758) | Adapt Ryan Whitney’s scripting dictionary to yina’s playback queue and video windows. Omit music mode. |
 | [#6676](https://github.com/iina/iina/pull/6676), [#6354](https://github.com/iina/iina/pull/6354), [#6763](https://github.com/iina/iina/pull/6763) | Resolve repeated query keys, scope approved options to one file and exclude TLS, cookie and arbitrary header overrides. Use `yina://` in the extensions. |
 
-Deferred for separate review in [queue.md](../queue.md) are blank bindings and filter byte counts (#6665, #6666), HDR screenshot tags (#6718), cursor hiding (#6762), HTTP account updates (#6669) and the playlist alert (#6674).
+Further adaptations on `meh` cover blank actions in the shortcut list and player (#6665), UTF-8 filter lengths (#6666) and playlist save errors (#6674). mpv tags screenshots independently of the display, with software capture for all Metal formats (#6718). The player hides the cursor after Command-scroll settles (#6762). Keychain updates match the saved account, label, host and port (#6669).
 
 ## Adopted for the pre-Swift branch
 

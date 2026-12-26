@@ -402,7 +402,6 @@ class VideoView: NSView {
     setRenderFlag(MPVOption.GPURendererOptions.inverseToneMapping, false)
     setRenderString(MPVOption.GPURendererOptions.targetTrc, "auto")
     setRenderString(MPVOption.GPURendererOptions.targetPrim, "auto")
-    setRenderFlag(MPVOption.Screenshot.screenshotTagColorspace, false)
 #else
     let sdrColorSpace = screenColorSpace?.cgColorSpace ?? VideoView.SRGB
     if videoLayer.colorspace != sdrColorSpace {
@@ -416,7 +415,6 @@ class VideoView: NSView {
       videoLayer.wantsExtendedDynamicRangeContent = false
       setRenderString(MPVOption.GPURendererOptions.targetTrc, "auto")
       setRenderString(MPVOption.GPURendererOptions.targetPrim, "auto")
-      setRenderFlag(MPVOption.Screenshot.screenshotTagColorspace, false)
     }
 #endif
   }
@@ -638,7 +636,6 @@ extension VideoView {
     setRenderString(MPVOption.GPURendererOptions.targetPrim, primaries)
     setRenderString(MPVOption.GPURendererOptions.targetTrc, "pq")
 #endif
-    setRenderFlag(MPVOption.Screenshot.screenshotTagColorspace, true)
   }
 
 #if IINA_ENABLE_METAL_RENDERER
@@ -654,7 +651,6 @@ extension VideoView {
     setRenderString(MPVOption.GPURendererOptions.targetColorspaceHintMode, "target")
     setRenderString(MPVOption.GPURendererOptions.targetPrim, "display-p3")
     setRenderString(MPVOption.GPURendererOptions.targetTrc, "pq")
-    setRenderFlag(MPVOption.Screenshot.screenshotTagColorspace, true)
   }
 #endif
 

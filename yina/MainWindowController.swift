@@ -93,6 +93,7 @@ class MainWindowController: PlayerWindowController {
 
   /** For auto hiding UI after a timeout. */
   var hideControlTimer: Timer?
+  private var scrollCursorTimer: Timer?
 
   /** For blacking out other screens. */
   var screens: [NSScreen] = []
@@ -1438,6 +1439,26 @@ class MainWindowController: PlayerWindowController {
     NSCursor.setHiddenUntilMouseMoves(true)
   }
 
+  // AppKit reveals the cursor on every wheel event. Hide it once after the last
+  // event, including momentum after Command is released, to avoid flickering.
+  private func hideCursorAfterScroll() {
+    guard animationState == .hidden || animationState == .willHide else { return }
+    let delay: TimeInterval = 0.2
+    if let scrollCursorTimer {
+      scrollCursorTimer.fireDate = Date(timeIntervalSinceNow: delay)
+      return
+    }
+    scrollCursorTimer = Timer.scheduledTimerInCommonMode(withTimeInterval: delay, repeats: false) { [weak self] _ in
+      guard let self else { return }
+      self.scrollCursorTimer = nil
+      guard !self.isRetired, self.window?.isKeyWindow == true, self.isMouseInWindow,
+            self.animationState == .hidden || self.animationState == .willHide,
+            self.pipStatus == .notInPIP, !self.interactiveMode.isActive, !self.liveText.isActive,
+            self.sidebars.resizingSidebarSide == nil else { return }
+      NSCursor.setHiddenUntilMouseMoves(true)
+    }
+  }
+
   override func mouseDown(with event: NSEvent) {
     if Logger.isEmitting(.verbose) {
       log("MainWindow mouseDown @ \(event.locationInWindow)", level: .verbose)
@@ -1569,6 +1590,7 @@ class MainWindowController: PlayerWindowController {
 
   override func scrollWheel(with event: NSEvent) {
     if !event.modifierFlags.contains(.command) {
+      if scrollCursorTimer != nil && !event.momentumPhase.isEmpty { hideCursorAfterScroll() }
       super.scrollWheel(with: event) // Reset scroll direction when Command is released.
       return
     }
@@ -1603,6 +1625,7 @@ class MainWindowController: PlayerWindowController {
     guard !event.inAnyOf(sidebars.mouseActionDisabledViews + [titleBarView])
                || volumeOverride else { return }
 
+    hideCursorAfterScroll()
     super.scrollWheel(with: event)
 
     volumeOverride = false

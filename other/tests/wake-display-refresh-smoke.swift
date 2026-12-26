@@ -167,6 +167,8 @@ final class VideoView {
     policyView.window!.screen!.maximumPotentialExtendedDynamicRangeColorComponentValue = 1
     apply(hdr)
     precondition(policyView.player.info.sourceIsHDR && !policyView.player.info.hdrAvailable)
+    precondition(policyEngine.writes[MPVOption.Screenshot.screenshotTagColorspace] == nil,
+                 "Switching displays must leave screenshot color tagging to mpv")
     view.window!.screen!.displayId = 2
     let displayStart = ProcessInfo.processInfo.systemUptime
     view.updateDisplayLink()

@@ -33,8 +33,7 @@ class KeyBindingTranslator {
 
   static func readableCommand(fromAction action: [String], isYINACommand: Bool = false) -> String {
     var commands = action.filter { !KeyBindingTranslator.UnsupportedCmdPrefix.contains($0) }
-    // Command
-    let cmd = commands[0]
+    guard let cmd = commands.first else { return action.joined(separator: " ") }
 
     // If is YINA command
     if isYINACommand {
