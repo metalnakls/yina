@@ -12,7 +12,6 @@
 
 ## Queue
 - 2026-12-27 — Adjust the OSC chapter marker colors and draw the vertical lines behind the playback thumb.
-- 2026-12-27 — Install the approved rear-card blur in local yina 12 once yina is closed
 - 2026-12-27 — Publish yina 12 and verify the archive and both Sparkle feeds
 
 ## Completed
@@ -43,3 +42,4 @@
 - 2026-12-27 — Install the approved ambient prism light, animated resume position and player brightness in local yina 12 when closed.
 - 2026-12-27 — Smooth out drag stutter and restore independent spring motion on Welcome cards
 - 2026-12-27 — Improve low-resolution blur on the back cards, especially the titles.
+- 2026-12-27 — Install the approved rear-card blur in local yina 12 once yina is closed
