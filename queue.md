@@ -5,6 +5,8 @@
 - 2026-12-27 — Profile time to the first presented card and video frame separately from startup, disk writes and playback position.
 
 ## Queue
+- 2026-12-27 — Trace launch to the first presented video frame
+- 2026-12-27 — Restore clear play glass and shorten its exit
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -49,3 +51,4 @@
 - 2026-12-27 — Time the signed build with four generated shows. The window fitted the cards at 0.67 s with cached artwork and 1.24 s without it. Local playback advanced at 2.76 s.
 - 2026-12-27 — Install the approved Welcome and player changes once yina is closed.
 - 2026-12-27 — Skip unused launch diagnostics and remeasure the signed local build.
+- 2026-12-27 — Open the four-card preview with replayable artwork loading.
