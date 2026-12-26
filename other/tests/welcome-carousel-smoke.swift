@@ -1,0 +1,108 @@
+// Run from the checkout root. No window, media open or changes to saved history.
+import Cocoa
+import Metal
+
+@main struct WelcomeCarouselSmoke {
+  @MainActor static func main() throws {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    let args = CommandLine.arguments
+    let shader = args.firstIndex(of: "--shader").map { args[$0 + 1] } ?? "yina/ShowCarousel.metal"
+    let source = URL(fileURLWithPath: shader)
+    guard let renderer = try ShowCarouselRenderer(source: source) else { fatalError("Metal unavailable") }
+    var shows: [ShowFolder]
+    let cache: URL?
+    if let option = args.firstIndex(of: "--saved") {
+      let defaults = UserDefaults(suiteName: args[option + 1])!
+      shows = ShowFolderSnapshotStore.loadCards(defaults: defaults)
+      cache = URL(fileURLWithPath: args[option + 2], isDirectory: true)
+    } else {
+      cache = nil
+      shows = (0..<9).map { i in
+        let folder = URL(fileURLWithPath: "/fixtures/Show-\(i)", isDirectory: true)
+        return ShowFolder(folderURL: folder, primaryTitle: "Show \(i)", resumeURL: folder.appendingPathComponent("S01E01.mkv"),
+                          secondaryTitle: "S01E01", lastPlayedAt: Date(), position: Double(i + 1) * 90,
+                          duration: 900, thumbnailCacheName: "fixture")
+      }
+    }
+    precondition(!shows.isEmpty)
+    var metrics = Array(repeating: ShowFolderCardMetrics.standard, count: shows.count)
+    var images = try shows.enumerated().map { index, show -> ShowCarouselRenderer.Artwork? in
+      guard let cache else { return nil }
+      let key = "welcome-artwork-960-" + show.thumbnailCacheName
+      guard !key.contains("/") else { return nil }
+      let data = try Data(contentsOf: cache.appendingPathComponent(key))
+      let start = data.first == 4 ? 37 : 33
+      guard data.count > start, let image = NSImage(data: data.dropFirst(start)),
+            let frame = ShowFolderCardArtwork.make(from: image) else { fatalError("No cached frame") }
+      metrics[index] = ShowFolderCardMetrics(image: frame.image)
+      return renderer.artwork(frame.image)
+    }
+    let size = ShowFolderShelfView.preferredSize
+    let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm,
+      width: Int(size.width * 2), height: Int(size.height * 2), mipmapped: false)
+    desc.usage = .renderTarget
+    desc.storageMode = .shared
+    let target = renderer.device.makeTexture(descriptor: desc)!
+    var labels = zip(shows, metrics).map { renderer.labels(for: $0, metrics: $1)! }
+    var motion = ShowCarouselMotion()
+    func capture(_ path: String?) {
+      let hover = args.contains("--hover")
+      let poses = ShowCarouselLayout.poses(count: shows.count, size: size, motion: motion,
+                                          pointer: [0.39, 0.295], attention: hover ? 1 : 0, time: 0, reduced: false,
+                                          metrics: { metrics[$0] })
+      let draws = poses.map { pose in
+        ShowCarouselRenderer.Draw(pose: pose, labels: labels[pose.index], image: images[pose.index],
+          previous: nil, blend: 1, progress: pose.metrics.progressTip(for: shows[pose.index]),
+          play: hover && pose.index == motion.selectedIndex(count: shows.count) ? 1 : 0)
+      }
+      let frame = renderer.encode(draws, size: size, into: target)!
+      frame.commit()
+      frame.waitUntilCompleted()
+      precondition(frame.status == .completed, "\(String(describing: frame.error))")
+      let bitmap = CGContext(data: nil, width: target.width, height: target.height, bitsPerComponent: 8,
+        bytesPerRow: target.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)!
+      target.getBytes(bitmap.data!, bytesPerRow: bitmap.bytesPerRow,
+                      from: MTLRegionMake2D(0, 0, target.width, target.height), mipmapLevel: 0)
+      if let path {
+        let png = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, "public.png" as CFString, 1, nil)!
+        CGImageDestinationAddImage(png, bitmap.makeImage()!, nil)
+        precondition(CGImageDestinationFinalize(png))
+      }
+      let bytes = bitmap.data!.assumingMemoryBound(to: UInt8.self)
+      precondition(bytes[3] == 0)
+      for pose in poses where pose.alpha > 0.99 {
+        let center = pose.project(.zero)
+        let pixel = Int(center.y * 2) * bitmap.bytesPerRow + Int(center.x * 2) * 4
+        precondition(pose.contains(center) && bytes[pixel + 3] == 255, "Background leaks through a card")
+      }
+      print("Rendered \(shows.count) show cards with \(images.compactMap { $0 }.count) frames")
+    }
+    capture(args.firstIndex(of: "--render").map { args[$0 + 1] })
+    if let option = args.firstIndex(of: "--sample-sheet") {
+      let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: args[option+1]) as CFURL, nil)!
+      let sheet = CGImageSourceCreateImageAtIndex(source, 0, nil)!
+      let width = sheet.width / 3, height = sheet.height / 3
+      let titles = ["Night Shift", "The Ascent", "Roma", "Apex", "Company", "Below", "Wild Isles", "After Hours", "North Sea"]
+      for i in 0..<max(0, 9 - shows.count) {
+        let area = CGRect(x: (i % 3) * width + 2, y: (i / 3) * height + 2, width: width - 4, height: height - 4)
+        let folder = URL(fileURLWithPath: "/fixtures/\(i)", isDirectory: true)
+        let show = ShowFolder(folderURL: folder, primaryTitle: titles[i], resumeURL: folder.appendingPathComponent("S02E03.mkv"),
+                              secondaryTitle: "S02E03", lastPlayedAt: Date(), position: Double(i + 2) * 87,
+                              duration: 720, thumbnailCacheName: "fixture")
+        shows.append(show)
+        let ratios: [CGFloat] = [9.0 / 16, 16.0 / 9, 1, 2.39, 4.0 / 3]
+        let aspect = ratios[i % ratios.count]
+        let w = min(area.width, area.height * aspect), h = min(area.height, area.width / aspect)
+        let crop = CGRect(x: area.midX - w / 2, y: area.midY - h / 2, width: w, height: h)
+        let source = sheet.cropping(to: crop)!
+        let shape = ShowFolderCardMetrics(image: source)
+        images.append(renderer.artwork(source))
+        metrics.append(shape)
+        labels.append(renderer.labels(for: show, metrics: shape)!)
+      }
+      motion.reset(to: 5)
+      capture(args[option+2])
+    }
+  }
+}

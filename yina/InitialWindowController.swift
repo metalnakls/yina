@@ -7,23 +7,18 @@
 //
 
 import Cocoa
-import SwiftUI
-import UniformTypeIdentifiers
+
+// The cards provide the window's only visible edges. Keep keyboard navigation
+// and the standard close action available on this transparent window.
+private final class WelcomeWindow: CommonWindow {
+  override var canBecomeKey: Bool { true }
+  override var canBecomeMain: Bool { true }
+  override func performClose(_ sender: Any?) { close() }
+}
 
 class InitialWindowController: NSWindowController {
 
   private static let maximumShowFolderCount = 20
-  private static let maximumRecentDocumentCount = 20
-  private static let recentListWidth: CGFloat = 400
-  private static let maximumRecentWindowHeight: CGFloat = 560
-  private static let minimumVisibleRecentRows = 4
-  private static let recentListBottomInset: CGFloat = 16
-
-  private struct RecentDocument {
-    let url: URL
-    var isAvailable: Bool
-    var history: PlaybackHistory? = nil
-  }
 
   // No playback engine is needed while browsing. Reuse the same reservation
   // for rapid clicks until this presentation of Welcome closes.
@@ -38,18 +33,15 @@ class InitialWindowController: NSWindowController {
 
   var loaded = false
 
-  private let recentListModel = WelcomeRecentsModel()
-  private var recentListHost: NSHostingView<WelcomeRecentsView>?
-  private let visualEffectView = NSVisualEffectView()
-  private let cardEdgeAccessory = NSTitlebarAccessoryViewController()
   private let mainView = InitialWindowContentView()
-  private let emptyStateView = NSStackView()
+  private let emptyState = NSGlassEffectView()
+  private let showFolderShelf = ShowFolderShelfView(frame: .zero)
+  private var isShowingWelcome = false
 
   private let observedPrefKeys: [Preference.Key] = [.themeMaterial]
   private let historyQueue = DispatchQueue(label: "YINAWelcomeHistory", qos: .userInitiated)
   private let availabilityQueue = DispatchQueue(label: "YINAInitialWindowAvailability", qos: .utility)
   private let artworkQueue = DispatchQueue(label: "YINAInitialWindowArtwork", qos: .utility)
-  private let recentDocumentsQueue = DispatchQueue(label: "YINAInitialWindowRecents", qos: .utility)
   private let mediaOpenQueue: OperationQueue = {
     let queue = OperationQueue()
     queue.name = "YINAWelcomeMediaOpen"
@@ -59,27 +51,12 @@ class InitialWindowController: NSWindowController {
   }()
   private var openRequestGeneration = 0
   private var pendingMediaPreparationToken: UInt64?
-  private let iconQueue = DispatchQueue(label: "YINAInitialWindowIcons", qos: .utility)
-  private var pendingIconExtensions = Set<String>()
   private let coordinator = WelcomeWindowCoordinator()
   private let folderClassificationCache = WelcomeFolderClassificationCache()
-  private var isCheckingAvailability = false
-  private var isRecentListKeyboardActive = false
-  private let showFolderShelf = ShowFolderShelfView()
-  private var shelfWindow: NSWindow?
-  private var isShowingWelcome = false
-  private var mainViewHeightConstraint: NSLayoutConstraint?
-  private var recentScrollOffset: CGFloat = 0
-  private var recentContentHeight: CGFloat?
-  private var recentNativeOffset: CGFloat?
-  private var recentResizePending = false
-  private var isResizingRecentWindow = false
-  private var recentLayoutRevision = 0
   private var showFolders: [ShowFolder] = []
   private var showFolderGeneration: Int?
   private var episodeHistory: [URL: PlaybackHistory] = [:]
   private var pendingShowFolderResume: String?
-  private var documentIconCache: [String: NSImage] = [:]
   private typealias CachedShowArtwork = (position: Double?, artwork: ShowFolderCardArtwork)
   private var showFolderArtworkCache: [URL: CachedShowArtwork] = [:]
   private var artworkRequests: [String: WelcomeArtworkRequest] = [:]
@@ -99,21 +76,14 @@ class InitialWindowController: NSWindowController {
     }
   }
 
-  private var recentDocuments: [RecentDocument] = []
-  private var watchingRooms: [SharedShowLAN.Room] = []
-  private var joiningRoomID: UUID?
-  private var joinStatus: String?
-
-  private static func watchingIdentity(_ room: SharedShowLAN.Room) -> String {
-    "shared-room:\(room.id.uuidString)"
-  }
-
   init() {
-    let window = CommonWindow(contentRect: NSRect(x: 0, y: 0, width: Self.recentListWidth,
-                                                  height: Self.maximumRecentWindowHeight),
-                              styleMask: [.titled, .closable, .fullSizeContentView],
-                              backing: .buffered,
-                              defer: false)
+    let window = WelcomeWindow(contentRect: NSRect(origin: .zero, size: ShowFolderShelfView.preferredSize),
+                               styleMask: .borderless, backing: .buffered, defer: false)
+    window.isOpaque = false
+    window.backgroundColor = .clear
+    window.hasShadow = false
+    window.acceptsMouseMovedEvents = true
+    window.isMovableByWindowBackground = true
     window.contentView = mainView
     super.init(window: window)
     configureWelcomeWindow()
@@ -121,14 +91,6 @@ class InitialWindowController: NSWindowController {
 
   required init?(coder: NSCoder) {
     fatalError("init(coder:) has not been implemented")
-  }
-
-  private func documentIdentity(_ url: URL) -> String {
-    url.isFileURL ? url.path : url.absoluteString
-  }
-
-  private static func isDocumentAvailable(_ url: URL) -> Bool {
-    !url.isFileURL || FileManager.default.fileExists(atPath: url.path)
   }
 
   private static func nonShowContainerPaths() -> Set<String> {
@@ -144,75 +106,14 @@ class InitialWindowController: NSWindowController {
     return paths
   }
 
-  private static func folderContainsMultiplePlayableFiles(_ folderURL: URL,
-                                                          playableExtensions: Set<String>) -> Bool {
-    guard let contents = try? FileManager.default.contentsOfDirectory(
-      at: folderURL,
-      includingPropertiesForKeys: [.isDirectoryKey],
-      options: [.skipsHiddenFiles]) else { return false }
-    var playableCount = 0
-    for url in contents where playableExtensions.contains(url.pathExtension.lowercased()) && !url.isExistingDirectory {
-      playableCount += 1
-      if playableCount == 2 { return true }
-    }
-    return false
-  }
-
-  private static func folderHasYINAMetadata(_ folderURL: URL) -> Bool {
-    FileManager.default.fileExists(atPath: folderURL.appendingPathComponent(".yina.json").path)
-  }
-
-  private func makeRecentDocumentsList(excludingFolderPaths: Set<String>,
-                                       excludingDocumentIdentities: Set<String>,
-                                       appKitRecents: [URL]) -> [RecentDocument] {
-    let now = Date()
-    let cutoffDate = now.addingTimeInterval(-ShowFolder.inactivityInterval)
-    let dismissed = WelcomeRecentDismissals.dates
-    var seen = Set<String>()
-    var urls: [URL] = []
-    var snapshots: [URL: PlaybackHistory] = [:]
-
-    func append(_ url: URL, playedAt: Date? = nil) {
-      guard urls.count < Self.maximumRecentDocumentCount else { return }
-      let identity = documentIdentity(url)
-      if let date = dismissed[identity] {
-        guard let playedAt, playedAt > date else { return }
-      }
-      if url.isFileURL,
-         excludingFolderPaths.contains(url.deletingLastPathComponent().standardizedFileURL.path) {
-        return
-      }
-      guard !excludingDocumentIdentities.contains(identity), seen.insert(identity).inserted else { return }
-      urls.append(url)
-    }
-
-    if Preference.bool(for: .recordRecentFiles) {
-      // History is newest first. Detach only candidates needed to fill the list.
-      for entry in HistoryController.shared.history where entry.addedDate >= cutoffDate {
-        let snapshot = entry.detachedCopy()
-        let url = snapshot.resolvedURL()
-        let previousCount = urls.count
-        append(url, playedAt: entry.addedDate)
-        if urls.count > previousCount { snapshots[url] = snapshot }
-        if urls.count == Self.maximumRecentDocumentCount { break }
-      }
-    } else {
-      for url in appKitRecents {
-        append(url)
-        if urls.count == Self.maximumRecentDocumentCount { break }
-      }
-    }
-
-    return urls.map { url in
-      RecentDocument(url: url, isAvailable: Self.isDocumentAvailable(url), history: snapshots[url])
-    }
-  }
-
   private func configureWelcomeWindow() {
     loaded = true
-    configureWindowAppearance()
-    configureCenteredLayout()
-    configureShelfWindow()
+    mainView.registerForDraggedTypes([.nsFilenames, .nsURL, .string])
+    mainView.wantsLayer = true
+    showFolderShelf.autoresizingMask = [.width, .height]
+    showFolderShelf.frame = mainView.bounds
+    showFolderShelf.isHidden = true
+    mainView.addSubview(showFolderShelf)
     configureEmptyState()
 
     setMaterial(Preference.enum(for: .themeMaterial))
@@ -222,135 +123,14 @@ class InitialWindowController: NSWindowController {
     }
     NotificationCenter.default.addObserver(self, selector: #selector(historyDidUpdate),
                                            name: .yinaHistoryUpdated, object: nil)
-    NotificationCenter.default.addObserver(self, selector: #selector(showExtensionsDidChange),
-                                           name: Preference.showExtensionsDidChange, object: nil)
-    NotificationCenter.default.addObserver(self, selector: #selector(welcomeWindowMoved),
-                                           name: NSWindow.didMoveNotification, object: window)
+    NotificationCenter.default.addObserver(self, selector: #selector(updateShelfWindowVisibility),
+                                           name: NSWindow.didChangeOcclusionStateNotification, object: window)
     NotificationCenter.default.addObserver(self, selector: #selector(initialWindowWillClose),
                                            name: NSWindow.willCloseNotification, object: window)
-    NotificationCenter.default.addObserver(self, selector: #selector(welcomeDidBecomeActive),
-                                           name: NSApplication.didBecomeActiveNotification, object: nil)
     NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(availabilityDidChange),
                                                       name: NSWorkspace.didMountNotification, object: nil)
     NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(availabilityDidChange),
                                                       name: NSWorkspace.didUnmountNotification, object: nil)
-    if AppEnvironment.sharedShowEnabled {
-      NotificationCenter.default.addObserver(self, selector: #selector(sharedRoomsDidChange),
-                                             name: .yinaSharedRoomsChanged, object: nil)
-      NotificationCenter.default.addObserver(self, selector: #selector(sharedShowDidChange),
-                                             name: .yinaSharedShowChanged, object: nil)
-    }
-  }
-
-
-
-  private func configureWindowAppearance() {
-    guard let window else { return }
-    window.styleMask.insert(.fullSizeContentView)
-    window.titlebarAppearsTransparent = true
-    window.titlebarSeparatorStyle = .none
-    window.titleVisibility = .hidden
-    cardEdgeAccessory.layoutAttribute = .bottom
-    cardEdgeAccessory.automaticallyAdjustsSize = false
-    cardEdgeAccessory.preferredScrollEdgeEffectStyle = .soft
-    cardEdgeAccessory.view = NSView(frame: .zero)
-    cardEdgeAccessory.isHidden = true
-    window.addTitlebarAccessoryViewController(cardEdgeAccessory)
-    window.isMovableByWindowBackground = true
-    window.isReleasedWhenClosed = false
-    window.autorecalculatesKeyViewLoop = true
-    window.contentView?.registerForDraggedTypes([.nsFilenames, .nsURL, .string])
-    mainView.translatesAutoresizingMaskIntoConstraints = false
-    mainView.wantsLayer = true
-
-  }
-
-  private func configureCenteredLayout() {
-    guard let window else { return }
-
-    window.standardWindowButton(.closeButton)?.isHidden = true
-    window.standardWindowButton(.miniaturizeButton)?.isHidden = true
-    window.standardWindowButton(.zoomButton)?.isHidden = true
-
-    visualEffectView.translatesAutoresizingMaskIntoConstraints = false
-    visualEffectView.material = .underWindowBackground
-    visualEffectView.blendingMode = .behindWindow
-    visualEffectView.state = .active
-    mainView.addSubview(visualEffectView)
-
-    recentListModel.open = { [weak self] identity in
-      guard let self else { return }
-      if AppEnvironment.sharedShowEnabled, let room = self.watchingRooms.first(where: { Self.watchingIdentity($0) == identity }) {
-        let player = self.playerForOpen()
-        guard SharedShowLAN.shared.join(room, player: player) else {
-          self.joiningRoomID = nil
-          self.joinStatus = "Room no longer available"
-          self.publishWatchingRooms()
-          self.publishJoinStatus()
-          return
-        }
-        self.joiningRoomID = room.id
-        self.joinStatus = player.sharedShow?.watchStatus ?? "Connecting to \(room.hostName)"
-        self.publishJoinStatus()
-        return
-      }
-      guard let row = self.recentDocuments.firstIndex(where: { self.documentIdentity($0.url) == identity }) else { return }
-      self.openRecentItemFromTable(row)
-    }
-    recentListModel.selectionChanged = { [weak self] selection in
-      guard let self else { return }
-      self.isRecentListKeyboardActive = selection != nil
-      self.showFolderShelf.setKeyboardSelectedCard(identityPath: selection == nil ? self.showFolders.first?.identityPath : nil)
-    }
-    recentListModel.dismiss = { [weak self] id in self?.dismissRecent(id) }
-    recentListModel.scrolled = { [weak self] geometry in self?.recentListDidScroll(geometry) }
-    let recentListHost = NSHostingView(rootView: WelcomeRecentsView(model: recentListModel))
-    recentListHost.safeAreaRegions = []
-    recentListHost.translatesAutoresizingMaskIntoConstraints = false
-    recentListHost.wantsLayer = true
-    recentListHost.layer?.backgroundColor = NSColor.clear.cgColor
-    self.recentListHost = recentListHost
-    mainView.addSubview(recentListHost)
-
-    let rowHeight = CGFloat(32 + 2)
-    let initialHeight = recentTopInset +
-      rowHeight * CGFloat(Self.minimumVisibleRecentRows) + Self.recentListBottomInset
-    let heightConstraint = mainView.heightAnchor.constraint(equalToConstant: initialHeight)
-    mainViewHeightConstraint = heightConstraint
-    NSLayoutConstraint.activate([
-      mainView.widthAnchor.constraint(equalToConstant: Self.recentListWidth),
-      heightConstraint,
-      visualEffectView.leadingAnchor.constraint(equalTo: mainView.leadingAnchor),
-      visualEffectView.trailingAnchor.constraint(equalTo: mainView.trailingAnchor),
-      visualEffectView.topAnchor.constraint(equalTo: mainView.topAnchor),
-      visualEffectView.bottomAnchor.constraint(equalTo: mainView.bottomAnchor),
-      recentListHost.leadingAnchor.constraint(equalTo: mainView.leadingAnchor),
-      recentListHost.trailingAnchor.constraint(equalTo: mainView.trailingAnchor),
-      recentListHost.topAnchor.constraint(equalTo: mainView.topAnchor),
-      recentListHost.bottomAnchor.constraint(equalTo: mainView.bottomAnchor),
-    ])
-    mainView.layoutSubtreeIfNeeded()
-    updateRecentLayout(resetScrollPosition: true)
-  }
-
-  private func configureShelfWindow() {
-    guard let window else { return }
-    let shelf = ShowFolderShelfWindow(contentRect: NSRect(x: 0, y: 0,
-                                            width: ShowFolderShelfView.preferredWidth,
-                                            height: ShowFolderShelfView.height),
-                         styleMask: [.borderless], backing: .buffered, defer: false)
-    shelf.isOpaque = false
-    shelf.backgroundColor = .clear
-    shelf.hasShadow = false
-    shelf.isReleasedWhenClosed = false
-    shelf.level = window.level
-    shelf.collectionBehavior = [.transient, .auxiliary, .ignoresCycle]
-    shelf.isExcludedFromWindowsMenu = true
-    shelf.contentView = showFolderShelf
-    shelf.appearance = window.appearance
-    shelfWindow = shelf
-    window.addChildWindow(shelf, ordered: .above)
-    updateShelfWindowFrame()
   }
 
   private func configureEmptyState() {
@@ -364,28 +144,25 @@ class InitialWindowController: NSWindowController {
     title.font = .systemFont(ofSize: 22, weight: .medium)
     title.textColor = .secondaryLabelColor
     title.alignment = .center
-    emptyStateView.orientation = .vertical
-    emptyStateView.alignment = .centerX
-    emptyStateView.spacing = 16
-    emptyStateView.translatesAutoresizingMaskIntoConstraints = false
-    emptyStateView.addArrangedSubview(icon)
-    emptyStateView.addArrangedSubview(title)
-    mainView.addSubview(emptyStateView)
+    let stack = NSStackView(views: [icon, title])
+    stack.orientation = .vertical
+    stack.alignment = .centerX
+    stack.spacing = 12
+    stack.edgeInsets = NSEdgeInsets(top: 20, left: 40, bottom: 20, right: 40)
+    emptyState.contentView = stack
+    emptyState.cornerRadius = 32
+    emptyState.style = .regular
+    emptyState.translatesAutoresizingMaskIntoConstraints = false
+    emptyState.isHidden = true
+    mainView.addSubview(emptyState)
     NSLayoutConstraint.activate([
-      icon.widthAnchor.constraint(equalToConstant: 64),
-      icon.heightAnchor.constraint(equalToConstant: 64),
-      emptyStateView.centerXAnchor.constraint(equalTo: mainView.centerXAnchor),
-      emptyStateView.centerYAnchor.constraint(equalTo: mainView.centerYAnchor),
+      icon.widthAnchor.constraint(equalToConstant: 56),
+      icon.heightAnchor.constraint(equalToConstant: 56),
+      emptyState.widthAnchor.constraint(greaterThanOrEqualToConstant: ShowFolderCardMetrics.standard.size.width),
+      emptyState.heightAnchor.constraint(greaterThanOrEqualToConstant: ShowFolderCardMetrics.standard.size.height),
+      emptyState.centerXAnchor.constraint(equalTo: mainView.centerXAnchor),
+      emptyState.centerYAnchor.constraint(equalTo: mainView.centerYAnchor),
     ])
-    updateEmptyState()
-  }
-
-  private func updateEmptyState() {
-    let isEmpty = showFolders.isEmpty && recentDocuments.isEmpty && watchingRooms.isEmpty && joinStatus == nil
-    emptyStateView.isHidden = !isEmpty
-    recentListHost?.isHidden = recentDocuments.isEmpty && watchingRooms.isEmpty && joinStatus == nil
-    showFolderShelf.isHidden = showFolders.isEmpty
-    updateShelfWindowVisibility()
   }
 
   override func showWindow(_ sender: Any?) {
@@ -394,22 +171,11 @@ class InitialWindowController: NSWindowController {
       return
     }
     // A reused window must not expose its previous episode before history loads.
-    showFolders = []
     isShowingWelcome = true
-    if AppEnvironment.sharedShowEnabled {
-      joiningRoomID = nil
-      joinStatus = nil
-      publishJoinStatus()
-      SharedShowLAN.shared.startDiscovery()
-      publishWatchingRooms()
-    }
-    updateRecentLayout(resetScrollPosition: true, preserveTop: false)
+    emptyState.isHidden = true
     centerWelcomeComposition()
     super.showWindow(sender)
-    updateShelfWindowFrame()
-    if recentListModel.selection != nil { recentListModel.selection = nil }
-    isRecentListKeyboardActive = false
-    reloadData(restoringSnapshot: true)
+    reloadData()
   }
 
   @objc private func historyDidUpdate() {
@@ -419,30 +185,9 @@ class InitialWindowController: NSWindowController {
     }
   }
 
-  @objc private func sharedRoomsDidChange() {
-    guard isShowingWelcome, window?.isVisible == true else { return }
-    publishWatchingRooms()
-  }
-
-  @objc private func sharedShowDidChange(_ notification: Notification) {
-    guard isShowingWelcome, window?.isVisible == true, joiningRoomID != nil,
-          let player, (notification.object as? PlayerCore) === player else { return }
-    joinStatus = player.sharedShow?.watchStatus ?? "Watch Together ended"
-    publishJoinStatus()
-  }
-
-  @objc private func showExtensionsDidChange() {
-    publishRecentItems()
-  }
-
-  @objc private func welcomeDidBecomeActive() {
-    guard isShowingWelcome, window?.isVisible == true else { return }
-    refreshRecentDocumentAvailability()
-  }
-
   @objc private func availabilityDidChange() {
-    guard window?.isVisible == true else { return }
     folderClassificationCache.invalidate()
+    guard isShowingWelcome, window?.isVisible == true else { return }
     reloadData()
   }
 
@@ -455,7 +200,14 @@ class InitialWindowController: NSWindowController {
     pendingMediaPreparationToken = nil
     player = nil
     mediaOpenQueue.cancelAllOperations()
-    stopAvailabilityRefresh()
+    coordinator.invalidate()
+    cancelArtworkRequests()
+    showFolders = []
+    episodeHistory = [:]
+    showFolderGeneration = nil
+    showFolderShelf.isHidden = true
+    showFolderShelf.reload(shows: [], target: self, openAction: #selector(openShowFolderCard(_:)),
+                           dismissAction: #selector(dismissShowFolderCard(_:)))
   }
 
   override func close() {
@@ -466,95 +218,24 @@ class InitialWindowController: NSWindowController {
 
   private func centerWelcomeComposition() {
     guard let window, let screen = window.screen ?? NSScreen.main else { return }
-    let visibleFrame = screen.visibleFrame
-    let windowFrame = window.frame
-    let cardOverflow = showFolders.isEmpty ? 0 : ShowFolderCardView.size.height * 3 / 4
-    let lowerBound = visibleFrame.minY
-    let upperBound = max(lowerBound, visibleFrame.maxY - windowFrame.height - cardOverflow)
-    let originY = min(max(visibleFrame.midY - (windowFrame.height + cardOverflow) / 2,
-                          lowerBound), upperBound)
-    window.setFrameOrigin(NSPoint(x: visibleFrame.midX - windowFrame.width / 2, y: originY))
-    updateShelfWindowFrame()
+    let rect = screen.visibleFrame
+    let size = ShowFolderShelfView.preferredSize
+    let fit = min(1, rect.width / size.width, rect.height / size.height)
+    window.setFrame(NSRect(x: rect.midX - size.width * fit / 2, y: rect.midY - size.height * fit / 2,
+                           width: size.width * fit, height: size.height * fit).integral, display: false)
   }
 
-  @objc private func welcomeWindowMoved(_ notification: Notification) {
-    updateShelfWindowFrame()
+  @objc private func updateShelfWindowVisibility() {
+    let visible = isShowingWelcome && window?.isVisible == true && !showFolders.isEmpty
+      && window?.occlusionState.contains(.visible) == true
+    showFolderShelf.setPresented(visible)
   }
 
-  private func updateShelfWindowFrame() {
-    guard let parentWindow = window, let shelfWindow else { return }
-    guard !showFolders.isEmpty else {
-      updateShelfWindowVisibility()
-      return
-    }
-
-    let screen = parentWindow.screen ?? NSScreen.main
-    let width = min(ShowFolderShelfView.preferredWidth, screen?.visibleFrame.width ?? ShowFolderShelfView.preferredWidth)
-    let parentFrame = parentWindow.frame
-    let frame = NSRect(x: parentFrame.midX - width / 2,
-                       y: parentFrame.maxY - ShowFolderShelfView.windowOverlap,
-                       width: width,
-                       height: ShowFolderShelfView.height)
-    if shelfWindow.frame != frame { shelfWindow.setFrame(frame, display: false) }
-    showFolderShelf.needsLayout = true
-    showFolderShelf.layoutSubtreeIfNeeded()
-    updateShelfWindowVisibility()
-  }
-
-  private func updateShelfWindowVisibility() {
-    guard let shelfWindow else { return }
-    let shouldShow = isShowingWelcome && window?.isVisible == true && !showFolders.isEmpty
-    shelfWindow.alphaValue = shouldShow ? 1 : 0
-    shelfWindow.ignoresMouseEvents = !shouldShow
-    if shouldShow {
-      if shelfWindow.parent !== window { window?.addChildWindow(shelfWindow, ordered: .above) }
-      if !shelfWindow.isVisible { shelfWindow.orderFront(nil) }
-    } else {
-      // A child can be reordered by AppKit after orderOut during a Space transition.
-      // Detach it as well, and prevent late artwork/layout replies from reattaching it.
-      shelfWindow.parent?.removeChildWindow(shelfWindow)
-      shelfWindow.orderOut(nil)
-    }
-  }
-
-  private func stopAvailabilityRefresh() {
+  private func reloadData() {
     coordinator.invalidate()
-    cancelArtworkRequests()
-  }
-
-  private func refreshRecentDocumentAvailability() {
-    guard !isCheckingAvailability, !recentDocuments.isEmpty else { return }
-    isCheckingAvailability = true
-    let generation = coordinator.currentGeneration
-    let urls = recentDocuments.map(\.url)
-    let identities = urls.map(documentIdentity)
-
-    availabilityQueue.async { [weak self] in
-      let availabilityByIdentity = Dictionary(
-        zip(identities, urls.map(Self.isDocumentAvailable)),
-        uniquingKeysWith: { _, latest in latest })
-      DispatchQueue.main.async {
-        guard let self else { return }
-        self.isCheckingAvailability = false
-        guard self.isWindowLoaded, self.window?.isVisible == true else { return }
-        guard self.coordinator.isCurrent(generation) else {
-          self.refreshRecentDocumentAvailability()
-          return
-        }
-
-        var changedRows = IndexSet()
-        for index in self.recentDocuments.indices {
-          let identity = self.documentIdentity(self.recentDocuments[index].url)
-          guard let isAvailable = availabilityByIdentity[identity],
-                self.recentDocuments[index].isAvailable != isAvailable else { continue }
-          self.recentDocuments[index].isAvailable = isAvailable
-          changedRows.insert(index)
-        }
-        guard !changedRows.isEmpty else { return }
-        self.publishRecentItems()
-        self.updateEmptyState()
-      }
-    }
+    let cachedCards = showFolders.isEmpty ? ShowFolderSnapshotStore.loadCards() : showFolders
+    if cachedCards.isEmpty { emptyState.isHidden = false }
+    reloadShowFolders(cachedCards: cachedCards)
   }
 
   private func reloadShowFolders(cachedCards: [ShowFolder]) {
@@ -618,20 +299,10 @@ class InitialWindowController: NSWindowController {
           }
         }
 
-        var cards = ShowFolder.make(from: historyItems,
+        let cards = ShowFolder.make(from: historyItems,
                                     folderPaths: folderPaths,
                                     dismissedAtByFolder: dismissals,
                                     volumeRootPaths: excludedContainerPaths)
-        if let latestFile = ShowFolder.makeLatestFile(from: historyItems,
-                                                      excludingFolderPaths: folderPaths,
-                                                      dismissedAtByFolder: dismissals) {
-          cards.append(latestFile)
-        }
-        cards.sort { lhs, rhs in
-          if lhs.lastPlayedAt != rhs.lastPlayedAt { return lhs.lastPlayedAt > rhs.lastPlayedAt }
-          return lhs.primaryTitle.localizedStandardCompare(rhs.primaryTitle) == .orderedAscending
-        }
-        cards = Array(cards.prefix(Self.maximumShowFolderCount))
 
         DispatchQueue.main.async { [weak self] in
           guard let self, self.coordinator.isCurrent(generation) else { return }
@@ -658,7 +329,7 @@ class InitialWindowController: NSWindowController {
         }
       }
     }
-    if validated { reloadRecents() }
+    emptyState.isHidden = !cards.isEmpty
     guard needsArtwork else { return }
 
     // Publish the stable shelf before doing any thumbnail I/O or image
@@ -758,7 +429,7 @@ class InitialWindowController: NSWindowController {
   }
 
   private func openMedia(_ url: URL) {
-    let entry = episodeHistory[url] ?? recentDocuments.first { $0.url == url }?.history
+    let entry = episodeHistory[url]
     let history = entry.map { [$0.detachedCopy()] } ?? []
     pendingShowFolderResume = nil
     openRequestGeneration &+= 1
@@ -791,91 +462,22 @@ class InitialWindowController: NSWindowController {
     mediaOpenQueue.addOperation(operation)
   }
 
-  private func dismissRecent(_ id: String) {
-    guard recentDocuments.contains(where: { documentIdentity($0.url) == id }) else { return }
-    WelcomeRecentDismissals.hide(id)
-    recentDocuments.removeAll { documentIdentity($0.url) == id }
-    WelcomeRecentSnapshotStore.save(recentDocuments.map(\.url))
-    publishRecentItems()
-    updateRecentLayout()
-    updateEmptyState()
-    reloadData()
-  }
-
-  private func selectRecentDocument(at index: Int) {
-    guard recentDocuments.indices.contains(index), recentDocuments[index].isAvailable else { return }
-    isRecentListKeyboardActive = true
-    showFolderShelf.setKeyboardSelectedCard(identityPath: nil)
-    let id = documentIdentity(recentDocuments[index].url)
-    recentListModel.selection = id
-    recentListModel.revealID = id
-  }
-
   @objc private func dismissShowFolderCard(_ sender: NSMenuItem) {
     guard let identifier = sender.representedObject as? String,
           let show = showFolders.first(where: { $0.identityPath == identifier }) else { return }
     ShowFolderDismissalStore.dismiss(show)
-    showFolders.removeAll { $0.identityPath == identifier }
-    ShowFolderSnapshotStore.save(showFolders)
-    showFolderShelf.dismissCard(for: show) { [weak self] in
-      guard let self else { return }
-      self.showFolderShelf.isHidden = self.showFolders.isEmpty
-      self.showFolderShelf.reload(shows: self.showFolders, target: self,
-                                 openAction: #selector(self.openShowFolderCard(_:)),
-                                 dismissAction: #selector(self.dismissShowFolderCard(_:)))
-      self.reloadData()
-    }
+    let remaining = showFolders.filter { $0.identityPath != identifier }
+    ShowFolderSnapshotStore.save(remaining)
+    displayShowFolders(remaining)
+    reloadData()
   }
 
   private func setMaterial(_ theme: Preference.Theme?) {
     guard let window, let theme else { return }
     window.appearance = NSAppearance(yinaTheme: theme)
-    shelfWindow?.appearance = window.appearance
-  }
-
-
-
-  private func openRecentItemFromTable(_ rowIndex: Int) {
-    if let document = recentDocuments[at: rowIndex], document.isAvailable {
-      openMedia(document.url)
-    }
-  }
-
-  private func reloadData(restoringSnapshot: Bool = false) {
-    coordinator.invalidate()
-    let cachedCards = restoringSnapshot ? restoreWelcomeSnapshot() :
-      (showFolders.isEmpty ? ShowFolderSnapshotStore.loadCards() : showFolders)
-    reloadShowFolders(cachedCards: cachedCards)
-  }
-
-  private func restoreWelcomeSnapshot() -> [ShowFolder] {
-    let cardsForExclusion = ShowFolderSnapshotStore.loadCards()
-    let collapsedFolderPaths = Set(cardsForExclusion.compactMap {
-      $0.kind == .folder ? $0.folderURL.path : nil
-    })
-    let collapsedDocumentIdentities = Set(cardsForExclusion.compactMap {
-      $0.kind == .file ? documentIdentity($0.resumeURL) : nil
-    })
-    let cachedURLs = recentDocuments.isEmpty ? WelcomeRecentSnapshotStore.load().filter { url in
-      if url.isFileURL,
-         collapsedFolderPaths.contains(url.deletingLastPathComponent().path) {
-        return false
-      }
-      return !collapsedDocumentIdentities.contains(documentIdentity(url)) && WelcomeRecentDismissals.dates[documentIdentity(url)] == nil
-    } : []
-    guard !cachedURLs.isEmpty else { return cardsForExclusion }
-    recentDocuments = cachedURLs.prefix(Self.maximumRecentDocumentCount).map {
-      RecentDocument(url: $0, isAvailable: true)
-    }
-    publishRecentItems()
-    updateRecentLayout()
-    updateEmptyState()
-    return cardsForExclusion
   }
 
   private func displayShowFolders(_ cards: [ShowFolder]) {
-    let previousCardIdentities = showFolders.map(\.identityPath)
-    let cardIdentities = cards.map(\.identityPath)
     showFolders = cards
     for (identity, request) in artworkRequests where !cards.contains(where: { $0.identityPath == identity && request.matches($0) }) {
       request.cancel()
@@ -892,485 +494,30 @@ class InitialWindowController: NSWindowController {
         showFolderShelf.setThumbnail(cached.artwork, for: show)
       }
     }
-    if previousCardIdentities != cardIdentities {
-      showFolderShelf.resetHorizontalScrollPosition()
+    showFolderShelf.isHidden = cards.isEmpty
+    emptyState.isHidden = !cards.isEmpty
+    updateShelfWindowVisibility()
+    if !cards.isEmpty, window?.firstResponder === window { window?.makeFirstResponder(showFolderShelf) }
+  }
+
+  override func keyDown(with event: NSEvent) {
+    switch KeyCodeHelper.keyMap[event.keyCode]?.0 {
+    case "LEFT", "UP":
+      showFolderShelf.step(-1)
+    case "RIGHT", "DOWN":
+      showFolderShelf.step(1)
+    case "ENTER", "KP_ENTER":
+      if let identity = showFolderShelf.selectedIdentity { resumeShowFolder(identity: identity) }
+    case "ESC":
+      close()
+    default:
+      super.keyDown(with: event)
     }
-    showFolderShelf.setKeyboardSelectedCard(
-      identityPath: isRecentListKeyboardActive ? nil : cards.first?.identityPath)
-    let hasShows = !cards.isEmpty
-    let shelfVisibilityChanged = showFolderShelf.isHidden == hasShows
-    showFolderShelf.isHidden = !hasShows
-    if shelfVisibilityChanged { showFolderShelf.layoutSubtreeIfNeeded() }
-    if shelfVisibilityChanged { updateRecentLayout() }
-    updateEmptyState()
-    if previousCardIdentities.isEmpty, !cardIdentities.isEmpty, window?.isVisible == true {
-      centerWelcomeComposition()
-    }
-  }
-
-  private func reloadRecents() {
-    let generation = coordinator.currentGeneration
-    let collapsedFolderPaths = Set(showFolders.compactMap {
-      $0.kind == .folder ? $0.folderURL.path : nil
-    })
-    let collapsedDocumentIdentities = Set(showFolders.compactMap {
-      $0.kind == .file ? documentIdentity($0.resumeURL) : nil
-    })
-    let appKitRecents = AppEnvironment.isCleanStart || Preference.bool(for: .recordRecentFiles)
-      ? [] : NSDocumentController.shared.recentDocumentURLs
-    recentDocumentsQueue.async { [weak self] in
-      guard let self else { return }
-      let documents = self.makeRecentDocumentsList(
-        excludingFolderPaths: collapsedFolderPaths,
-        excludingDocumentIdentities: collapsedDocumentIdentities,
-        appKitRecents: appKitRecents)
-      DispatchQueue.main.async { [weak self] in
-        guard let self, self.coordinator.isCurrent(generation) else { return }
-        let previousDocuments = self.recentDocuments
-        let documentListChanged = previousDocuments.count != documents.count ||
-          zip(previousDocuments, documents).contains { old, new in
-            self.documentIdentity(old.url) != self.documentIdentity(new.url) ||
-              old.isAvailable != new.isAvailable
-          }
-        guard documentListChanged else { return }
-        self.recentDocuments = documents
-        WelcomeRecentSnapshotStore.save(documents.map(\.url))
-        self.publishRecentItems()
-        self.updateRecentLayout()
-        self.updateEmptyState()
-
-        if Logger.isEmitting(.verbose) {
-          for (index, url) in appKitRecents.enumerated() {
-            Logger.log("InitialWindow.reloadData(): RecentDocuments_Unfiltered[\(index)]: \(url.path)", level: .verbose)
-          }
-          for (index, document) in documents.enumerated() {
-            Logger.log("InitialWindow.reloadData(): Loaded RecentDocuments[\(index)]: \(document.url.path), available: \(document.isAvailable)", level: .verbose)
-          }
-        }
-      }
-    }
-  }
-
-  private var recentTopInset: CGFloat {
-    showFolders.isEmpty ? 0 : ShowFolderShelfView.cardOverlap
-  }
-
-  private var recentMinimumHeight: CGFloat {
-    recentTopInset + CGFloat((32 + 2) * Self.minimumVisibleRecentRows) + Self.recentListBottomInset
-  }
-
-  private var recentStartingHeight: CGFloat {
-    min(Self.maximumRecentWindowHeight,
-        max(recentMinimumHeight, recentTopInset + CGFloat((32 + 2) * recentDocuments.count) +
-            CGFloat(56 * watchingRooms.count + (watchingRooms.isEmpty && joinStatus == nil ? 0 : 28) +
-                    (joinStatus == nil ? 0 : 52)) + Self.recentListBottomInset))
-  }
-
-  private func updateRecentLayout(resetScrollPosition: Bool = false, preserveTop: Bool = true) {
-    recentLayoutRevision &+= 1
-    recentResizePending = false
-    if resetScrollPosition {
-      recentScrollOffset = 0
-      recentNativeOffset = nil
-      recentListModel.resetID += 1
-    }
-    if recentListModel.topInset != recentTopInset { recentListModel.topInset = recentTopInset }
-    cardEdgeAccessory.view.setFrameSize(NSSize(width: cardEdgeAccessory.view.frame.width,
-                                               height: recentTopInset))
-    cardEdgeAccessory.isHidden = showFolders.isEmpty
-    window?.contentMinSize = NSSize(width: Self.recentListWidth, height: recentMinimumHeight)
-    window?.contentMaxSize = NSSize(width: Self.recentListWidth, height: Self.maximumRecentWindowHeight)
-    resizeRecentWindow(preserveTop: preserveTop)
-  }
-
-  private func recentListDidScroll(_ geometry: WelcomeRecentScrollGeometry) {
-    guard geometry.isValid else { return }
-    guard !isResizingRecentWindow else { return }
-    recentScrollOffset = max(0, geometry.offset)
-    recentNativeOffset = geometry.rawOffset
-    recentContentHeight = geometry.contentHeight
-    guard window?.isVisible == true, !recentResizePending else { return }
-    recentResizePending = true
-    let revision = recentLayoutRevision
-    DispatchQueue.main.async { [weak self] in
-      guard let self, revision == self.recentLayoutRevision else { return }
-      self.recentResizePending = false
-      guard self.window?.isVisible == true else { return }
-      self.resizeRecentWindow(preserveTop: true)
-    }
-  }
-
-  private func resizeRecentWindow(preserveTop: Bool) {
-    guard let window else { return }
-    // Shrink only when the full remaining document fits below the current scroll position.
-    let height = recentContentHeight.map {
-      WelcomeRecentScrollGeometry(offset: recentScrollOffset, contentHeight: $0)
-        .windowHeight(minimum: recentMinimumHeight, maximum: Self.maximumRecentWindowHeight)
-    } ?? recentStartingHeight
-    guard height.isFinite, abs((window.contentView?.frame.height ?? 0) - height) > 0.5 else { return }
-    let previousFrame = window.frame
-    let contentRect = NSRect(origin: .zero, size: NSSize(width: Self.recentListWidth, height: height))
-    var frame = window.frameRect(forContentRect: contentRect)
-    frame.origin.x = previousFrame.minX
-    frame.origin.y = preserveTop && window.isVisible
-      ? previousFrame.maxY - frame.height : previousFrame.minY
-    mainViewHeightConstraint?.constant = height
-    // Resize and preserve the top in one AppKit transaction. Forcing layout between
-    // a content resize and a separate move re-enters SwiftUI's scroll geometry updates.
-    isResizingRecentWindow = true
-    defer { isResizingRecentWindow = false }
-    WelcomeRecentScrollAnchor.preserve(in: recentListHost, offsetY: recentNativeOffset) {
-      window.setFrame(frame, display: true, animate: false)
-    }
-    updateShelfWindowFrame()
   }
 
   private func cancelArtworkRequests() {
     artworkRequests.values.forEach { $0.cancel() }
     artworkRequests.removeAll()
-  }
-}
-
-extension InitialWindowController {
-  private var selectedRecentRow: Int {
-    guard let id = recentListModel.selection else { return -1 }
-    return recentDocuments.firstIndex { documentIdentity($0.url) == id } ?? -1
-  }
-
-  private func publishRecentItems() {
-    recentListModel.items = recentDocuments.map { document in
-      WelcomeRecentItem(id: documentIdentity(document.url),
-                        title: Preference.bool(for: .showExtensions) ? document.url.lastPathComponent : document.url.deletingPathExtension().lastPathComponent,
-                        icon: documentIcon(for: document), available: document.isAvailable)
-    }
-    if let id = recentListModel.selection,
-       !watchingRooms.contains(where: { Self.watchingIdentity($0) == id }),
-       !recentListModel.items.contains(where: { $0.id == id && $0.available }) {
-      recentListModel.selection = nil
-    }
-  }
-
-  private func publishWatchingRooms() {
-    guard AppEnvironment.sharedShowEnabled else { return }
-    // The LAN browser expires rooms; the welcome surface never persists presence.
-    watchingRooms = SharedShowLAN.shared.rooms
-    guard recentListModel.updateRooms(watchingRooms) else { return }
-    if let selection = recentListModel.selection, selection.hasPrefix("shared-room:"),
-       !watchingRooms.contains(where: { Self.watchingIdentity($0) == selection }) {
-      recentListModel.selection = nil
-    }
-    updateRecentLayout()
-    updateEmptyState()
-  }
-
-  private func publishJoinStatus() {
-    guard recentListModel.joinStatus != joinStatus else { return }
-    recentListModel.joinStatus = joinStatus
-    updateRecentLayout()
-    updateEmptyState()
-  }
-
-  private func documentIcon(for document: RecentDocument) -> NSImage {
-    let ext = document.url.pathExtension.lowercased()
-    if let icon = documentIconCache[ext] { return icon }
-    // Use a visible system document symbol until Launch Services resolves the
-    // extension's associated file icon in the background.
-    let placeholder = NSImage(systemSymbolName: "doc", accessibilityDescription: nil)
-      ?? NSWorkspace.shared.icon(for: .data)
-    guard !ext.isEmpty, pendingIconExtensions.insert(ext).inserted else { return placeholder }
-    iconQueue.async { [weak self] in
-      let icon = NSWorkspace.shared.icon(for: UTType(filenameExtension: ext) ?? .data)
-      DispatchQueue.main.async { [weak self] in
-        guard let self else { return }
-        self.pendingIconExtensions.remove(ext)
-        self.documentIconCache[ext] = icon
-        let rows = IndexSet(self.recentDocuments.indices.filter {
-          self.recentDocuments[$0].url.pathExtension.lowercased() == ext
-        })
-        if !rows.isEmpty {
-          self.publishRecentItems()
-        }
-      }
-    }
-    return placeholder
-  }
-
-  override func keyDown(with event: NSEvent) {
-    let keyChar = KeyCodeHelper.keyMap[event.keyCode]?.0
-    switch keyChar {
-      case "ENTER", "KP_ENTER":  // RETURN or (keypad ENTER)
-        if isRecentListKeyboardActive {
-          if let selection = recentListModel.selection, selection.hasPrefix("shared-room:") {
-            recentListModel.open?(selection)
-          } else if recentDocuments.indices.contains(selectedRecentRow) {
-            openRecentItemFromTable(selectedRecentRow)
-          }
-        } else if let show = showFolders.first {
-          resumeShowFolder(identity: show.identityPath)
-        } else if let room = watchingRooms.first {
-          recentListModel.open?(Self.watchingIdentity(room))
-        } else if let firstAvailable = recentDocuments.firstIndex(where: \.isAvailable) {
-          openMedia(recentDocuments[firstAvailable].url)
-        }
-      case "DOWN":  // DOWN arrow
-        if !isRecentListKeyboardActive {
-          if let room = watchingRooms.first {
-            recentListModel.selection = Self.watchingIdentity(room)
-            return
-          }
-          guard let firstAvailable = recentDocuments.firstIndex(where: \.isAvailable) else {
-            super.keyDown(with: event)
-            return
-          }
-          selectRecentDocument(at: firstAvailable)
-        } else {
-          if let selection = recentListModel.selection, selection.hasPrefix("shared-room:") {
-            if let index = watchingRooms.firstIndex(where: { Self.watchingIdentity($0) == selection }),
-               watchingRooms.indices.contains(index + 1) {
-              recentListModel.selection = Self.watchingIdentity(watchingRooms[index + 1])
-            } else if let firstAvailable = recentDocuments.firstIndex(where: \.isAvailable) {
-              selectRecentDocument(at: firstAvailable)
-            }
-            return
-          }
-          let selectedRow = selectedRecentRow
-          let nextAvailable = recentDocuments.indices.first { index in
-            index > selectedRow && recentDocuments[index].isAvailable
-          }
-          if let nextAvailable {
-            selectRecentDocument(at: nextAvailable)
-          }
-        }
-      case "UP":  // UP arrow
-        if isRecentListKeyboardActive {
-          if let selection = recentListModel.selection, selection.hasPrefix("shared-room:") {
-            if let index = watchingRooms.firstIndex(where: { Self.watchingIdentity($0) == selection }), index > 0 {
-              recentListModel.selection = Self.watchingIdentity(watchingRooms[index - 1])
-            } else {
-              recentListModel.selection = nil
-            }
-            return
-          }
-          let selectedRow = selectedRecentRow
-          let previousAvailable = recentDocuments.indices.reversed().first { index in
-            index < selectedRow && recentDocuments[index].isAvailable
-          }
-          if let previousAvailable {
-            selectRecentDocument(at: previousAvailable)
-          } else if let room = watchingRooms.last {
-            recentListModel.selection = Self.watchingIdentity(room)
-          } else {
-            recentListModel.selection = nil
-            isRecentListKeyboardActive = false
-            showFolderShelf.setKeyboardSelectedCard(identityPath: showFolders.first?.identityPath)
-          }
-        } else {
-          super.keyDown(with: event)
-        }
-      default:
-        super.keyDown(with: event)
-    }
-  }
-
-}
-
-private enum WelcomeRecentDismissals {
-  // Keep the existing persistence key so already-dismissed items stay dismissed.
-  private static let key = "YINADismissedWelcomeRecentDocuments"
-  static var dates: [String: Date] {
-    (AppEnvironment.defaults.dictionary(forKey: key) ?? [:]).compactMapValues { $0 as? Date }
-  }
-  static func hide(_ id: String) {
-    var saved = dates
-    saved[id] = Date()
-    AppEnvironment.defaults.set(saved, forKey: key)
-  }
-}
-
-@MainActor
-private enum WelcomeRecentScrollAnchor {
-  /// Carry the reported visible offset (including native rubberband displacement)
-  /// across a window resize. AppKit constrains it against the new viewport.
-  static func preserve(in root: NSView?, offsetY: CGFloat?, during resize: () -> Void) {
-    let scrollView = root.flatMap { findScrollView(in: $0) }
-    var origin = scrollView?.contentView.bounds.origin
-    if let offsetY { origin?.y = offsetY }
-    resize()
-    guard let scrollView, let origin else { return }
-    root?.layoutSubtreeIfNeeded()
-    scrollView.tile()
-    let clip = scrollView.contentView
-    let bounds = NSRect(origin: origin, size: clip.bounds.size)
-    clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
-    scrollView.reflectScrolledClipView(clip)
-  }
-
-  private static func findScrollView(in view: NSView) -> NSScrollView? {
-    if let scrollView = view as? NSScrollView { return scrollView }
-    for child in view.subviews {
-      if let scrollView = findScrollView(in: child) { return scrollView }
-    }
-    return nil
-  }
-}
-
-private struct WelcomeRecentScrollGeometry: Equatable {
-  let offset: CGFloat
-  let contentHeight: CGFloat
-  var rawOffset: CGFloat? = nil
-
-  var isValid: Bool { offset.isFinite && contentHeight.isFinite && contentHeight > 0 }
-
-  func windowHeight(minimum: CGFloat, maximum: CGFloat) -> CGFloat {
-    min(maximum, max(minimum, contentHeight - max(0, offset)))
-  }
-}
-
-private struct WelcomeRecentItem: Identifiable {
-  let id: String
-  let title: String
-  let icon: NSImage
-  let available: Bool
-}
-
-@MainActor
-private final class WelcomeRecentsModel: ObservableObject {
-  @Published var items: [WelcomeRecentItem] = []
-  @Published var watchingRooms: [SharedShowLAN.Room] = []
-  func updateRooms(_ rooms: [SharedShowLAN.Room]) -> Bool {
-    guard !watchingRooms.elementsEqual(rooms, by: {
-      $0.id == $1.id && $0.title == $1.title && $0.hostName == $1.hostName && $0.paused == $1.paused
-    }) else { return false }
-    watchingRooms = rooms
-    return true
-  }
-
-  @Published var joinStatus: String?
-  @Published var selection: String? { didSet { selectionChanged?(selection) } }
-  @Published var revealID: String?
-  @Published var topInset: CGFloat = 0
-  @Published var resetID = 0
-  var open: ((String) -> Void)?
-  var dismiss: ((String) -> Void)?
-  var scrolled: ((WelcomeRecentScrollGeometry) -> Void)?
-  var selectionChanged: ((String?) -> Void)?
-}
-
-private struct WelcomeRecentsView: View {
-  @ObservedObject var model: WelcomeRecentsModel
-
-  var body: some View {
-    ScrollViewReader { scroll in
-      List(selection: $model.selection) {
-        if model.topInset > 0 {
-          Color.clear
-            .frame(height: model.topInset)
-            .contentShape(Rectangle())
-            .gesture(WindowDragGesture())
-            .selectionDisabled()
-            .accessibilityHidden(true)
-            .listRowInsets(EdgeInsets())
-            .listRowSeparator(.hidden)
-            .listRowBackground(Color.clear)
-        }
-        if !model.watchingRooms.isEmpty || model.joinStatus != nil {
-          Section {
-            ForEach(model.watchingRooms, id: \.id) { room in
-              Button {
-                let id = "shared-room:\(room.id.uuidString)"
-                model.selection = id
-                model.open?(id)
-              } label: {
-                HStack(spacing: 10) {
-                  Image(systemName: "play.rectangle.on.rectangle")
-                    .font(.system(size: 19))
-                    .frame(width: 24)
-                    .accessibilityHidden(true)
-                  VStack(alignment: .leading, spacing: 2) {
-                    Text(room.title).font(.system(size: NSFont.systemFontSize, weight: .medium)).lineLimit(1)
-                    Text("\(room.paused ? "Paused" : "Playing") on \(room.hostName)")
-                      .font(.system(size: NSFont.smallSystemFontSize))
-                      .foregroundStyle(.secondary)
-                      .lineLimit(1)
-                  }
-                  Spacer(minLength: 0)
-                  Image(systemName: "arrow.up.right").font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                }
-                .frame(height: 52)
-                .contentShape(Rectangle())
-              }
-              .buttonStyle(.plain)
-              .tag("shared-room:\(room.id.uuidString)")
-              .id("shared-room:\(room.id.uuidString)")
-              .listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 0))
-              .listRowBackground(Color.clear)
-              .listRowSeparator(.hidden)
-              .accessibilityLabel("Join \(room.title), \(room.paused ? "paused" : "playing") on \(room.hostName)")
-            }
-            if let status = model.joinStatus {
-              Label(status, systemImage: "info.circle")
-                .font(.system(size: NSFont.smallSystemFontSize))
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-            }
-          } header: {
-            Text("Already watching")
-          }
-        }
-        ForEach(model.items) { item in
-          Button {
-            guard item.available else { return }
-            model.selection = item.id
-            model.open?(item.id)
-          } label: {
-            HStack(spacing: 8) {
-              Image(nsImage: item.icon).resizable().scaledToFit().frame(width: 16, height: 16)
-              Text(item.title).font(.system(size: NSFont.systemFontSize)).lineLimit(1)
-              Spacer(minLength: 0)
-            }
-            .frame(height: 32)
-            .contentShape(Rectangle())
-          }
-          .buttonStyle(.plain)
-          .opacity(item.available ? 1 : 0.45)
-          .selectionDisabled(!item.available)
-          .tag(item.id)
-          .id(item.id)
-          .listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 0))
-          .listRowBackground(Color.clear)
-          .listRowSeparator(.hidden)
-          .contextMenu { Button("Dismiss") { model.dismiss?(item.id) } }
-        }
-      }
-      .listStyle(.inset)
-      .scrollContentBackground(.hidden)
-      .scrollIndicators(.hidden)
-      .contentMargins(.top, 0, for: .scrollContent)
-      .contentMargins(.bottom, 16, for: .scrollContent)
-      .scrollEdgeEffectStyle(.soft, for: .top)
-      .scrollEdgeEffectHidden(true, for: .bottom)
-      .onScrollGeometryChange(for: WelcomeRecentScrollGeometry.self) { geometry in
-        WelcomeRecentScrollGeometry(
-          offset: geometry.contentOffset.y + geometry.contentInsets.top,
-          contentHeight: geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom,
-          rawOffset: geometry.contentOffset.y)
-      } action: { _, geometry in
-        model.scrolled?(geometry)
-      }
-      .onChange(of: model.revealID) { _, id in
-        if let id { scroll.scrollTo(id) }
-      }
-      .onKeyPress(.return) {
-        guard let id = model.selection,
-              model.items.contains(where: { $0.id == id && $0.available }) ||
-                model.watchingRooms.contains(where: { "shared-room:\($0.id.uuidString)" == id }) else { return .ignored }
-        model.open?(id)
-        return .handled
-      }
-      .id(model.resetID)
-    }
   }
 }
 
@@ -1493,10 +640,6 @@ private final class WelcomeArtworkRequest: NSObject, FFmpegControllerDelegate {
 
 
 class InitialWindowContentView: NSView {
-
-  override var cornerConfiguration: NSViewCornerConfiguration? {
-    .uniformCorners(radius: .containerConcentric(28))
-  }
 
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
     PlayerCore.acceptFromPasteboard(sender)

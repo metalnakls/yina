@@ -1,4 +1,4 @@
-// xcrun swiftc yina/ShowFolder.swift other/tests/show-folder-smoke.swift -o /tmp/yina-show-folder-smoke
+// xcrun swiftc yina/AppEnvironment.swift yina/ShowFolder.swift other/tests/show-folder-smoke.swift -o /tmp/yina-show-folder-smoke
 // /tmp/yina-show-folder-smoke
 import Foundation
 
@@ -28,10 +28,14 @@ import Foundation
     precondition(shows[0].resumeURL.lastPathComponent == "S03E11.mkv")
     precondition(shows[0].progress == 0.5)
 
-    let latestFile = ShowFolder.makeLatestFile(from: [item("Movie.mkv", ageDays: 1)],
-                                               excludingFolderPaths: [])
-    precondition(latestFile?.primaryTitle == "Movie")
-    precondition(latestFile?.secondaryTitle == "Breaking Bad")
+    let tip = ShowFolderCardMetrics.standard.progressTip(for: shows[0])
+    precondition(tip == [120, 133.5, 0, 1])
+    for aspect in [CGFloat(9) / 16, 1, 4.0 / 3, 2.39] {
+      let shape = ShowFolderCardMetrics(aspect: aspect)
+      precondition(abs(shape.size.width / shape.size.height - aspect) < 0.01)
+      let tip = shape.progressTip(for: shows[0])
+      precondition(tip.x == Float(shape.size.width / 2) && tip.y == Float(shape.size.height) - 1.5)
+    }
 
     let fargoRoot = URL(fileURLWithPath: "/Volumes/and/Fargo", isDirectory: true)
     let fargoItems = [
@@ -62,12 +66,6 @@ import Foundation
     let movieFolderPaths = ShowFolder.groupedFolderPaths(from: movieItems, volumeRootPaths: [])
     precondition(!movieFolderPaths.contains(moviesRoot.standardizedFileURL.path))
     precondition(ShowFolder.make(from: movieItems, now: now, volumeRootPaths: []).isEmpty)
-    let movie = ShowFolder.makeLatestFile(from: movieItems,
-                                          excludingFolderPaths: movieFolderPaths,
-                                          now: now)
-    precondition(movie?.primaryTitle == "Apartment")
-    precondition(movie?.secondaryTitle == "Actual Movies")
-    precondition(movie?.resumeURL.lastPathComponent == "Apartment.mkv")
 
     precondition(ShowFolder.isEpisodeFileURL(URL(fileURLWithPath: "Fargo.S02E01.mkv")))
     precondition(ShowFolder.isEpisodeFileURL(URL(fileURLWithPath: "Show S01.E02.mkv")))
@@ -105,17 +103,24 @@ import Foundation
     precondition(ShowFolder.isVolumeRootPath("/Volumes/and"))
     precondition(ShowFolder.make(from: shareRootItems).isEmpty)
 
-    let defaults = UserDefaults(suiteName: "ShowFolderSmoke-\(UUID().uuidString)")!
+    let suite = "ShowFolderSmoke-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
     let cachedPaths = Set([shows[0].folderURL.standardizedFileURL.path])
     ShowFolderSnapshotStore.save(cachedPaths, defaults: defaults)
     precondition(ShowFolderSnapshotStore.load(defaults: defaults) == cachedPaths)
     ShowFolderSnapshotStore.save(shows, defaults: defaults)
     precondition(ShowFolderSnapshotStore.loadCards(now: now, defaults: defaults) == shows)
-    WelcomeRecentSnapshotStore.save([URL(fileURLWithPath: "/movies/One.mkv"),
-                                     URL(fileURLWithPath: "/movies/Two.mkv")],
-                                    defaults: defaults)
-    precondition(WelcomeRecentSnapshotStore.load(defaults: defaults).map(\.path) ==
-      ["/movies/One.mkv", "/movies/Two.mkv"])
+    // Older snapshots mixed a standalone recent file in with the shows.
+    let key = "YINAWelcomeShelfCardsV1"
+    let data = defaults.data(forKey: key)!
+    var records = try! PropertyListSerialization.propertyList(from: data, format: nil) as! [[String: Any]]
+    var standalone = records[0]
+    standalone["isFolder"] = false
+    records.insert(standalone, at: 0)
+    defaults.set(try! PropertyListSerialization.data(fromPropertyList: records, format: .binary, options: 0),
+                 forKey: key)
+    precondition(ShowFolderSnapshotStore.loadCards(now: now, defaults: defaults) == shows)
     print("PASS: only episode-pattern folders become shows; cards use the correct hierarchy and resume progress.")
   }
 }

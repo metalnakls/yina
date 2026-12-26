@@ -15,7 +15,7 @@ stubs = fixture[fixture.index("struct ShowFolder"):fixture.index("@MainActor fin
 session = player[player.index("  @MainActor lazy var sharedShow:"):player.index("  func sharedPlaybackControlChanged(")]
 assert "if AppEnvironment.sharedShowEnabled {\n      MainActor.assumeIsolated { SharedShowLAN.shared.startDiscovery()" in app
 assert 'if AppEnvironment.sharedShowEnabled {\n      menus.menu("sharedShowMenu").delegate' in app
-assert "if AppEnvironment.sharedShowEnabled {\n      joiningRoomID = nil" in welcome
+assert "SharedShowLAN" not in welcome and ".yinaSharedRoomsChanged" not in welcome
 assert "guard AppEnvironment.sharedShowEnabled, browser == nil" in lan
 assert "guard AppEnvironment.sharedShowEnabled, state.isValid" in lan
 assert "guard AppEnvironment.sharedShowEnabled, let session = player.sharedShow" in lan

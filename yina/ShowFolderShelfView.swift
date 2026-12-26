@@ -1,0 +1,548 @@
+//
+//  ShowFolderShelfView.swift
+//  yina
+//
+
+import Cocoa
+import Metal
+import QuartzCore
+import simd
+
+/// One native control and menu per show. Metal composites their moving faces
+/// together. The buttons keep AppKit's target/action and accessibility path.
+final class ShowFolderCardView: NSButton {
+  // The window server samples the actual desktop only underneath the card.
+  // A soft inset keeps the mask inside the slightly tilted Metal silhouette.
+  private static func backdropMask(_ metrics: ShowFolderCardMetrics) -> NSImage {
+    NSImage(size: metrics.size, flipped: false) { rect in
+      for inset in 1...6 {
+        let d = CGFloat(inset), radius = CGFloat(metrics.radius) * 0.69 - d
+        NSColor.black.withAlphaComponent(1 / (7 - d)).setFill()
+        NSBezierPath(roundedRect: rect.insetBy(dx: d, dy: d), xRadius: radius, yRadius: radius).fill()
+      }
+      return true
+    }
+  }
+  let backdrop = NSVisualEffectView()
+  private(set) var metrics = ShowFolderCardMetrics.standard
+  private(set) var show: ShowFolder
+  private(set) var progress: SIMD4<Float>
+  private(set) var labels: ShowCarouselRenderer.Labels?
+  private(set) var source: CGImage?
+  private var frameImage: ShowCarouselRenderer.Artwork?
+  private var previous: ShowCarouselRenderer.Artwork?
+  private var uploading = false
+  private var fadeStart = 0.0
+  private var fadeDuration = 0.0
+  private var play: Float = 0
+  private var shelf: ShowFolderShelfView? { superview as? ShowFolderShelfView }
+
+  init(show: ShowFolder, target: AnyObject, openAction: Selector, dismissAction: Selector) {
+    self.show = show
+    progress = ShowFolderCardMetrics.standard.progressTip(for: show)
+    super.init(frame: NSRect(origin: .zero, size: ShowFolderCardMetrics.standard.size))
+    isHidden = true
+    backdrop.material = .sidebar
+    backdrop.blendingMode = .behindWindow
+    backdrop.state = .active
+    backdrop.maskImage = Self.backdropMask(metrics)
+    backdrop.isHidden = true
+    backdrop.setAccessibilityElement(false)
+    focusRingType = .none
+    self.target = target
+    action = openAction
+    identifier = NSUserInterfaceItemIdentifier(show.identityPath)
+    let context = NSMenu()
+    let dismiss = NSMenuItem(title: "remove", action: dismissAction, keyEquivalent: "")
+    dismiss.target = target
+    dismiss.representedObject = show.identityPath
+    context.addItem(dismiss)
+    menu = context
+    update(show, renderer: nil)
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  func update(_ next: ShowFolder, renderer: ShowCarouselRenderer?) {
+    if next.resumeURL != show.resumeURL {
+      // Episodes from the same show often share an aspect. Keep it until
+      // the new frame is available, without showing the previous episode.
+      source = nil
+      frameImage = nil
+      uploading = false
+      previous = nil
+      fadeDuration = 0
+    }
+    if labels == nil || next.primaryTitle != show.primaryTitle || next.secondaryTitle != show.secondaryTitle {
+      labels = renderer?.labels(for: next, metrics: metrics)
+    }
+    show = next
+    progress = metrics.progressTip(for: next)
+    setAccessibilityLabel(show.resumeActionLabel)
+    setAccessibilityHelp(show.resumeActionHelp)
+    // A working native button also covers machines without a Metal device.
+    isBordered = labels == nil
+    title = labels == nil ? show.primaryTitle : ""
+  }
+
+  func load(_ image: CGImage, with renderer: ShowCarouselRenderer?, on worker: DispatchQueue) {
+    guard source !== image || (renderer != nil && frameImage == nil && !uploading) else { return }
+    source = image
+    let next = ShowFolderCardMetrics(image: image)
+    if metrics != next {
+      metrics = next
+      backdrop.maskImage = Self.backdropMask(metrics)
+      labels = nil
+      update(show, renderer: renderer)
+      frameImage = nil
+      previous = nil
+      fadeDuration = 0
+    }
+    guard let renderer else { return }
+    uploading = true
+    worker.async { [weak self] in
+      let prepared = renderer.artwork(image)
+      DispatchQueue.main.async {
+        guard let self, self.source === image, let shelf = self.shelf else { return }
+        self.uploading = false
+        guard let prepared else { return }
+        self.previous = self.frameImage
+        self.frameImage = prepared
+        self.fadeDuration = self.previous == nil ? 0.2 : 2
+        self.fadeStart = CACurrentMediaTime()
+        shelf.requestFrame()
+      }
+    }
+  }
+
+  func draw(pose: ShowCardPose, time: Double, elapsed: Double, hovered: Bool,
+            reduced: Bool) -> ShowCarouselRenderer.Draw? {
+    guard let labels else { return nil }
+    let duration = hovered ? shelf?.appearDuration : shelf?.disappearDuration
+    let target: Float = hovered ? 1 : 0
+    let response = reduced ? 1 : Float(1 - exp(-4 * elapsed / (duration ?? 0.25)))
+    play += (target - play) * response
+    if abs(play - target) < 0.001 { play = target }
+    let t = reduced || fadeDuration == 0 ? 1 : Float(min(1, max(0, (time - fadeStart) / fadeDuration)))
+    if t == 1 { previous = nil; fadeDuration = 0 }
+    return ShowCarouselRenderer.Draw(pose: pose, labels: labels, image: frameImage,
+      previous: previous, blend: t * t * (3 - 2 * t), progress: progress, play: play)
+  }
+
+  override func mouseDown(with event: NSEvent) { shelf?.mouseDown(with: event) }
+  override func mouseDragged(with event: NSEvent) { shelf?.mouseDragged(with: event) }
+  override func mouseUp(with event: NSEvent) { shelf?.mouseUp(with: event) }
+  override func scrollWheel(with event: NSEvent) { shelf?.scrollWheel(with: event) }
+}
+
+final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
+  // Match the visible card area of the borderless preview.
+  static let preferredSize = CGSize(width: 800, height: 450)
+  private let metalHost = NSView()
+  private let surface = CAMetalLayer()
+  private let worker = DispatchQueue(label: "YINAWelcomeMetal", qos: .userInitiated)
+  private var renderer: ShowCarouselRenderer?
+  private var link: CAMetalDisplayLink?
+  private var preparing = false
+  private var useNativeFallback = false
+  private var presented = false
+  private var reduced = false
+  private var backdropEnabled = true
+  private var tracking: NSTrackingArea?
+  private var cards: [ShowFolderCardView] = []
+  private var poses: [ShowCardPose] = []
+  private var motion = ShowCarouselMotion()
+  private var pointer = SIMD2<Float>(repeating: 0.5)
+  private var aim = SIMD2<Float>(repeating: 0.5)
+  private var filteredAim = SIMD2<Float>(repeating: 0.5)
+  private var attention: Float = 0
+  private var inside = false
+  private var lastTick = 0.0
+  private let epoch = CACurrentMediaTime()
+  private var lastScroll: Double?
+  private var horizontalScroll = false
+  private var hapticTime = -Double.infinity
+  private weak var feltHover: ShowFolderCardView?
+  private var touch: (button: ShowFolderCardView, start: CGFloat, last: CGFloat, moved: Bool)?
+  private weak var selected: ShowFolderCardView?
+  private weak var hover: ShowFolderCardView?
+  fileprivate private(set) var appearDuration = 0.25
+  fileprivate private(set) var disappearDuration = 0.3
+
+  override var isFlipped: Bool { true }
+  override var acceptsFirstResponder: Bool { true }
+  var selectedIdentity: String? {
+    motion.selectedIndex(count: cards.count).map { cards[$0].show.identityPath }
+  }
+
+  override init(frame frameRect: NSRect) {
+    super.init(frame: frameRect)
+    wantsLayer = true
+    metalHost.frame = bounds
+    metalHost.autoresizingMask = [.width, .height]
+    metalHost.wantsLayer = true
+    metalHost.setAccessibilityElement(false)
+    addSubview(metalHost)
+    surface.isOpaque = false
+    surface.pixelFormat = .bgra8Unorm
+    surface.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+    surface.framebufferOnly = true
+    surface.maximumDrawableCount = 3
+    surface.isHidden = true
+    metalHost.layer?.addSublayer(surface)
+    NotificationCenter.default.addObserver(self, selector: #selector(preferencesChanged),
+      name: UserDefaults.didChangeNotification, object: AppEnvironment.defaults)
+    NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(preferencesChanged),
+      name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+    updatePreferences()
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  @objc nonisolated private func preferencesChanged() {
+    DispatchQueue.main.async { [weak self] in self?.updatePreferences() }
+  }
+
+  private func updatePreferences() {
+    let defaults = AppEnvironment.defaults
+    reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || defaults.bool(forKey: "disableAnimations")
+    backdropEnabled = !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+    appearDuration = min(0.75, max(0.05, defaults.object(forKey: "oscDissolveAppearDuration") as? Double ?? 0.25))
+    disappearDuration = min(1, max(0.05, defaults.object(forKey: "oscDissolveDisappearDuration") as? Double ?? 0.3))
+    requestFrame()
+  }
+
+  override func layout() {
+    super.layout()
+    updateSurface()
+  }
+
+  override func viewDidChangeBackingProperties() {
+    super.viewDidChangeBackingProperties()
+    updateSurface()
+  }
+
+  private func updateSurface() {
+    guard !bounds.isEmpty else { return }
+    let scale = window?.backingScaleFactor ?? 2
+    guard surface.frame != bounds || surface.contentsScale != scale else { return }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    surface.frame = bounds
+    surface.contentsScale = scale
+    surface.drawableSize = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
+    CATransaction.commit()
+    requestFrame()
+  }
+
+  func setPresented(_ visible: Bool) {
+    presented = visible
+    guard visible, !cards.isEmpty else {
+      link?.invalidate()
+      link = nil
+      surface.isHidden = true
+      lastTick = 0
+      lastScroll = nil
+      touch = nil
+      inside = false
+      attention = 0
+      hover = nil
+      motion.reset(to: motion.selectedIndex(count: cards.count) ?? 0)
+      feltHover = nil
+      return
+    }
+    if renderer == nil && !preparing && !useNativeFallback {
+      preparing = true
+      let url = Bundle.main.url(forResource: "ShowCarousel", withExtension: "metal")
+      worker.async { [weak self] in
+        do {
+          let renderer = try url.flatMap { try ShowCarouselRenderer(source: $0) }
+          DispatchQueue.main.async { self?.install(renderer) }
+        } catch {
+          NSLog("Welcome Metal pipeline: %@", error.localizedDescription)
+          DispatchQueue.main.async { self?.install(nil) }
+        }
+      }
+    }
+    if let renderer, link == nil {
+      surface.device = renderer.device
+      updateSurface()
+      surface.isHidden = false
+      let display = CAMetalDisplayLink(metalLayer: surface)
+      display.delegate = self
+      display.preferredFrameLatency = 1
+      link = display
+      display.add(to: .main, forMode: .common)
+    }
+    requestFrame()
+  }
+
+  func install(_ renderer: ShowCarouselRenderer?) {
+    preparing = false
+    useNativeFallback = renderer == nil
+    self.renderer = renderer
+    for card in cards {
+      card.update(card.show, renderer: renderer)
+      if let image = card.source { card.load(image, with: renderer, on: worker) }
+    }
+    setPresented(presented)
+  }
+
+  private func refreshRate(active: Bool) {
+    guard let link else { return }
+    let maxFPS = Float(window?.screen?.maximumFramesPerSecond ?? 60)
+    let fps = active ? max(30, maxFPS) : 30
+    if link.preferredFrameRateRange.preferred != fps {
+      link.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, fps), maximum: fps, preferred: fps)
+    }
+  }
+
+  fileprivate func requestFrame() {
+    guard presented, !cards.isEmpty, !preparing else { return }
+    if renderer == nil {
+      _ = scene(at: CACurrentMediaTime())
+      return
+    }
+    refreshRate(active: true)
+    link?.isPaused = false
+  }
+
+  nonisolated func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
+    // The link is scheduled only on the main run loop in common modes.
+    MainActor.assumeIsolated {
+      guard self.link === link, presented, let renderer else { return }
+      let drawable = update.drawable
+      let draws = scene(at: update.targetPresentationTimestamp)
+      guard let buffer = renderer.encode(draws, size: bounds.size, into: drawable.texture,
+                                         backdrop: backdropEnabled) else { return }
+      buffer.present(drawable)
+      buffer.commit()
+      let active = motion.moving || lastScroll != nil || abs(attention - (inside ? 1 : 0)) > 0.001 ||
+        simd_distance_squared(pointer, aim) > 0.000001 || draws.contains { $0.blend < 1 || ($0.play > 0 && $0.play < 1) }
+      refreshRate(active: active)
+      link.isPaused = reduced && !active
+    }
+  }
+
+  func scene(at time: Double) -> [ShowCarouselRenderer.Draw] {
+    let dt = lastTick > 0 ? min(0.064, max(0, time - lastTick)) : 1 / 60
+    lastTick = time
+    let instantaneous = reduced || renderer == nil
+    if let lastScroll, time - lastScroll > 0.09 {
+      motion.end(at: time)
+      self.lastScroll = nil
+    }
+    motion.advance(by: dt, count: cards.count, reduced: instantaneous)
+    // Give the light some inertia independently of direct finger travel.
+    // Two exponential filters avoid sudden changes of direction on entry.
+    let response = instantaneous ? 1 : Float(1 - exp(-11 * dt))
+    filteredAim += (aim - filteredAim) * (instantaneous ? 1 : Float(1 - exp(-23 * dt)))
+    pointer += (filteredAim - pointer) * response
+    attention += ((inside ? 1 : 0) - attention) * response
+    poses = ShowCarouselLayout.poses(count: cards.count, size: bounds.size, motion: motion,
+                                    pointer: pointer, attention: attention,
+                                    time: time - epoch, reduced: instantaneous, metrics: { cards[$0].metrics })
+    // Keep hover through the card's own bobbing at the pointer boundary.
+    if !inside || touch != nil || motion.moving {
+      hover = nil
+    } else if !poses.contains(where: { cards[$0.index] === hover && $0.contains(mousePoint, margin: 5) }) {
+      hover = card(at: mousePoint)
+    }
+    let next = motion.selectedIndex(count: cards.count).map { cards[$0] }
+    if next !== selected {
+      selected?.setAccessibilityValue(0)
+      next?.setAccessibilityValue(1)
+      selected = next
+    }
+    var visible: UInt32 = 0
+    let draws = poses.compactMap { pose -> ShowCarouselRenderer.Draw? in
+      let card = cards[pose.index]
+      visible |= 1 << pose.index
+      let frame = pose.frame.integral
+      if card.frame != frame { card.frame = frame }
+      if card.isHidden { card.isHidden = false }
+      // Once the Metal face is opaque, retire the desktop material. Its
+      // native mask would otherwise cut a hard shape through the defocus.
+      let materialAlpha = pose.alpha * max(0, min(1, (2.7 - pose.blur) / 1.5))
+      let blur = backdropEnabled && renderer != nil && materialAlpha > 0.01
+      if card.backdrop.isHidden == blur { card.backdrop.isHidden = !blur }
+      if blur {
+        if card.backdrop.frame != frame { card.backdrop.frame = frame }
+        let opacity = CGFloat(materialAlpha)
+        if card.backdrop.alphaValue != opacity { card.backdrop.alphaValue = opacity }
+      }
+      return card.draw(pose: pose, time: time, elapsed: dt, hovered: card === hover, reduced: instantaneous)
+    }
+    for (i, card) in cards.enumerated() where visible & (1 << i) == 0 && !card.isHidden {
+      card.isHidden = true
+      card.backdrop.isHidden = true
+    }
+    return draws
+  }
+
+  func reload(shows: [ShowFolder], target: AnyObject, openAction: Selector, dismissAction: Selector) {
+    let paths = shows.map(\.identityPath)
+    let changed = paths != cards.map { $0.show.identityPath }
+    let selectedPath = selectedIdentity
+    let index = motion.selectedIndex(count: cards.count) ?? 0
+    var existing = Dictionary(uniqueKeysWithValues: cards.map { ($0.show.identityPath, $0) })
+    cards = shows.map { show in
+      let card = existing.removeValue(forKey: show.identityPath) ??
+        ShowFolderCardView(show: show, target: target, openAction: openAction, dismissAction: dismissAction)
+      if card.superview == nil {
+        addSubview(card.backdrop, positioned: .below, relativeTo: metalHost)
+        addSubview(card)
+      }
+      card.update(show, renderer: renderer)
+      return card
+    }
+    for card in existing.values {
+      card.backdrop.removeFromSuperview()
+      card.removeFromSuperview()
+    }
+    if changed {
+      poses = []
+      touch = nil
+      lastScroll = nil
+      motion.reset(to: selectedPath.flatMap { paths.firstIndex(of: $0) } ?? min(index, max(0, cards.count - 1)))
+    }
+    setPresented(presented)
+  }
+
+  func setThumbnail(_ artwork: ShowFolderCardArtwork, for show: ShowFolder) {
+    cards.first { $0.show == show }?.load(artwork.image, with: renderer, on: worker)
+  }
+
+  func step(_ delta: Int) {
+    guard cards.count > 1 else { return }
+    lastScroll = nil
+    motion.step(delta)
+    requestFrame()
+  }
+
+  private func card(at point: CGPoint) -> ShowFolderCardView? {
+    poses.last(where: { $0.contains(point) }).map { cards[$0.index] }
+  }
+
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    let local = convert(point, from: superview)
+    guard !isHidden, bounds.contains(local), !cards.isEmpty else { return nil }
+    return card(at: local) ?? self
+  }
+
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    if let tracking { removeTrackingArea(tracking) }
+    let area = NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseEnteredAndExited, .mouseMoved],
+                              owner: self, userInfo: nil)
+    addTrackingArea(area)
+    tracking = area
+  }
+
+  private var mousePoint = CGPoint.zero
+  override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+  override func mouseExited(with event: NSEvent) {
+    inside = false
+    feltHover = nil
+    requestFrame()
+  }
+  override func mouseMoved(with event: NSEvent) {
+    guard !bounds.isEmpty else { return }
+    mousePoint = convert(event.locationInWindow, from: nil)
+    inside = bounds.contains(mousePoint)
+    // Move the anchor only once the pointer takes up the slack. Hit testing
+    // still uses the raw pointer, with no latency on a click or drag.
+    let view = SIMD2(Float(bounds.width), Float(bounds.height))
+    let next = SIMD2(Float(mousePoint.x), Float(mousePoint.y)) / view
+    let distance = simd_length((next - aim) * view)
+    let slack = max(3, view.y * 0.011)
+    if distance > slack { aim += (next - aim) * (1 - slack / distance) }
+    requestFrame()
+    // Only actual pointer movement can trigger this. Drifting artwork, the
+    // spring, and crossing a stationary cursor never pulse the trackpad.
+    guard event.type == .mouseMoved, !reduced, touch == nil, !motion.moving else { return }
+    guard let pose = poses.last(where: { $0.depth < 0.2 && $0.contains(mousePoint) }) else {
+      feltHover = nil
+      return
+    }
+    let card = cards[pose.index]
+    if feltHover !== card, simd_length_squared(pose.parallax) > 0.04 {
+      feltHover = card
+      haptic(.alignment, time: event.timestamp, interval: 0.32)
+    }
+  }
+
+  private var stride: CGFloat { max(1, bounds.width * 0.347) }
+
+  private func haptic(_ pattern: NSHapticFeedbackManager.FeedbackPattern, time: Double, interval: Double) {
+    guard window?.isKeyWindow == true, time - hapticTime >= interval else { return }
+    hapticTime = time
+    NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
+  }
+
+  private func drag(by distance: CGFloat, at time: Double) {
+    if let crossing = motion.drag(by: distance / stride, at: time) {
+      haptic(crossing == .nudge ? .alignment : .levelChange, time: time, interval: 0.065)
+    }
+  }
+
+  override func mouseDown(with event: NSEvent) {
+    let point = convert(event.locationInWindow, from: nil)
+    guard let button = card(at: point) else { window?.performDrag(with: event); return }
+    touch = (button, point.x, point.x, false)
+  }
+
+  override func mouseDragged(with event: NSEvent) {
+    guard var touch, cards.count > 1 else { return }
+    let x = convert(event.locationInWindow, from: nil).x
+    if !touch.moved {
+      guard abs(x - touch.start) > 3 else { return }
+      touch.moved = true
+      lastScroll = nil
+      motion.begin(at: event.timestamp)
+      inside = false
+    }
+    drag(by: touch.last - x, at: event.timestamp)
+    touch.last = x
+    self.touch = touch
+    requestFrame()
+  }
+
+  override func mouseUp(with event: NSEvent) {
+    guard let touch else { return }
+    self.touch = nil
+    if touch.moved {
+      motion.end(at: event.timestamp)
+      mouseMoved(with: event)
+    } else if card(at: convert(event.locationInWindow, from: nil)) === touch.button {
+      touch.button.sendAction(touch.button.action, to: touch.button.target)
+    }
+  }
+
+  override func scrollWheel(with event: NSEvent) {
+    // Predict the end of finger travel ourselves. Applying AppKit's inertial
+    // deltas as well would advance a second time after the spring had landed.
+    guard cards.count > 1, event.momentumPhase.isEmpty else { return }
+    let dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
+    if !event.hasPreciseScrollingDeltas {
+      let delta = abs(dx) >= abs(dy) ? dx : dy
+      if delta != 0 { step(delta < 0 ? 1 : -1) }
+      return
+    }
+    if event.phase.contains(.began) { lastScroll = nil }
+    if lastScroll == nil && (dx != 0 || dy != 0) {
+      horizontalScroll = abs(dx) >= abs(dy)
+      motion.begin(at: event.timestamp)
+    }
+    let delta = horizontalScroll ? dx : dy
+    if delta != 0 {
+      drag(by: -delta, at: event.timestamp)
+      lastScroll = event.timestamp
+    }
+    if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
+      motion.end(at: event.timestamp, cancelled: event.phase.contains(.cancelled))
+      lastScroll = nil
+    }
+    requestFrame()
+  }
+}

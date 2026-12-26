@@ -1,6 +1,6 @@
 # Watch Together over the local network
 
-Opening a file in an enabled shared show advertises an ephemeral YINA room over Bonjour (`_yina-watch._tcp`). **Enable for This Show** creates or reuses the `.yina/show.json` identity and starts hosting the current file. No other Mac needs to scan the SMB share to see the live room. The Welcome window shows the nearby Mac and movie; clicking its room explicitly joins it. **File → Shared Show** also lists nearby rooms.
+Opening a file in an enabled shared show advertises an ephemeral YINA room over Bonjour (`_yina-watch._tcp`). **Enable for This Show** creates or reuses the `.yina/show.json` identity and starts hosting the current file. No other Mac needs to scan the SMB share to see the live room. In builds with Shared Show enabled, **File → Shared Show** lists nearby rooms. Choosing a room joins it. Welcome displays local show cards only.
 
 The host and guests exchange bounded, versioned messages over a direct local TCP connection. Messages contain the room ID, show ID, mount-relative folder hint, show-relative media path, position, play/pause and speed. They never contain SMB credentials or absolute host paths. The host accepts commands only from joined peers for its active room, deduplicates command IDs, validates their current revision and path, and broadcasts an authoritative revision. Guests ignore older revisions. Local volume and subtitle choices never travel over the room.
 

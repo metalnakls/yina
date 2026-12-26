@@ -1,52 +1,61 @@
 #!/usr/bin/env python3
-"""Replay recorded resize offset resets through the production AppKit anchor helper."""
+"""Preserve the selected show across wrap, interruption and display rates."""
 from pathlib import Path
+import os
 import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-source = (root / 'yina/InitialWindowController.swift').read_text()
-start = source.index('@MainActor\nprivate enum WelcomeRecentScrollAnchor')
-end = source.index('private struct WelcomeRecentScrollGeometry:', start)
-helper = source[start:end]
-checks = '''
-final class Document: NSView { override var isFlipped: Bool { true } }
+checks = r'''
+import Cocoa
 @main struct AnchorSmoke {
-  @MainActor static func main() {
-    _ = NSApplication.shared
-    let root = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 560))
-    let scroll = NSScrollView(frame: root.bounds)
-    root.addSubview(scroll)
-    scroll.documentView = Document(frame: NSRect(x: 0, y: 0, width: 400, height: 700))
-    func replay(offset: CGFloat, height: CGFloat, expected: CGFloat) {
-      scroll.setFrameSize(NSSize(width: 400, height: 560))
-      scroll.contentView.setBoundsOrigin(NSPoint(x: 0, y: offset))
-      WelcomeRecentScrollAnchor.preserve(in: root, offsetY: offset) {
-        scroll.setFrameSize(NSSize(width: 400, height: height))
-        // Actual trace: resizing reset the origin to the previous 140-point limit.
-        scroll.contentView.setBoundsOrigin(NSPoint(x: 0, y: 140))
-      }
-      precondition(abs(scroll.contentView.bounds.origin.y - expected) < 0.01,
-                   "Lost native position after resize: \\(scroll.contentView.bounds.origin.y), expected \\(expected)")
+  static func main() {
+    var swipe = ShowCarouselMotion()
+    swipe.begin(at: 0)
+    precondition(swipe.drag(by: 0.015, at: 0.01) == nil)
+    precondition(swipe.drag(by: 0.09, at: 0.09) == .nudge)
+    precondition(swipe.drag(by: 0.8, at: 0.17) == .step)
+    precondition(swipe.drag(by: 0.015, at: 0.18) == nil)
+    swipe.end(at: 0.18)
+    let selected = swipe.selectedIndex(count: 9)
+    precondition(selected != nil && selected! > 1, "Lost projected momentum")
+    var samples = [Double]()
+    for fps in [60, 90, 120] {
+      var motion = swipe
+      let dt = 1.0 / Double(fps)
+      for _ in 0..<(fps / 10) { motion.advance(by: dt, count: 9, reduced: false) }
+      samples.append(motion.position)
+      for _ in 0..<(2 * fps) { motion.advance(by: dt, count: 9, reduced: false) }
+      precondition(motion.selectedIndex(count: 9) == selected && !motion.moving)
     }
-    replay(offset: 192, height: 508, expected: 192)
-    replay(offset: 504, height: 208, expected: 492)
-    replay(offset: 140, height: 560, expected: 140)
-    for _ in 0..<50 {
-      replay(offset: 300, height: 400, expected: 300)
-      replay(offset: 140, height: 560, expected: 140)
+    precondition(samples.max()! - samples.min()! < 0.00001)
+    for count in 2...20 {
+      var motion = ShowCarouselMotion()
+      motion.step(-1)
+      precondition(motion.selectedIndex(count: count) == count - 1)
+      motion.advance(by: 0.05, count: count, reduced: false)
+      let captured = motion.position
+      motion.begin(at: 1)
+      precondition(motion.position == captured && motion.destination == nil)
+      motion.drag(by: 0.6, at: 1.06)
+      motion.end(at: 1.06, cancelled: true)
+      motion.advance(by: 0.01, count: count, reduced: true)
+      precondition(motion.position == captured.rounded() && !motion.moving)
+      motion.reset(to: count - 1)
+      motion.step(1)
+      motion.advance(by: 0.01, count: count, reduced: true)
+      precondition(motion.position == 0)
     }
-    var resized = false
-    WelcomeRecentScrollAnchor.preserve(in: nil, offsetY: nil) { resized = true }
-    precondition(resized)
-    print("PASS: recorded resize resets, native bottom constraint, expansion, and repeated direction changes")
+    print("PASS: momentum, detents, display rates, interruption and wrap")
   }
 }
 '''
-with tempfile.TemporaryDirectory(prefix='yina-scroll-anchor-') as folder:
-    folder = Path(folder)
+with tempfile.TemporaryDirectory(prefix='yina-scroll-anchor-') as directory:
+    folder = Path(directory)
     swift, binary = folder / 'Smoke.swift', folder / 'smoke'
-    swift.write_text('import Cocoa\n' + helper + checks)
-    subprocess.run(['xcrun', 'swiftc', '-parse-as-library', '-module-cache-path', str(folder / 'modules'),
-                    str(swift), '-o', str(binary)], check=True)
+    swift.write_text(checks)
+    subprocess.run(['xcrun', 'swiftc', '-parse-as-library', '-module-cache-path',
+                    os.environ.get('SWIFT_MODULE_CACHE_PATH', str(folder / 'modules')),
+                    str(root / 'yina/AppEnvironment.swift'), str(root / 'yina/ShowFolder.swift'),
+                    str(root / 'yina/ShowCarousel.swift'), str(swift), '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True)

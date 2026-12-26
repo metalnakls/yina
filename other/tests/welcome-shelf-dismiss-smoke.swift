@@ -1,82 +1,78 @@
-// Compile with AppEnvironment.swift and ShowFolder.swift; run with --clean-start.
+// Compile with the same Swift sources as welcome-carousel-smoke.swift.
+// Run with --clean-start. No application window is ordered onscreen.
 import Cocoa
 
 @main struct ShelfDismissSmoke {
   @MainActor static func main() {
     precondition(AppEnvironment.isCleanStart)
-    let app = NSApplication.shared
-    app.setActivationPolicy(.prohibited)
+    NSApplication.shared.setActivationPolicy(.prohibited)
     defer { AppEnvironment.finishCleanStart() }
     let target = Target()
-    let shows = (0..<3).map { index in
-      ShowFolder(kind: .file, folderURL: URL(fileURLWithPath: "/tmp"),
-                 primaryTitle: "Sample \(index)",
-                 resumeURL: URL(fileURLWithPath: "/tmp/sample-\(index).mp4"),
-                 secondaryTitle: "Sample", lastPlayedAt: Date(), position: 30,
-                 duration: 100, thumbnailCacheName: "sample-\(index)")
+    let shows = (0..<4).map { index in
+      let folder = URL(fileURLWithPath: "/fixture/\(index)", isDirectory: true)
+      return ShowFolder(folderURL: folder, primaryTitle: "Sample \(index)",
+                        resumeURL: folder.appendingPathComponent("S01E01.mkv"),
+                        secondaryTitle: "S01E01", lastPlayedAt: Date(), position: 30,
+                        duration: 100, thumbnailCacheName: "sample-\(index)")
     }
-    let bounds = NSRect(x: 0, y: 0, width: 600, height: ShowFolderShelfView.height)
-    let parent = DragSpyWindow(contentRect: bounds, styleMask: [.borderless], backing: .buffered, defer: false)
-    let window = ShowFolderShelfWindow(contentRect: bounds, styleMask: [.borderless], backing: .buffered, defer: false)
+    let bounds = NSRect(origin: .zero, size: ShowFolderShelfView.preferredSize)
+    let window = DragSpyWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
     let shelf = ShowFolderShelfView(frame: bounds)
     window.contentView = shelf
-    // Set just the parent pointer; adding a child window could order it onscreen.
-    window.parent = parent
+    // Use native fallback geometry to exercise input without a live display.
+    shelf.install(nil)
     func reload(_ cards: [ShowFolder]) {
-      shelf.reload(shows: cards, target: target, openAction: #selector(Target.action(_:)),
-                   dismissAction: #selector(Target.action(_:)))
-      shelf.layoutSubtreeIfNeeded()
+      shelf.reload(shows: cards, target: target, openAction: #selector(Target.open(_:)),
+                   dismissAction: #selector(Target.dismiss(_:)))
+      _ = shelf.scene(at: CACurrentMediaTime())
     }
-    func cardViews(_ root: NSView) -> [ShowFolderCardView] {
-      (root as? ShowFolderCardView).map { [$0] } ?? root.subviews.flatMap(cardViews)
+    func buttons() -> [ShowFolderCardView] {
+      shelf.subviews.compactMap { $0 as? ShowFolderCardView }
     }
-    reload([shows[0]])
-    let card = cardViews(shelf).first!
-    func descendants(_ view: NSView) -> [NSView] {
-      [view] + view.subviews.flatMap(descendants)
-    }
-    let scroll = descendants(shelf).compactMap { $0 as? NSScrollView }.first!
-    let title = descendants(card).compactMap { $0 as? NSTextField }.first { $0.stringValue == shows[0].primaryTitle }!
-    let titleBounds = shelf.convert(title.bounds, from: title)
-    let blurBands = shelf.subviews.filter { !$0.backgroundFilters.isEmpty }
-    precondition(scroll.contentFilters.isEmpty && blurBands.count == 2)
-    precondition(!titleBounds.isEmpty && blurBands.allSatisfy { !$0.frame.intersects(titleBounds) })
-    let center = shelf.convert(NSPoint(x: card.bounds.midX, y: card.bounds.midY), from: card)
-    precondition(!shelf.isDragBackground(center))
-    for point in [NSPoint(x: 10, y: center.y), NSPoint(x: bounds.maxX - 10, y: center.y)] {
-      precondition(shelf.isDragBackground(point))
-      let mouseDown = NSEvent.mouseEvent(with: .leftMouseDown,
-        location: shelf.convert(point, to: nil), modifierFlags: [], timestamp: 0,
-        windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
-      window.sendEvent(mouseDown)
-      precondition(parent.received === mouseDown)
-    }
-    precondition(!window.isVisible && !parent.isVisible)
     reload(shows)
-    precondition(cardViews(shelf).count == 3)
-    let survivor = cardViews(shelf).first { $0.show == shows[2] }!
-    for index in 0..<2 {
-      var completed = false
-      shelf.dismissCard(for: shows[index]) { completed = true }
-      reload(Array(shows.dropFirst(index + 1))) // Exercise a history refresh during dismissal.
-      let deadline = Date().addingTimeInterval(3)
-      while !completed && Date() < deadline {
-        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
-      }
-      precondition(completed)
+    let survivor = buttons().last!
+    let point = NSPoint(x: 6, y: 6)
+    let mouseDown = NSEvent.mouseEvent(with: .leftMouseDown, location: shelf.convert(point, to: nil),
+      modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+      context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+    shelf.mouseDown(with: mouseDown)
+    precondition(window.received === mouseDown && !window.isVisible)
+
+    shelf.step(-1)
+    precondition(shelf.selectedIdentity == survivor.show.identityPath)
+    for index in 0..<3 {
+      let button = buttons().first { $0.show == shows[index] }!
+      let center = CGPoint(x: button.frame.midX, y: button.frame.midY)
+      precondition(shelf.hitTest(shelf.convert(center, to: shelf.superview)) === button)
+      precondition(button.toolTip == nil && button.accessibilityLabel() == button.show.resumeActionLabel)
+      button.sendAction(button.action, to: button.target)
+      precondition(target.opened == button.show.identityPath)
+      let menuItem = button.menu!.items.first!
+      precondition(menuItem.title == "remove")
+      precondition(menuItem.target === target && menuItem.action == #selector(Target.dismiss(_:)))
+      target.dismiss(menuItem)
+      precondition(target.removed == button.show.identityPath)
       reload(Array(shows.dropFirst(index + 1)))
-      let cards = cardViews(shelf)
-      precondition(cards.count == 2 - index)
-      precondition(cards.contains { $0 === survivor }, "Surviving views must remain stable")
-      precondition(cards.allSatisfy { abs($0.frame.width - ShowFolderCardView.size.width) < 1 })
+      precondition(buttons().count == 3 - index)
+      precondition(buttons().contains { $0 === survivor })
+      precondition(shelf.selectedIdentity == survivor.show.identityPath)
+      precondition(button.superview == nil && button.backdrop.superview == nil)
     }
-    print("PASS: side margins drag the parent, cards retain input, dismissal preserves surviving views")
+    reload([])
+    precondition(shelf.selectedIdentity == nil && buttons().isEmpty)
+    print("PASS: card input, native removal, selection and empty shelf")
   }
+
   final class DragSpyWindow: NSWindow {
     private(set) var received: NSEvent?
     override func performDrag(with event: NSEvent) { received = event }
   }
+
   final class Target: NSObject {
-    @objc func action(_ sender: Any) { }
+    var removed: String?
+    var opened: String?
+    @objc func open(_ sender: NSButton) { opened = sender.identifier?.rawValue }
+    @objc func dismiss(_ sender: NSMenuItem) { removed = sender.representedObject as? String }
   }
 }

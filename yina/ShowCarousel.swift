@@ -1,0 +1,323 @@
+//
+//  ShowCarousel.swift
+//  yina
+//
+
+import CoreGraphics
+import simd
+
+/// Unwrapped card coordinates keep the last-to-first transition identical to
+/// every other step. Only the model lookup wraps, never the spring's target.
+struct ShowCarouselMotion {
+  private(set) var position = 0.0
+  private(set) var destination: Double?
+  private(set) var bank: Float = 0
+  private(set) var lean: Float = 0
+  private var bankTarget: Float = 0
+  private var velocity = 0.0
+  private var frequency = 16.8
+  private var start = 0.0
+  private var lastSample = 0.0
+  private var tracking = false
+  private var varied = false
+  private var hapticAnchor: Double?
+
+  enum Crossing { case nudge, step }
+
+  var moving: Bool { tracking || destination != nil || abs(bank - bankTarget) > 0.0001 || abs(lean) > 0.001 }
+
+  func selectedIndex(count: Int) -> Int? {
+    guard count > 0 else { return nil }
+    let index = Int((destination ?? position).rounded()) % count
+    return index < 0 ? index + count : index
+  }
+
+  mutating func reset(to index: Int) {
+    self = ShowCarouselMotion()
+    position = Double(index)
+  }
+
+  mutating func begin(at time: Double) {
+    destination = nil
+    tracking = true
+    varied = false
+    hapticAnchor = nil
+    velocity = 0
+    start = position
+    lastSample = time
+  }
+
+  /// Detents occur while the fingers are down. Use a little hysteresis so
+  /// settling close to a card center does not keep retriggering its tap.
+  @discardableResult
+  mutating func drag(by distance: Double, at time: Double) -> Crossing? {
+    if !tracking { begin(at: time) }
+    let dt = min(0.08, max(0.005, time - lastSample))
+    let response = 1 - exp(-dt / 0.032)
+    velocity += (distance / dt - velocity) * response
+    position += distance
+    lastSample = time
+    if !varied, abs(position - start) > 0.09 {
+      varyHeight()
+      varied = true
+    }
+    if abs(position - (hapticAnchor ?? start)) >= 0.86 {
+      hapticAnchor = position.rounded()
+      return .step
+    }
+    if hapticAnchor == nil, abs(position - start) >= 0.055 {
+      hapticAnchor = start.rounded()
+      return abs(velocity) > 5 ? .step : .nudge
+    }
+    return nil
+  }
+
+  private func target(for speed: Double) -> Double {
+    let projection = max(-2.6, min(2.6, speed * 0.165))
+    return (position + projection).rounded()
+  }
+
+  mutating func end(at time: Double, cancelled: Bool = false) {
+    guard tracking else { return }
+    let speed = velocity * max(0, 1 - max(0, time - lastSample - 0.015) / 0.07)
+    snap(to: cancelled ? start.rounded() : target(for: speed), speed: cancelled ? 0 : speed)
+  }
+
+  mutating func step(_ delta: Int) {
+    varyHeight()
+    snap(to: (destination ?? position.rounded()) + Double(delta), speed: velocity)
+  }
+
+  private mutating func varyHeight() {
+    // Choose once per gesture, never per frame. Alternate the high side,
+    // leaving the reading position in the middle fixed.
+    bankTarget = bankTarget < 0.14 ? .random(in: 0.22...0.30) : .random(in: -0.045...0.048)
+  }
+
+  private mutating func snap(to target: Double, speed: Double) {
+    tracking = false
+    destination = target
+    let distance = target - position
+    frequency = 16.8 / sqrt(1 + 0.36 * max(0, abs(distance) - 1))
+    let limit = min(12, 12 * abs(distance))
+    velocity = max(-limit, min(limit, distance * speed < 0 ? speed * 0.15 : speed))
+  }
+
+  /// Closed-form damped spring, independent of the display's refresh rate.
+  mutating func advance(by dt: Double, count: Int, reduced: Bool) {
+    guard count > 1 else { reset(to: 0); return }
+    if let target = destination {
+      let decay = frequency * 0.87
+      let omega = sqrt(frequency * frequency - decay * decay)
+      let x = position - target, fade = exp(-decay * dt)
+      let c = cos(omega * dt), s = sin(omega * dt) / omega
+      position = target + fade * (x * c + (velocity + decay * x) * s)
+      velocity = fade * (velocity * c - (decay * velocity + frequency * frequency * x) * s)
+      if reduced || (abs(position - target) < 0.0008 && abs(velocity) < 0.025) {
+        position = target.truncatingRemainder(dividingBy: Double(count))
+        destination = nil
+        velocity = 0
+      }
+    }
+    if reduced { bank = 0; bankTarget = 0; lean = 0; return }
+    bank += (bankTarget - bank) * Float(1 - exp(-dt * 8))
+    lean += (Float(max(-1, min(1, velocity / 6))) - lean) * Float(1 - exp(-dt * 18))
+  }
+}
+
+/// A plane projects from centered card points to top-left-origin view points.
+/// The Metal vertex stage and AppKit hit testing share exactly this homography.
+struct ShowCardPose {
+  let index: Int
+  let metrics: ShowFolderCardMetrics
+  let scale: Float
+  let projection: simd_float3x3
+  let parallax: SIMD2<Float>
+  let light: SIMD2<Float>
+  let cast: SIMD2<Float>
+  let radiance: Float
+  let depth: Float
+  let blur: Float
+  let alpha: Float
+
+  func project(_ local: SIMD2<Float>) -> CGPoint {
+    let p = projection * SIMD3(local, 1)
+    return CGPoint(x: CGFloat(p.x / p.z), y: CGFloat(p.y / p.z))
+  }
+
+  var frame: CGRect {
+    let half = metrics.halfSize
+    let a = project(-half), b = project([half.x, -half.y])
+    let c = project([-half.x, half.y]), d = project(half)
+    let x = min(a.x, c.x), y = min(a.y, b.y)
+    return CGRect(x: x, y: y, width: max(b.x, d.x) - x, height: max(c.y, d.y) - y)
+  }
+
+  func contains(_ point: CGPoint, margin: Float = 0) -> Bool {
+    guard alpha > 0.1 else { return false }
+    let p = projection.inverse * SIMD3(Float(point.x), Float(point.y), 1)
+    let radius = metrics.radius
+    let corner = simd_max(simd_abs(SIMD2(p.x, p.y) / p.z) - metrics.halfSize + radius, .zero)
+    let hitRadius = radius + margin / scale
+    return simd_dot(corner * corner, corner) <= hitRadius * hitRadius * hitRadius
+  }
+}
+
+enum ShowCarouselLayout {
+  // Half-step samples from the approved motion study: horizontal offset,
+  // height, apparent size and defocus. The return path passes below the cards.
+  private static let orbit: [SIMD4<Float>] = [
+    [0, 0.354, 1, 0], [0.166, 0.315, 0.808, 0],
+    [0.341, 0.321, 0.628, 0], [0.395, 0.475, 0.45, 0.32],
+    [0.376, 0.597, 0.398, 0.58], [0.314, 0.659, 0.328, 0.75],
+    [0.230, 0.700, 0.285, 0.86], [0.159, 0.764, 0.275, 0.90],
+    [0.088, 0.805, 0.275, 0.92], [0.016, 0.762, 0.256, 0.98],
+    [-0.058, 0.717, 0.247, 1], [-0.136, 0.765, 0.278, 0.91],
+    [-0.215, 0.809, 0.32, 0.78], [-0.303, 0.775, 0.339, 0.69],
+    [-0.369, 0.695, 0.376, 0.56], [-0.394, 0.559, 0.449, 0.29],
+    [-0.344, 0.420, 0.588, 0], [-0.166, 0.374, 0.806, 0]
+  ]
+  // Four shows have their own path. At each stop two cards share the front
+  // and two sit lower and farther away. The half-steps ease around each end.
+  private static let quartet: [SIMD4<Float>] = [
+    [-0.197, 0.362, 1, 0], [0.006, 0.304, 1, 0],
+    [0.202, 0.310, 0.916, 0], [0.341, 0.485, 0.712, 0.18],
+    [0.158, 0.697, 0.56, 0.69], [-0.012, 0.757, 0.50, 0.74],
+    [-0.150, 0.734, 0.603, 0.56], [-0.344, 0.541, 0.728, 0.16]
+  ]
+
+  private static func sample(_ knots: [SIMD4<Float>], _ phase: Float) -> SIMD4<Float> {
+    let i = Int(floor(phase)), t = phase - floor(phase), n = knots.count
+    let a = knots[(i - 1 + n) % n], b = knots[(i + n) % n]
+    let c = knots[(i + 1 + n) % n], d = knots[(i + 2 + n) % n]
+    let quadratic = 2 * a - 5 * b + 4 * c - d
+    let cubic = 3 * (b - c) + d - a
+    return b + 0.5 * t * ((c - a) + t * (quadratic + t * cubic))
+  }
+
+  private static func offset(of index: Int, from position: Float, count: Int) -> Float {
+    let delta = Float(index) - position
+    return delta - (delta / Float(count)).rounded() * Float(count)
+  }
+
+  private static func placement(_ delta: Float, index: Int, position: Float, count: Int) -> SIMD4<Float> {
+    if count == 1 { return [0, 0.5, 1, 0] }
+    if count < 4 {
+      // Keep a stable row for small sets. Share the available width as
+      // focus moves, so no two cards ever have to pass through one another.
+      let focus = 1 - smooth(abs(delta), 0, 1)
+      if count == 2 {
+        let scale = 0.83 + 0.17 * focus
+        let x: Float = (index == 0 ? -1 : 1) * (0.37 - 0.18 * scale)
+        return [x, 0.531 - 0.063 * focus, scale, 0.08 * (1 - focus)]
+      }
+      let scale = 0.61 + 0.36 * focus
+      let x: Float
+      if index == 0 {
+        let left = abs(offset(of: 2, from: position, count: count))
+        let right = abs(offset(of: 1, from: position, count: count))
+        x = 0.0648 * (smooth(right, 0, 1) - smooth(left, 0, 1))
+      } else {
+        x = (index == 1 ? 1 : -1) * (0.438 - 0.18 * scale)
+      }
+      return [x, 0.541 - 0.106 * focus, scale, 0.14 * (1 - focus)]
+    }
+    if count == 4 { return sample(quartet, delta * 2) }
+    // Keep the front three slots spaced the same for every library. Stretch
+    // the back arc for small collections without ever duplicating a show.
+    let side = min(count, 10)
+    let t = abs(delta)
+    let u = max(0, t - 1) / (Float(side) * 0.5 - 1)
+    let distance = t + (9 - Float(side)) * 0.5 * smooth(u, 0, 1)
+    var p = sample(orbit, (delta < 0 ? -1 : 1) * distance * 2)
+    let expansion = Float(max(0, 9 - count)) * smooth(t, 1, Float(side) * 0.5)
+    p.z += expansion * 0.029
+    p.w -= expansion * 0.049
+    return p
+  }
+
+  private static func smooth(_ x: Float, _ a: Float, _ b: Float) -> Float {
+    let t = min(1, max(0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+  }
+
+  static func poses(count: Int, size: CGSize, motion: ShowCarouselMotion,
+                    pointer: SIMD2<Float>, attention: Float, time: Double,
+                    reduced: Bool, metrics: (Int) -> ShowFolderCardMetrics = { _ in .standard }) -> [ShowCardPose] {
+    guard count > 0, size.width > 0, size.height > 0 else { return [] }
+    let view = SIMD2(Float(size.width), Float(size.height))
+    let fit = min(view.x / 666.667, view.y / 375)
+    let position = Float(reduced ? motion.position.rounded() : motion.position)
+    var result = [ShowCardPose]()
+    result.reserveCapacity(min(count, 10))
+    for i in 0..<count {
+      let delta = offset(of: i, from: position, count: count)
+      if count > 10, abs(delta) >= 5 { continue }
+      let face = metrics(i)
+      let p = placement(delta, index: i, position: position, count: count)
+      let depth = min(1, max(0, p.w)), weight = smooth(1 - p.z, 0.01, 0.58)
+      let seed = Float(i) * 2.39996 + 0.87
+      let front = 1 - smooth(depth, 0.06, 0.64)
+      let lean = reduced ? 0 : motion.lean
+      var center = SIMD2(p.x + 0.5, p.y)
+      let extraHeight = max(0, Float(face.size.height) - 135)
+      if count <= 4 {
+        center.x -= p.x * 0.48 * p.z * (1 - Float(face.size.width) / 240)
+      }
+      if count >= 4 {
+        center.y += extraHeight * (0.24 * depth - 0.34 * front) / 375
+      }
+      center.x += weight * 0.005 * sin(seed) + depth * 0.008 * cos(seed * 1.83)
+      center.y += p.x * motion.bank * (1 - depth * 0.85)
+      center.y += weight * (0.023 * cos(seed) + 0.014 * sin(seed * 1.6))
+      let local = (pointer - center) / (face.halfSize * fit / view)
+      let near = reduced ? 0 : attention * (1 - smooth(simd_length(local), 0.12, 1.43))
+      let gaze = simd_clamp(local / p.z, SIMD2(repeating: -1), SIMD2(repeating: 1)) * near
+      let global = reduced ? .zero : (pointer * 2 - 1) * attention
+      let parallax = (gaze + global * SIMD2(0.23, 0.19) + SIMD2(-0.85, 0.16 * sin(seed)) * lean) * front
+      let scale = fit * p.z * (1 + 0.045 * sin(seed * 1.85) * weight) * (1 + near * 0.033 * front)
+      center += global * (p.z * SIMD2(0.014, 0.019) - SIMD2(0.006, 0.009))
+      center += SIMD2(gaze.x * 0.0038, -near * 0.012 * front + lean * 0.004 * sin(seed) * weight)
+      let t = Float(time) * (0.72 + 0.105 * cos(seed)) + seed
+      if !reduced {
+        center.x += sin(t * 0.8) * (0.0018 + weight * 0.006) * p.z
+        center.y += cos(t) * (0.005 + weight * 0.024) * p.z
+      }
+      center *= view
+      let pad = face.halfSize.y * scale + 12 * fit
+      center.y = max(pad, min(view.y - pad, center.y))
+      let tilt: Float = reduced ? 0 : 8
+      // Give each pane its own long turn, independent of pointer input,
+      // vertical bob and swipe speed. The three axes never reverse together.
+      let seconds = Float(time)
+      let turn = sin(seconds * (0.31 + 0.04 * cos(seed)) + seed * 1.32)
+      let nod = cos(seconds * (0.25 + 0.04 * sin(seed)) + seed * 0.77)
+      let roll = tilt * 0.105 * sin(seconds * (0.265 - 0.039 * cos(seed)) + seed) * .pi / 180
+      let yaw = tilt * (max(-1.48, min(1.48, p.x * 2.15 - 0.98 * parallax.x - 0.24 * lean * front)) + 0.45 * turn)
+      let pitch = tilt * (max(-0.83, min(0.83, 0.73 * parallax.y + 0.4 * (p.y - 0.35) + 0.11 * weight * cos(seed))) + 0.28 * nod)
+      let sx = sin(pitch * .pi / 180), cx = cos(pitch * .pi / 180)
+      let sy = sin(yaw * .pi / 180), cy = cos(yaw * .pi / 180)
+      let sr = sin(roll), cr = cos(roll)
+      let xAxis = SIMD2(cr, sr) * cy
+      let yAxis = SIMD2(cr, sr) * (sy * sx) + SIMD2(-sr, cr) * cx
+      let w = SIMD2(sy, -cy * sx) / 600
+      let projection = simd_float3x3(columns: (
+        SIMD3(xAxis * scale + center * w.x, w.x),
+        SIMD3(yAxis * scale + center * w.y, w.y),
+        SIMD3(center, 1)))
+      // Use different periods for spill and intensity. The light can wander
+      // over the glass without changing the actual playback position.
+      let drift: SIMD2<Float> = reduced ? .zero : SIMD2(sin(t * 1.16), cos(t * 1.91 + seed))
+      let light = SIMD2(0.37 + sin(seed) * 0.25 + p.x * 0.58, 0.07) + drift * 0.04 +
+        parallax * SIMD2(0.33, 0.29) + SIMD2(-yaw * 0.023, pitch * 0.03)
+      let cast = parallax * SIMD2(8.67, 4) + global * SIMD2(4, 2) +
+        SIMD2(-0.83 * yaw - 7.33 * lean * front, 0.55 * pitch) + drift * SIMD2(8, 3)
+      let radiance: Float = reduced ? 0.84 : 0.84 + 0.12 * sin(t * 1.63) + 0.06 * cos(t * 2.36)
+      let fade = count > 10 ? 1 - smooth(abs(delta), 4, 5) : 1
+      result.append(ShowCardPose(index: i, metrics: face, scale: scale, projection: projection,
+                                 parallax: parallax, light: light, cast: cast, radiance: radiance, depth: depth,
+                                 blur: 2.9 * depth / p.z, alpha: fade))
+    }
+    return result.sorted { $0.scale < $1.scale }
+  }
+}

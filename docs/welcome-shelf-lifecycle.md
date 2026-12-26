@@ -1,27 +1,41 @@
-# Welcome cards after fullscreen entry
+# Welcome cards
 
-The card shelf is a separate native child window above the welcome window. Its visibility previously depended only on `window.isVisible`. During close/Space transitions AppKit can still report the parent visible after `willClose`, and a queued artwork/layout update could order the shelf front again.
+Welcome displays one card per resumable show. There is no file list. History and the system recent documents menu retain their own data. When there are no shows, the existing “play something” prompt appears in the center. File drops use the global open policy.
 
-The welcome controller now owns an explicit showing/closing state. Close clears it before invoking AppKit. Hiding the shelf sets its alpha to zero, disables mouse events, detaches it from its parent and orders it out. Late updates cannot reattach it; explicitly showing the welcome window permits reattachment. Card geometry, native scrolling and materials stay unchanged.
+## Presentation and input
 
-`python3 other/tests/welcome-shelf-lifecycle-smoke.py` reproduces the closing-window race with real `NSWindow` objects and the production visibility method. It failed before the change and passes afterward, including reopen and empty-shelf transitions. It does not automate a live fullscreen Space transition in the running player.
+`InitialWindowController` owns one transparent, borderless window. Its `ShowFolderShelfView` runs a `CAMetalDisplayLink` while the window is visible and cards exist. Closing clears the showing flag before AppKit can deliver a late visibility change. Occlusion and close invalidate the link. Close also cancels artwork work and pending media preparation. Run `python3 other/tests/welcome-shelf-lifecycle-smoke.py` to exercise the presentation gate.
+
+Each folder has a native button and a masked AppKit backdrop. The window server blurs the desktop under the front cards. Their masks fade out as the glass becomes opaque further back. Metal softens the returning cards past their outlines. It composites the pictures, native text masks, reflected light and short mirrors in a single transparent pass. The shader is bundled as a text resource and compiled once on the renderer queue. Unsupported devices retain native buttons. Reduce Transparency disables the desktop material. Reduce Motion and Disable Animations skip tilt, drift, spring travel and artwork fades.
+
+Drag a card, scroll or use the arrow keys to change the selection. Finger travel controls position directly. The spring predicts one destination from release velocity and ignores the system momentum tail. The resting layout depends on the number of shows. Small rows keep their order, four shows share the front and back equally, and larger libraries follow a looping path. There are at most ten visible cards. Direction changes can interrupt a snap. The system haptic performer handles hover and the detents during direct manipulation.
+
+Clicking a visible card resumes that episode. Return resumes the selected target, including during a snap. The projected rounded silhouette determines the hit area. Blank space drags the window. The **remove** item in the context menu hides the show until it is played again without deleting media or history. Keep the folder identity on both the button and the menu item.
 
 ## Episode resume
 
-On launch and reopen, the shelf uses saved folder identities and the newest matching entries in local playback history. The first card gets its title, target, progress and artwork key together. A dedicated history queue can publish while the availability queue is blocked on a volume. Selecting a card resolves just that entry’s Finder bookmark on the media worker. Full validation handles moved files and newly discovered shows, then saves the shelf. Both passes reject obsolete generations.
+On launch and reopen, the shelf uses saved folder identities and the newest matching entries in local playback history. Ignore standalone file entries in older snapshots. A dedicated history queue can publish the episode, target, progress and artwork key while the availability queue is blocked on a volume. The media worker resolves the selected Finder bookmark. Full validation handles moved files and newly discovered shows, then saves the shelf. Both passes reject obsolete generations.
 
 Run `python3 other/tests/welcome-episode-resume-smoke.py` for first display, dismissal, selection and renamed media. Run `python3 other/tests/welcome-open-io-smoke.py` for rapid selections while media workers are blocked.
 
-## Recent files
-
-Opening the welcome window restores its snapshot. A single recents scan follows show-folder classification so episode rows already represented by cards stay out of the list. The scan detaches history entries on demand until it has 20 eligible rows. History edits and volume changes trigger a fresh scan. Returning to the app checks file availability. With `AppEnvironment.sharedShowEnabled` off, launch and reopen skip LAN discovery, room notifications and the Already watching section.
-
 ## Episode previews
 
-The shelf restores previews independently of the history scan. It accepts timeline previews only when they have enough pixels for the 240 × 128 point card at 2× scale. Dedicated 960-pixel frames are retained even for unusually wide source material. A sharp cached frame stays visible while a more current frame is generated; timeline thumbnails that are too small do not replace it. Matching decodes survive history refreshes. The controller discards stale disk and decode results, and clears a reused card when its episode changes. The replacement crossfades over two seconds. Reduce Motion and Disable Animations skip the crossfade.
+The glass follows the aspect of its decoded frame. A 16:9 placeholder stands in until the first frame arrives. Card widths and heights are capped at 240 and 196 design points respectively. Width-to-height ratios outside 0.42 to 2.8 crop to the nearest bound. On narrow cards the title wraps above the bottom-right play symbol. The window scales the entire composition down to fit a smaller screen.
 
-`python3 other/tests/welcome-artwork-quality-smoke.py` checks synthetic images through the production artwork conversion and pixel dimensions. It does not inspect a live shelf or its edge effect.
+The shelf accepts timeline previews that cover the calculated shape at 2× scale. It retains dedicated 960-pixel frames even for unusually wide sources. Matching decodes survive history refreshes. The controller discards stale disk and decode results. A reused button clears its artwork when the episode changes. An updated frame for the same episode and shape crossfades over two seconds. Textures and mipmaps are prepared on content changes. There is no synchronous GPU readback on a display tick.
 
-The shelf blurs its two edge strips using backdrop views. The central cards and their native text fields render outside those strips at the window’s backing resolution.
+The progress tip follows the lower glass edge. Keep `ShowFolderCardMetrics.progressTip`, `ShowCardPose.contains` and the shader’s cubic corner equation in sync. Animated light moves independently of the saved position. The renderer refracts the underlying picture near the curved sides and keeps text on a separate plane. The [movie discovery proposal](welcome-movie-discovery.md) describes future unopened cards.
 
-A nonselectable header inside the recent list reserves the visible card overlap before the first row. The transparent shadow margin of the shelf window adds no list spacing. With no cards the list omits the header. Scrolling carries the header away and lets rows move behind the covers. The shelf forwards mouse-down events in the exposed gaps to the parent window’s native drag operation. Cards receive their own clicks and the scroll view continues handling wheel events.
+## Render a fixture
+
+From the checkout root, use a disposable output directory already excluded from Time Machine for `$scratch`.
+
+```sh
+xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$scratch/Modules" \
+  yina/AppEnvironment.swift yina/ShowFolder.swift yina/ShowCarousel.swift \
+  yina/ShowCarouselRenderer.swift yina/ShowFolderShelfView.swift \
+  other/tests/welcome-carousel-smoke.swift -o "$scratch/carousel"
+"$scratch/carousel" --clean-start --hover --render "$scratch/carousel.png"
+```
+
+The default fixture uses synthetic shows. It does not open a window or play media. The PNG covers the Metal pass. Desktop blur, live input, hardware feedback and accessibility need a running window. The same source list with `welcome-shelf-dismiss-smoke.swift` as the last input covers the native button and menu paths.

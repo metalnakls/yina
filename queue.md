@@ -1,14 +1,19 @@
 # yina
 
 ## Ideas
+- 2026-12-26 — Defer card entry and removal animations until the carousel is settled.
+- 2026-12-26 — Explore starting playback in the selected glass card and growing the same video view to fullscreen without interrupting audio.
+- 2026-12-26 — Try the episode number above the card title and the episode name as a subtitle below it. Deferred.
 - 2026-12-26 — Ignore blank bindings and count UTF-8 bytes in filter values (IINA #6665, #6666).
 - 2026-12-26 — Check HDR screenshot tags on SDR, cursor hiding after Command-scroll, saved HTTP account updates and the playlist save alert (IINA #6718, #6762, #6669, #6674).
 - 2026-12-26 — Measure Welcome launch and first play together on the next authorized build.
 
 ## Queue
-- 2026-12-26 — Loop the welcome cards in a 3D Metal carousel. Shows only with momentum snap, irregular drift, subtle tilt, layered text, reflections and a blurred lower arc. Preview combines glass edge progress with a moving glow and light parallax. Hold implementation for approval.
+- 2026-12-26 — Review the [movie discovery proposal](docs/welcome-movie-discovery.md) before implementing automatic suggestions from Movies and regularly watched folders. No scanning yet.
 
 ## Completed
+- 2026-12-26 — Loop the welcome cards in a 3D Metal carousel. Shows only, per-video glass shapes, momentum snap, slow independent turns, silent haptics, desktop blur, dispersion and moving progress light.
+- 2026-12-26 — Design movie discovery with separate movie dismissals, source ranking, temporary pauses and private folder exclusions. Keep unopened cards free of progress light.
 - 2026-12-26 — Show the estimated local time the movie will finish at the current playback speed.
 - 2026-12-24 — Keep routine edits lightweight and record project work in one queue.
 - 2026-12-26 — Review IINA upstream for yina 10.3

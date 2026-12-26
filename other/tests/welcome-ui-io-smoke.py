@@ -9,10 +9,7 @@ with tempfile.TemporaryDirectory(prefix='yina-slow-fixture-') as directory:
     def read_source(path):
         return (repo/path).read_text()
     source=read_source('yina/ShowFolder.swift')
-    models=source[:source.index('enum WelcomeRecentSnapshotStore')].replace('UserDefaults','MemoryDefaults')
-    welcome=read_source('yina/InitialWindowController.swift')
-    a=welcome.index('  private func documentIdentity(');b=welcome.index('\n  private static func isDocumentAvailable',a)
-    identity=welcome[a:b].replace('private func','func')
+    models=source[:source.index('enum ShowFolderDismissalStore')].replace('UserDefaults','MemoryDefaults')
     code='''import Cocoa
 @_silgen_name("welcome_io_begin") func begin()
 @_silgen_name("welcome_io_end") func end()->Int32
@@ -23,12 +20,10 @@ final class MemoryDefaults {
  func data(forKey key:String)->Data?{values[key] as? Data}
 }
 enum AppEnvironment { static let defaults=MemoryDefaults() }
-class Probe {
-'''+identity+'''}
 let root=CommandLine.arguments[1]
 let folder=URL(fileURLWithPath:root,isDirectory:true)
 let shows=(0..<3).map { index in
- ShowFolder(kind:.file,folderURL:folder,primaryTitle:"Fixture",
+ ShowFolder(folderURL:folder,primaryTitle:"Fixture",
  resumeURL:URL(string:"file://"+root+"/episode-"+String(index)+".mp4")!,
  secondaryTitle:"Fixture",lastPlayedAt:Date(),position:1,duration:10,thumbnailCacheName:"fixture")
 }
@@ -36,20 +31,18 @@ let entries = shows.map {
  ShowFolderHistoryItem(url: $0.resumeURL, lastPlayedAt: $0.lastPlayedAt, position: 2,
                        duration: $0.duration, thumbnailCacheName: $0.thumbnailCacheName)
 }
-let probe=Probe()
 begin()
 let start=Date()
-// These exact model operations run on the UI thread during row/card redraws,
-// keyboard selection, artwork publication and snapshot updates.
+// These model operations run during keyboard selection and card updates.
 for _ in 0..<3 {
- for show in shows { _=show.identityPath;_=probe.documentIdentity(show.resumeURL) }
+ for show in shows { _=show.identityPath;_=show.resumeActionLabel }
  precondition(ShowFolder.restoredCards(shows, history: entries, dismissals: [:]).first?.position == 2)
  ShowFolderSnapshotStore.save(shows)
 }
 let calls=end();let elapsed=Date().timeIntervalSince(start)
 print(String(format:"Welcome UI: %d filesystem calls, %.3f seconds",calls,elapsed))
 if calls != 0 || elapsed > 0.1 { print("FAIL: intro UI waits for slow-volume filesystem calls");exit(1) }
-print("PASS: card/row identities and snapshot publication perform no media filesystem I/O")
+print("PASS: card identities and snapshot publication perform no media filesystem I/O")
 '''
     swift=root/'main.swift';swift.write_text(models+'\n'+code)
     dylib=root/'delay.dylib';binary=root/'probe'

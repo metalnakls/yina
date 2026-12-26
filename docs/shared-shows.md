@@ -16,7 +16,7 @@ Progress is saved while playing or paused. Another player's saved position is an
 explicit **Resume at…** action for the episode already open. It does not replace
 local resume automatically, open another file, or choose the furthest position.
 
-Opening media from an enabled show starts an ephemeral Watch Together room on the local network. Another Mac sees the host and movie in its Welcome window without opening local history or scanning SMB. Clicking the room explicitly joins. Both Macs can then pause, seek, change speed, and switch episodes in the same show; the host serializes commands and broadcasts the result. Volume and subtitles remain local. **Leave Watch Together** disconnects that player. If the host disappears, the guest keeps its current file without replaying it. See [Watch Together](shared-show-watch-together.md).
+Opening media from an enabled show starts an ephemeral Watch Together room on the local network. In builds with Shared Show enabled, another Mac can find and join the room through **File → Shared Show**. Both Macs can then pause, seek, change speed and switch episodes in the same show. The host serializes commands and broadcasts the result. Volume and subtitles remain local. **Leave Watch Together** disconnects that player. If the host disappears, the guest keeps its current file without replaying it. See [Watch Together](shared-show-watch-together.md).
 
 Choose an episode under **File → Shared Show → Request Download in Glass**
 to request that torrent file. Glass
