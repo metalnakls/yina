@@ -11,6 +11,21 @@ This fork follows upstream selectively. It is not intended to converge on upstre
 - AppKit remains authoritative for playback windows, rendering, PiP, dynamic menus, WebKit, and display integration.
 - SwiftUI modernization starts after the pre-Swift integration branch documented here. Old Settings/XIB UI work is not a reason to expand the pre-Swift scope.
 
+## Playback on meh
+
+Reviewed against IINA `develop` at [8f92756a](https://github.com/iina/iina/commit/8f92756a) on 2026-12-26. Local commit `65e08c34` adapts these changes to yina.
+
+| IINA work | Decision in yina |
+| --- | --- |
+| [#6750](https://github.com/iina/iina/pull/6750), [#6723](https://github.com/iina/iina/pull/6723) | Resolve matched subtitle IDs from the final asynchronous track snapshot. Keep explicit choices and language pairing. |
+| [#6724](https://github.com/iina/iina/pull/6724), [#6489](https://github.com/iina/iina/pull/6489) | Defer player and defaults initialization at Welcome. Interrupt canceled FFmpeg reads for shelf and timeline previews. |
+| [#6454](https://github.com/iina/iina/pull/6454), [#6384](https://github.com/iina/iina/pull/6384), [#6631](https://github.com/iina/iina/pull/6631) | Share MP4 names and subtitle flags across pickers. Give the secondary stream its own scale, including PiP. |
+| [#6475](https://github.com/iina/iina/pull/6475) | Record Cyrillic characters and keep the physical key as a fallback. |
+| [#6758](https://github.com/iina/iina/pull/6758) | Adapt Ryan Whitney’s scripting dictionary to yina’s playback queue and video windows. Omit music mode. |
+| [#6676](https://github.com/iina/iina/pull/6676), [#6354](https://github.com/iina/iina/pull/6354), [#6763](https://github.com/iina/iina/pull/6763) | Resolve repeated query keys, scope approved options to one file and exclude TLS, cookie and arbitrary header overrides. Use `yina://` in the extensions. |
+
+Deferred for separate review in [queue.md](../queue.md) are blank bindings and filter byte counts (#6665, #6666), HDR screenshot tags (#6718), cursor hiding (#6762), HTTP account updates (#6669) and the playlist alert (#6674).
+
 ## Adopted for the pre-Swift branch
 
 Source status was checked on 2026-09-12. Local hashes identify the final commits on `swift`.

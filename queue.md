@@ -17,4 +17,4 @@
 - 2026-12-26 — Align browser link registration and parsing. Handle repeated keys and scope safe options to one file (IINA #6676, #6354, #6763).
 - 2026-12-26 — Support Cyrillic shortcuts in the recorder and player (IINA #6475).
 - 2026-12-26 — Add AppleScript playback controls for Raycast (IINA #6758).
-- 2026-12-26 — Small fixes — Keep the episode resume fixture on Welcome’s lazy player path.
+- 2026-12-26 — Small fixes — Keep the episode resume fixture on Welcome’s lazy player path. · Document yina’s upstream playback changes and AppleScript examples.

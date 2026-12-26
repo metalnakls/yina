@@ -32,6 +32,27 @@ Folder enumeration, subtitle matching and the initial Now Playing metadata updat
 
 Command-modified scrolling and one-finger trackpad movement cannot seek or hold playback. The player still honors scroll mappings for volume and speed. Timeline dragging owns the slider hold. Verify with `python3 other/tests/command-scroll-smoke.py` and `python3 other/tests/osc-swiftui-actions-smoke.py`.
 
+## External controls
+
+AppleScript targets the frontmost player with media open. Welcome and idle players stay outside the list. A script can use `player id` to keep targeting the same player after windows change order. Time values are in seconds. Changes go through the normal playback queue, so an immediate read can still reflect the previous frame.
+
+Each line below is a separate example for Script Editor or a Raycast script.
+
+```applescript
+tell application "yina" to playpause
+tell application "yina" to seek by -10
+tell application "yina" to get current time of front player
+tell application "yina" to set current time of front player to 90
+```
+
+The extensions use `yina://open` or `yina://weblink`. Encode the media URL as one query value, including any query string it contains. The same actions accept older `iina://` links when macOS routes them to yina.
+
+```text
+yina://open?url=https%3A%2F%2Fexample.org%2Fclip.mp4&mpv_start=12.5&pip=1
+```
+
+The last occurrence of a query key wins. `new_window=1` requests a new player. `full_screen=1` takes precedence over `pip=1`. Playback uses the normal pause gate. The transport clears the file’s mpv options on replacement or playlist advance. `AppData.safeMPVOptions` defines the allowlist.
+
 ## Playback button
 
 The floating and docked controls read `PlaybackControls.button`.
