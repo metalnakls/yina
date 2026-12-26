@@ -1,17 +1,21 @@
 # yina
 
 ## Ideas
+
+- 2026-12-26 — Try glass tinted by the movie, with restrained color from nearby frames and slightly richer edges for black artwork. Deferred.
+- 2026-12-26 — Try a separate 3D glass play button that appears just outside the hovered card. Proposal only, deferred.
 - 2026-12-26 — Defer card entry and removal animations until the carousel is settled.
-- 2026-12-26 — Explore starting playback in the selected glass card and growing the same video view to fullscreen without interrupting audio.
 - 2026-12-26 — Try the episode number above the card title and the episode name as a subtitle below it. Deferred.
 - 2026-12-26 — Ignore blank bindings and count UTF-8 bytes in filter values (IINA #6665, #6666).
 - 2026-12-26 — Check HDR screenshot tags on SDR, cursor hiding after Command-scroll, saved HTTP account updates and the playlist save alert (IINA #6718, #6762, #6669, #6674).
 - 2026-12-26 — Measure Welcome launch and first play together on the next authorized build.
 
 ## Queue
-- 2026-12-26 — Review the [movie discovery proposal](docs/welcome-movie-discovery.md) before implementing automatic suggestions from Movies and regularly watched folders. No scanning yet.
+- 2026-12-26 — Start playback inside the selected glass card and expand the live video to fullscreen without interrupting sound or video.
+- 2026-12-26 — Implement [movie discovery](docs/welcome-movie-discovery.md). Infer sources from Movies and watched folders including mounted shares. Use removal feedback and privacy exclusions.
 
 ## Completed
+- 2026-12-26 — Install signed local yina 12 with the Metal welcome carousel. Restore the pinned mpv stream header needed by the remote recovery check.
 - 2026-12-26 — Loop the welcome cards in a 3D Metal carousel. Shows only, per-video glass shapes, momentum snap, slow independent turns, silent haptics, desktop blur, dispersion and moving progress light.
 - 2026-12-26 — Design movie discovery with separate movie dismissals, source ranking, temporary pauses and private folder exclusions. Keep unopened cards free of progress light.
 - 2026-12-26 — Show the estimated local time the movie will finish at the current playback speed.
