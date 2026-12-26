@@ -11,6 +11,8 @@
 - 2026-12-26 — Measure Welcome launch and first play together on the next authorized build.
 
 ## Queue
+- 2026-12-27 — Preview the movie glass, animated play control, card transitions and episode layout before integration.
+- 2026-12-27 — Animate the loading glass as frame artwork arrives.
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
