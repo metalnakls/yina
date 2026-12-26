@@ -1,0 +1,226 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "automatic-gradient": "srgb:1,1,1,1"
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": "automatic"
+    }
+  ],
+  "groups": [
+    {
+      "name": "Sky",
+      "layers": [
+        {
+          "name": "Sky",
+          "image-name": "Sky.svg",
+          "glass": true,
+          "position": {
+            "scale": 1.07,
+            "translation-in-points": [
+              -22,
+              38
+            ]
+          }
+        }
+      ],
+      "opacity": 0.45,
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.08
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.45
+      }
+    },
+    {
+      "name": "Yellow",
+      "layers": [
+        {
+          "name": "Yellow",
+          "image-name": "Yellow.svg",
+          "glass": true,
+          "position": {
+            "scale": 1.07,
+            "translation-in-points": [
+              275,
+              84
+            ]
+          }
+        }
+      ],
+      "opacity": 0.68,
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.08
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.45
+      }
+    },
+    {
+      "name": "Mint",
+      "layers": [
+        {
+          "name": "Mint",
+          "image-name": "Mint.svg",
+          "glass": true,
+          "position": {
+            "scale": 1.07,
+            "translation-in-points": [
+              -107,
+              287
+            ]
+          }
+        }
+      ],
+      "opacity": 0.68,
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.08
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.45
+      }
+    },
+    {
+      "name": "Rose",
+      "layers": [
+        {
+          "name": "Rose",
+          "image-name": "Rose.svg",
+          "glass": true,
+          "position": {
+            "scale": 1.07,
+            "translation-in-points": [
+              173,
+              339
+            ]
+          }
+        }
+      ],
+      "opacity": 0.68,
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.08
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.45
+      }
+    },
+    {
+      "name": "Violet",
+      "layers": [
+        {
+          "name": "Violet",
+          "image-name": "Violet.svg",
+          "glass": true,
+          "position": {
+            "scale": 1.07,
+            "translation-in-points": [
+              -262,
+              183
+            ]
+          }
+        }
+      ],
+      "opacity": 0.68,
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.08
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.45
+      }
+    },
+    {
+      "name": "Apricot",
+      "layers": [
+        {
+          "name": "Apricot",
+          "image-name": "Apricot.svg",
+          "glass": true,
+          "position": {
+            "scale": 1.07,
+            "translation-in-points": [
+              -152,
+              -272
+            ]
+          }
+        }
+      ],
+      "opacity": 0.68,
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.08
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.45
+      }
+    },
+    {
+      "name": "Blue",
+      "layers": [
+        {
+          "name": "Blue",
+          "image-name": "Blue.svg",
+          "glass": true,
+          "position": {
+            "scale": 1.07,
+            "translation-in-points": [
+              -282,
+              -97
+            ]
+          }
+        }
+      ],
+      "opacity": 0.68,
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.08
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.45
+      }
+    },
+    {
+      "name": "Coral",
+      "layers": [
+        {
+          "name": "Coral",
+          "image-name": "Coral.svg",
+          "glass": true,
+          "position": {
+            "scale": 1.07,
+            "translation-in-points": [
+              183,
+              -202
+            ]
+          }
+        }
+      ],
+      "opacity": 0.68,
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.08
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.45
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

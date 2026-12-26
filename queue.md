@@ -15,6 +15,7 @@
 - 2026-12-26 — Implement [movie discovery](docs/welcome-movie-discovery.md). Infer sources from Movies and watched folders including mounted shares. Use removal feedback and privacy exclusions.
 
 ## Completed
+- 2026-12-26 — Preview the welcome cards in Icon Composer format with eight SVG layers extending past the mask.
 - 2026-12-26 — Generate a yina icon concept with overlapping translucent color cards.
 - 2026-12-26 — Install signed local yina 12 with the Metal welcome carousel. Restore the pinned mpv stream header needed by the remote recovery check.
 - 2026-12-26 — Loop the welcome cards in a 3D Metal carousel. Shows only, per-video glass shapes, momentum snap, slow independent turns, silent haptics, desktop blur, dispersion and moving progress light.
