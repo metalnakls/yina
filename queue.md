@@ -13,6 +13,7 @@
 ## Queue
 - 2026-12-26 — Improve low-resolution blur on the back cards, especially the titles. Deferred.
 - 2026-12-27 — Compare progress lights without clipped corners and match Welcome brightness to the player
+- 2026-12-27 — Adjust the OSC chapter marker colors and draw the vertical lines behind the playback thumb.
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
