@@ -11,6 +11,9 @@
 ## Queue
 - 2026-12-27 — Preview the movie glass, animated play control, card transitions and episode layout before integration.
 - 2026-12-27 — Animate the loading glass as frame artwork arrives.
+- 2026-12-27 — Skip unused launch diagnostics and remeasure the signed local build.
+- 2026-12-27 — Refine the glass play sphere and its entrance.
+- 2026-12-27 — Install the approved Welcome and player changes once yina is closed.
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
