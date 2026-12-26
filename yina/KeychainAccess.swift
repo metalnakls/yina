@@ -32,36 +32,31 @@ class KeychainAccess {
     static let httpAuth = ServiceName(rawValue: "YINA Saved HTTP Password")
   }
 
+  private static func passwordQuery(username: String?, service: ServiceName, server: String?, port: Int?) -> [String: Any] {
+    var query: [String: Any] = [:]
+    if let username { query[kSecAttrAccount as String] = username }
+    if server != nil || port != nil {
+      query[kSecClass as String] = kSecClassInternetPassword
+      // The saved label identifies yina's Internet passwords. Only generic passwords have a service.
+      query[kSecAttrLabel as String] = service.rawValue
+      if let server { query[kSecAttrServer as String] = server }
+      // Keychain stores an unspecified port as zero. Omitting it here would match all ports.
+      query[kSecAttrPort as String] = port ?? 0
+    } else {
+      query[kSecClass as String] = kSecClassGenericPassword
+      query[kSecAttrService as String] = service.rawValue
+    }
+    return query
+  }
+
   static func write(username: String, password: String, forService serviceName: ServiceName, server: String? = nil, port: Int? = nil) throws {
     guard !AppEnvironment.isCleanStart else { return }
-    let status: OSStatus
-
-    if let _ = try? read(username: username, forService: serviceName, server: nil, port: nil) {
-
-      // if password exists, try to update the password
-      var query: [String: Any] = [kSecAttrService as String: serviceName.rawValue]
-      if let server { query[kSecAttrServer as String] = server }
-      if let port { query[kSecAttrPort as String] = port }
-      query[kSecClass as String] = server == nil && port == nil ? kSecClassGenericPassword : kSecClassInternetPassword
-
-      // create attributes for updating
-      let passwordData = password.data(using: String.Encoding.utf8)!
-      let attributes: [String: Any] = [kSecAttrAccount as String: username,
-                                       kSecValueData as String: passwordData]
-      // update
-      status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
-
-    } else {
-
-      // try to write the password
-      var query: [String: Any] = [kSecAttrService as String: serviceName.rawValue,
-                                  kSecAttrLabel as String: serviceName.rawValue,
-                                  kSecAttrAccount as String: username,
-                                  kSecValueData as String: password]
-      if let server { query[kSecAttrServer as String] = server }
-      if let port { query[kSecAttrPort as String] = port }
-      query[kSecClass as String] = server == nil && port == nil ? kSecClassGenericPassword : kSecClassInternetPassword
-
+    var query = passwordQuery(username: username, service: serviceName, server: server, port: port)
+    let data = Data(password.utf8)
+    var status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+    if status == errSecItemNotFound {
+      query[kSecAttrLabel as String] = serviceName.rawValue
+      query[kSecValueData as String] = data
       status = SecItemAdd(query as CFDictionary, nil)
     }
 
@@ -75,15 +70,10 @@ class KeychainAccess {
 
   static func read(username: String?, forService serviceName: ServiceName, server: String? = nil, port: Int? = nil) throws -> (username: String, password: String) {
     guard !AppEnvironment.isCleanStart else { throw KeychainError.noResult }
-    var query: [String: Any] = [kSecAttrService as String: serviceName.rawValue,
-                                kSecMatchLimit as String: kSecMatchLimitOne,
-                                kSecReturnAttributes as String: true,
-                                kSecReturnData as String: true]
-    if let username { query[kSecAttrAccount as String] = username }
-    if let server { query[kSecAttrServer as String] = server }
-    if let port { query[kSecAttrPort as String] = port }
-
-    query[kSecClass as String] = server == nil && port == nil ? kSecClassGenericPassword : kSecClassInternetPassword
+    var query = passwordQuery(username: username, service: serviceName, server: server, port: port)
+    query[kSecMatchLimit as String] = kSecMatchLimitOne
+    query[kSecReturnAttributes as String] = true
+    query[kSecReturnData as String] = true
 
     // initiate the search
     var item: CFTypeRef?
