@@ -13,7 +13,7 @@
 ## Queue
 - 2026-12-26 — Improve low-resolution blur on the back cards, especially the titles. Deferred.
 - 2026-12-27 — Adjust the OSC chapter marker colors and draw the vertical lines behind the playback thumb.
-- 2026-12-27 — Blend the tapered progress light with a soft prism, animate progress and vary the drift on each card.
+- 2026-12-27 — Review the combined light in the Metal preview before updating Welcome. Keep the looping progress demo in the preview.
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -38,3 +38,4 @@
 - 2026-12-27 — Verify live playback from the glass card through fullscreen with the display awake. Confirm video and audio timestamps advance on one player and Metal layer.
 - 2026-12-27 — Preserve HDR video frames and render glass highlights in EDR on Welcome cards
 - 2026-12-27 — Compare progress lights without clipped corners and match Welcome brightness to the player
+- 2026-12-27 — Blend the tapered progress light with a soft prism, animate progress and vary the drift on each card.
