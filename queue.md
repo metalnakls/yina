@@ -11,7 +11,6 @@
 - 2026-12-26 — Measure Welcome launch and first play together on the next authorized build.
 
 ## Queue
-- 2026-12-26 — Improve low-resolution blur on the back cards, especially the titles.
 - 2026-12-27 — Adjust the OSC chapter marker colors and draw the vertical lines behind the playback thumb.
 
 ## Completed
@@ -41,3 +40,4 @@
 - 2026-12-27 — Review the combined light in the Metal preview before updating Welcome. Keep the looping progress demo in the preview.
 - 2026-12-27 — Install the approved ambient prism light, animated resume position and player brightness in local yina 12 when closed.
 - 2026-12-27 — Smooth out drag stutter and restore independent spring motion on Welcome cards
+- 2026-12-27 — Improve low-resolution blur on the back cards, especially the titles.

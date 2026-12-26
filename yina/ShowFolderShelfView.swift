@@ -321,6 +321,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       link?.invalidate()
       link = nil
       surface.isHidden = true
+      renderer?.releaseBlurSurfaces()
       lastTick = 0
       lastScroll = nil
       touch = nil

@@ -144,9 +144,10 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
   float blur = card.viewport.w;
   float defocus = smoothstep(0.f, 4.f, blur);
   float aa = max(0.38f, 0.72f * fwidth(sd));
-  // Let the defocused silhouette spread outside the front-face contour.
-  float feather = min(0.42f * min(size.x, size.y), aa + 3.25f * blur);
-  float lod = max(0.f, log2(max(1.f, 2.2f * (aa + 2.f * blur))));
+  // Preserve glyph coverage until the projected card has been composited.
+  // Filtering the finished card softens the artwork, labels and glass together.
+  float feather = aa;
+  float lod = max(0.f, log2(2.2f * aa));
   float blend = card.surface.x;
   float3 accent = card.tint.rgb;
   float3 pearl = mix(accent, float3(1), 0.72f);
@@ -395,4 +396,33 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
   }
   float margin = min(min(p.y + 50, size.y + 52 - p.y), size.x * 0.5f + 50 - abs(centered.x));
   return result * (card.viewport.z * smoothstep(0.f, 11.f, margin));
+}
+
+// Match ShowCarouselRenderer.Filter. Keep all four channels premultiplied
+// through both passes. Samples outside the card see transparent pixels.
+struct BlurFilter {
+  float4 source;
+  float2 axis;
+  float center;
+  uint count;
+  float2 taps[8];
+};
+
+vertex Vertex blurVertex(uint index [[vertex_id]], constant BlurFilter &f [[buffer(0)]]) {
+  float2 uv = float2(index & 1, index >> 1);
+  return {float4(uv * float2(2, -2) + float2(-1, 1), 0, 1), f.source.xy + uv * f.source.zw};
+}
+
+fragment float4 blurFragment(Vertex in [[stage_in]], constant BlurFilter &f [[buffer(0)]],
+                             texture2d<float> layer [[texture(0)]]) {
+  constexpr sampler pixels(coord::pixel, filter::linear, address::clamp_to_edge);
+  float2 lo = f.source.xy + 0.5f;
+  float2 hi = f.source.xy + f.source.zw - 0.5f;
+  float4 sum = layer.sample(pixels, in.point) * f.center;
+  for (uint i = 0; i < f.count; ++i) {
+    float2 step = f.axis * f.taps[i].x;
+    sum += (layer.sample(pixels, min(in.point + step, hi)) +
+            layer.sample(pixels, max(in.point - step, lo))) * f.taps[i].y;
+  }
+  return sum;
 }

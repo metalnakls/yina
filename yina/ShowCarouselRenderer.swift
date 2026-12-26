@@ -50,6 +50,7 @@ final class ShowCarouselRenderer {
   let device: MTLDevice
   private let queue: MTLCommandQueue
   private let pipeline: MTLRenderPipelineState
+  private let blurPipeline: MTLRenderPipelineState
   private let placeholder: Artwork
 
   init?(source: URL, pixelFormat: MTLPixelFormat = ShowCarouselRenderer.surfaceFormat) throws {
@@ -68,6 +69,9 @@ final class ShowCarouselRenderer {
     self.device = device
     self.queue = queue
     pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+    descriptor.vertexFunction = library.makeFunction(name: "blurVertex")
+    descriptor.fragmentFunction = library.makeFunction(name: "blurFragment")
+    blurPipeline = try device.makeRenderPipelineState(descriptor: descriptor)
     guard let image = Self.bitmap(width: 120, height: 64) else { return nil }
     let colors = [CGColor(red: 0.58, green: 0.67, blue: 0.78, alpha: 1),
                   CGColor(red: 0.28, green: 0.31, blue: 0.38, alpha: 1)]
@@ -215,20 +219,111 @@ final class ShowCarouselRenderer {
     return Labels(texture: texture, episodeWidth: Float(episodeWidth))
   }
 
-  /// The caller presents the drawable only after every visible card has been
-  /// encoded. No readback or GPU waits on the window's display link.
-  func encode(_ draws: [Draw], size: CGSize, into target: MTLTexture,
-              backdrop: Bool = false, headroom: Float = 1, expandSDR: Bool = false) -> MTLCommandBuffer? {
+  // Only nonzero defocus needs intermediate pixels. Each tile holds one
+  // already projected card in display pixels, including its transparent halo.
+  private struct Tile {
+    let x: Int
+    let y: Int
+    let filter: Filter
+  }
+
+  // Matches BlurFilter in ShowCarousel.metal. Each linear sample combines
+  // two adjacent coefficients of the same Gaussian, on each side of center.
+  private struct Filter {
+    var source: SIMD4<Float>
+    var axis = SIMD2<Float>(1, 0)
+    var center: Float = 1
+    var count: UInt32
+    var taps = SIMD16<Float>(repeating: 0)
+
+    init(row: Int, width: Int, height: Int, sigma: Float) {
+      source = SIMD4(0, Float(row), Float(width), Float(height))
+      // Cover three standard deviations per side with up to eight pairs.
+      count = UInt32(min(8, ceil(1.5 * sigma)))
+      let factor = -0.5 / (sigma * sigma)
+      var total: Float = 1
+      for i in 0..<Int(count) {
+        let d = Float(2 * i + 1)
+        let a = exp(factor * d * d), b = exp(factor * (d + 1) * (d + 1))
+        taps[2 * i] = d + b / (a + b)
+        taps[2 * i + 1] = a + b
+        total += 2 * (a + b)
+      }
+      center = 1 / total
+      for i in 0..<Int(count) { taps[2 * i + 1] *= center }
+    }
+  }
+
+  // Reuse both surfaces on the same ordered queue. Grow in blocks so
+  // the cards can tilt without reallocating on each display tick.
+  private var scratch: (raw: MTLTexture, horizontal: MTLTexture)?
+  func releaseBlurSurfaces() { scratch = nil }
+
+  private func surfaces(width: Int, height: Int, format: MTLPixelFormat) -> (MTLTexture, MTLTexture)? {
+    if let scratch, scratch.raw.width >= width, scratch.raw.height >= height { return scratch }
+    func capacity(_ n: Int) -> Int { (n + 127) / 128 * 128 }
+    let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format,
+      width: capacity(max(scratch?.raw.width ?? 0, width)),
+      height: capacity(max(scratch?.raw.height ?? 0, height)), mipmapped: false)
+    desc.storageMode = .private
+    desc.usage = [.renderTarget, .shaderRead]
+    guard let raw = device.makeTexture(descriptor: desc),
+          let horizontal = device.makeTexture(descriptor: desc) else { return nil }
+    scratch = (raw, horizontal)
+    return (raw, horizontal)
+  }
+
+  private func encoder(_ buffer: MTLCommandBuffer, target: MTLTexture) -> MTLRenderCommandEncoder? {
     let pass = MTLRenderPassDescriptor()
     pass.colorAttachments[0].texture = target
     pass.colorAttachments[0].loadAction = .clear
     pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0)
     pass.colorAttachments[0].storeAction = .store
-    guard let buffer = queue.makeCommandBuffer(), let encoder = buffer.makeRenderCommandEncoder(descriptor: pass)
-      else { return nil }
-    encoder.setRenderPipelineState(pipeline)
+    return buffer.makeRenderCommandEncoder(descriptor: pass)
+  }
+
+  private func blur(_ tile: Tile, source: MTLTexture, vertical: Bool, in encoder: MTLRenderCommandEncoder) {
+    var filter = tile.filter
+    let rect = filter.source
+    if vertical { filter.axis = [0, 1] }
+    encoder.setViewport(MTLViewport(originX: vertical ? Double(tile.x) : 0,
+      originY: vertical ? Double(tile.y) : Double(rect.y), width: Double(rect.z),
+      height: Double(rect.w), znear: 0, zfar: 1))
+    encoder.setRenderPipelineState(blurPipeline)
+    encoder.setVertexBytes(&filter, length: MemoryLayout<Filter>.stride, index: 0)
+    encoder.setFragmentBytes(&filter, length: MemoryLayout<Filter>.stride, index: 0)
+    encoder.setFragmentTexture(source, index: 0)
+    encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+  }
+
+  /// The caller presents the drawable only after every visible card has been
+  /// encoded. No readback or GPU waits on the window's display link.
+  func encode(_ draws: [Draw], size: CGSize, into target: MTLTexture,
+              backdrop: Bool = false, headroom: Float = 1, expandSDR: Bool = false) -> MTLCommandBuffer? {
+    guard size.width > 0, size.height > 0, let buffer = queue.makeCommandBuffer() else { return nil }
+    let scale = CGFloat(target.width) / size.width
+    var width = 0, height = 0
+    let tiles: [Tile?] = draws.map { draw in
+      let p = draw.pose
+      // Convert the lens radius from local card points to screen pixels.
+      let sigma = min(5.3, 0.66 * p.blur * p.scale * Float(scale))
+      guard sigma > 0.28 else { return nil }
+      // The vertex shader extends the plane by 50–52 points for the
+      // reflection and shadow. Allow for its perspective near the edge.
+      let pad = CGFloat(p.scale) * 58
+      let bounds = p.frame.insetBy(dx: -pad, dy: -pad)
+        .applying(CGAffineTransform(scaleX: scale, y: scale)).integral
+      let w = Int(bounds.width), h = Int(bounds.height)
+      let filter = Filter(row: height, width: w, height: h, sigma: sigma)
+      width = max(width, w)
+      height += h
+      return Tile(x: Int(bounds.minX), y: Int(bounds.minY), filter: filter)
+    }
+    let viewport = MTLViewport(originX: 0, originY: 0, width: Double(target.width),
+                               height: Double(target.height), znear: 0, zfar: 1)
     let range: Float = target.pixelFormat == .rgba16Float ? max(1, headroom) : 0
-    for draw in draws {
+    func paint(_ draw: Draw, in encoder: MTLRenderCommandEncoder) {
+      encoder.setRenderPipelineState(pipeline)
       let p = draw.pose
       let image = draw.image ?? placeholder
       let previous = draw.previous ?? placeholder
@@ -253,7 +348,40 @@ final class ShowCarouselRenderer {
       encoder.setFragmentTexture(draw.labels.texture, index: 2)
       encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
-    encoder.endEncoding()
+
+    // Draw each returning card in isolation. Integer viewport translations
+    // preserve the native pixel grid and let parallax move under the blur.
+    var softened: MTLTexture?
+    if height > 0, let (raw, horizontal) = surfaces(width: width, height: height, format: target.pixelFormat) {
+      guard let first = encoder(buffer, target: raw) else { return nil }
+      for (index, tile) in tiles.enumerated() {
+        guard let tile else { continue }
+        let rect = tile.filter.source
+        var shifted = viewport
+        shifted.originX = -Double(tile.x)
+        shifted.originY = Double(rect.y) - Double(tile.y)
+        first.setViewport(shifted)
+        first.setScissorRect(MTLScissorRect(x: 0, y: Int(rect.y), width: Int(rect.z), height: Int(rect.w)))
+        paint(draws[index], in: first)
+      }
+      first.endEncoding()
+      guard let second = encoder(buffer, target: horizontal) else { return nil }
+      for case let tile? in tiles { blur(tile, source: raw, vertical: false, in: second) }
+      second.endEncoding()
+      softened = horizontal
+    }
+
+    // Fold the vertical blur into the normal back-to-front compositing pass.
+    guard let final = encoder(buffer, target: target) else { return nil }
+    for (index, draw) in draws.enumerated() {
+      if let tile = tiles[index], let softened {
+        blur(tile, source: softened, vertical: true, in: final)
+      } else {
+        final.setViewport(viewport)
+        paint(draw, in: final)
+      }
+    }
+    final.endEncoding()
     return buffer
   }
 }
