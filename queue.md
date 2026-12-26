@@ -6,10 +6,10 @@
 - 2026-12-26 — Measure Welcome launch and first play together on the next authorized build.
 
 ## Queue
-- 2026-12-26 — Show the estimated local time the movie will finish at the current playback speed.
 - 2026-12-26 — Loop the welcome cards in a 3D Metal carousel. Shows only with momentum snap, irregular drift, subtle tilt, layered text, reflections and a blurred lower arc. Preview combines glass edge progress with a moving glow and light parallax. Hold implementation for approval.
 
 ## Completed
+- 2026-12-26 — Show the estimated local time the movie will finish at the current playback speed.
 - 2026-12-24 — Keep routine edits lightweight and record project work in one queue.
 - 2026-12-26 — Review IINA upstream for yina 10.3
 - 2026-12-26 — Select matched subtitles by actual track ID in stable order. Preserve explicit choices and language pairing (IINA #6750, #6723).

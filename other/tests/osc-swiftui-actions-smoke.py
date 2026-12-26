@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the production SwiftUI timeline actions without a window or media engine."""
 from pathlib import Path
+import os
 import subprocess
 import tempfile
 
@@ -23,19 +24,24 @@ state = state.replace("@Observable final class", "final class")
 code = r'''import AppKit
 @@STATE@@
 enum Preference {
-  enum Key { case showRemainingTime }
+  enum Key { case showRemainingTime, rightTimeDisplayMode, timeDisplayPrecision }
   static var remaining = false
+  static var values: [Key: Int] = [:]
   static func bool(for key: Key) -> Bool { remaining }
-  static func set(_ value: Bool, for key: Key) { remaining = value }
+  static func integer(for key: Key) -> Int { values[key] ?? 0 }
+  static func set(_ value: Int, for key: Key) { values[key] = value }
 }
-final class DurationDisplayTextField {
-  static var precision: UInt = 0
-  static func setDisplayPrecision(_ value: UInt) { precision = value }
+enum Constants { enum Time { static let infinite = VideoTime.infinite } }
+extension Double {
+  func roundedHalfDown() -> Double { ceil(self - 0.5) }
 }
-struct VideoTime {
-  let value: Double
-  init(_ value: Double) { self.value = value }
-  var stringRepresentation: String { String(value) }
+struct PlayerCore {
+  static let playerCores: [PlayerCore] = []
+  func refreshSyncUITimer() {}
+}
+extension NSMenu {
+  func addItem(withTitle: String, action: Selector? = nil, target: AnyObject? = nil,
+               tag: Int? = nil, stateOn: Bool = false) {}
 }
 final class Info {
   enum State { case loading, ready; var active: Bool { self == .ready } }
@@ -61,9 +67,7 @@ final class Harness {
   var swiftUITimelineFrameInWindow: NSRect? = NSRect(x: 0, y: 0, width: 200, height: 20)
   var preview: Double?
   var hoverCalls = 0
-  var timeUpdates = 0
   func updateTimePreview(_ value: Double) { preview = value }
-  func updatePlayTime(withDuration: Bool, andProgressBar: Bool) { timeUpdates += 1 }
   func percentToSeconds(_ value: Double) -> Double { value * 2 }
   func swiftUITimelineHover(_ point: CGPoint?, frame: CGRect) { hoverCalls += 1 }
 @@FACTORY@@
@@ -85,8 +89,29 @@ final class Harness {
     actions.moveLoop(false, 60)
     precondition(h.player.abLoopA == 40 && h.player.abLoopB == 120)
     precondition(h.oscTimeline.loopA == 20 && h.oscTimeline.loopB == 60)
+    typealias Mode = DurationDisplayTextField.DisplayMode
+    precondition(Mode.preferred == .duration)
+    Preference.remaining = true
+    precondition(Mode.preferred == .remaining)
+    let label = DurationDisplayTextField(frame: .zero)
+    let now = Calendar.current.date(from: DateComponents(year: 2026, month: 5, day: 10, hour: 14))!
+    func display(_ speed: Double, _ position: Double, at date: Date) -> String {
+      label.mode = .preferred
+      label.updateText(with: VideoTime(3600), given: VideoTime(position), and: VideoTime(2400),
+                       speed: speed, now: date)
+      return label.stringValue
+    }
     actions.toggleTime()
-    precondition(Preference.remaining && h.timeUpdates == 1)
+    precondition(display(2, 1200, at: now) == "2:20 PM")
+    precondition(display(1, 1200, at: now) == "2:40 PM")
+    precondition(display(2, 1800, at: now) == "2:15 PM")
+    precondition(display(2, 1200, at: now.addingTimeInterval(60)) == "2:21 PM")
+    precondition(display(2, 1200, at: now.addingTimeInterval(10 * 3600)) == "12:20 AM")
+    precondition(display(0, 1200, at: now) == "-:--")
+    actions.toggleTime()
+    precondition(display(1, 1200, at: now) == "1:00:00")
+    actions.toggleTime()
+    precondition(display(1, 1200, at: now) == "-40:00")
     actions.setPrecision(3)
     precondition(DurationDisplayTextField.precision == 3)
     actions.hover(nil, .zero)
@@ -99,5 +124,8 @@ with tempfile.TemporaryDirectory(prefix="yina-osc-actions-") as temp:
     swift = Path(temp) / "actions.swift"
     binary = Path(temp) / "actions"
     swift.write_text(code)
-    subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-module-cache-path", str(Path(temp) / "modules"), str(swift), "-o", str(binary)], check=True)
+    subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-module-cache-path",
+                    os.environ.get("SWIFT_MODULE_CACHE_PATH", str(Path(temp) / "modules")),
+                    str(root / "yina/DurationDisplayTextField.swift"), str(root / "yina/VideoTime.swift"),
+                    str(swift), "-o", str(binary)], check=True)
     subprocess.run([str(binary)], check=True)

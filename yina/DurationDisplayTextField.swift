@@ -6,21 +6,54 @@
 //  Copyright © 2017 lhc. All rights reserved.
 //
 
-import Foundation
+import AppKit
 
 class DurationDisplayTextField: NSTextField {
   static let framePrecision: UInt = 4
-  enum DisplayMode {
+  enum DisplayMode: Int {
     case current
     case duration // displays the duration of the movie
     case remaining // displays the remaining time in the movie
+    case finish
+
+    static var preferred: Self {
+      // Zero means the user has not cycled the new three-way control yet.
+      if let saved = Self(rawValue: Preference.integer(for: .rightTimeDisplayMode)), saved != .current {
+        return saved
+      }
+      return Preference.bool(for: .showRemainingTime) ? .remaining : .duration
+    }
+
+    static func advance() {
+      let next: Self
+      switch preferred {
+      case .duration: next = .remaining
+      case .remaining: next = .finish
+      case .finish: next = .duration
+      case .current: return
+      }
+      Preference.set(next.rawValue, for: .rightTimeDisplayMode)
+    }
+  }
+
+  private static let clock: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.timeZone = .autoupdatingCurrent
+    formatter.dateFormat = "h:mm a"
+    return formatter
+  }()
+
+  private static func finishTime(duration: Double, position: Double, speed: Double, now: Date) -> Date? {
+    guard duration.isFinite, duration > 0, duration != VideoTime.infinite.second,
+          position.isFinite, speed.isFinite, speed > 0 else { return nil }
+    let seconds = max(0, duration - max(0, position)) / speed
+    return seconds.isFinite ? now.addingTimeInterval(seconds) : nil
   }
 
   static var precision : UInt = UInt(Preference.integer(for: .timeDisplayPrecision))
-  var mode: DisplayMode = .duration { didSet { updateText() } }
-  var duration: VideoTime = .zero
-  var current: VideoTime = .zero
-  var remaining: VideoTime = .zero
+  var mode: DisplayMode = .duration
+  private(set) var finishDate: Date?
   var frameRate: Double?
 
   override init(frame frameRect: NSRect) {
@@ -33,26 +66,10 @@ class DurationDisplayTextField: NSTextField {
     fatalError("init(coder:) has not been implemented")
   }
   
-  /** Switches the display mode between duration and remaining time */
-  private func switchMode() {
-    switch mode {
-    case .duration:
-      mode = .remaining
-    default:
-      mode = .duration
-    }
-  }
-
   func updateText(with duration: VideoTime, given current: VideoTime,
-                  and remaining: VideoTime, frameRate: Double? = nil) {
-    self.duration = duration
-    self.current = current
-    self.remaining = remaining
+                  and remaining: VideoTime, frameRate: Double? = nil, speed: Double = 1, now: Date = Date()) {
     self.frameRate = frameRate
-    updateText()
-  }
-  
-  private func updateText() {
+    finishDate = nil
     let precision = displayPrecision
     let stringValue: String
     switch mode {
@@ -62,6 +79,10 @@ class DurationDisplayTextField: NSTextField {
       stringValue = duration.stringRepresentationWithPrecision(precision, frameRate: frameRate)
     case .remaining:
       stringValue = "-\(remaining.stringRepresentationWithPrecision(precision, frameRate: frameRate))"
+    case .finish:
+      // The countdown can already be speed-adjusted. Use the media timestamps directly.
+      finishDate = Self.finishTime(duration: duration.second, position: current.second, speed: speed, now: now)
+      stringValue = finishDate.map { Self.clock.string(from: $0) } ?? "-:--"
     }
     self.stringValue = stringValue
   }
@@ -70,8 +91,7 @@ class DurationDisplayTextField: NSTextField {
     super.mouseDown(with: event)
 
     guard mode != .current else { return }
-    self.switchMode()
-    Preference.set(mode == .remaining, for: .showRemainingTime)
+    DisplayMode.advance()
   }
 
   override func scrollWheel(with event: NSEvent) {

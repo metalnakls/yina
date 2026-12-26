@@ -72,7 +72,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
     .toneMappingAlgorithm,
     .toneMappingTargetPeakOverride,
     .themeMaterial,
-    .showRemainingTime,
+    .rightTimeDisplayMode,
     .alwaysFloatOnTop,
     .volumeScrollAmount,
     .playbackSpeedScrollAmount,
@@ -98,10 +98,9 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
       if let newValue = change[.newKey] as? Int {
         setMaterial(Preference.Theme(rawValue: newValue))
       }
-    case PK.showRemainingTime.rawValue:
-      if let newValue = change[.newKey] as? Bool {
-        rightLabel.mode = newValue ? .remaining : .duration
-      }
+    case PK.rightTimeDisplayMode.rawValue:
+      rightLabel.mode = .preferred
+      updatePlayTime(withDuration: true, andProgressBar: false)
     case PK.alwaysFloatOnTop.rawValue:
       if let newValue = change[.newKey] as? Bool {
         if player.info.state == .playing {
@@ -228,7 +227,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
     }
 
     leftLabel.mode = .current
-    rightLabel.mode = Preference.bool(for: .showRemainingTime) ? .remaining : .duration
+    rightLabel.mode = .preferred
 
     updateVolume()
 
@@ -684,7 +683,8 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
       return
     }
     let frameRate = player.info.currentTrack(.video)?.demuxFps
-    [leftLabel, rightLabel].forEach { $0.updateText(with: duration, given: pos, and: remaining, frameRate: frameRate) }
+    leftLabel.updateText(with: duration, given: pos, and: remaining, frameRate: frameRate)
+    rightLabel.updateText(with: duration, given: pos, and: remaining, frameRate: frameRate, speed: player.info.playSpeed)
     let hasFrameRate = (frameRate ?? 0) > 0
     if oscTimeline.hasFrameRate != hasFrameRate { oscTimeline.hasFrameRate = hasFrameRate }
     if oscTimeline.elapsed != leftLabel.stringValue { oscTimeline.elapsed = leftLabel.stringValue }

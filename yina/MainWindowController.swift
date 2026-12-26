@@ -1233,10 +1233,7 @@ class MainWindowController: PlayerWindowController {
           if editing { self.liveText.clearAnalysis(); self.thumbnailPeekView.isHidden = true }
           self.player.setScrubbing(.slider, active: editing)
         },
-        toggleTime: { [weak self] in
-          Preference.set(!Preference.bool(for: .showRemainingTime), for: .showRemainingTime)
-          self?.updatePlayTime(withDuration: true, andProgressBar: false)
-        },
+        toggleTime: DurationDisplayTextField.DisplayMode.advance,
         moveLoop: { [weak self] isA, percent in
           guard let self else { return }
           let seconds = self.percentToSeconds(percent)
@@ -1838,6 +1835,7 @@ class MainWindowController: PlayerWindowController {
   }
 
   func windowWillClose(_ notification: Notification) {
+    finishClockTimer?.invalidate()
     leaveNotchFullscreen()
     PlaybackSettingsWindowController.dismiss(for: player)
     cancelPendingPiPEntry()
@@ -2382,6 +2380,7 @@ class MainWindowController: PlayerWindowController {
 
     let duration = PlaybackControlStyle.Visibility.disappearing.duration
     fadeableViews.setVisible(false, duration: duration) {
+      finishClockTimer?.invalidate()
       player.refreshSyncUITimer()
       if oscPosition == .floating, PlaybackControlStyle.Visibility.usesBlur(duration: duration) {
         oscFloatingView.animateDissolveBlur(to: PlaybackControlStyle.Visibility.hiddenBlurRadius, duration: duration)
@@ -2408,6 +2407,9 @@ class MainWindowController: PlayerWindowController {
         oscFloatingView.finishDissolveAppearance()
       }
       player.refreshSyncUITimer()
+      if rightLabel.mode == .finish && player.effectivePaused {
+        updatePlayTime(withDuration: true, andProgressBar: false)
+      }
     } completion: { [weak self] in self?.oscFloatingView.finishDissolveAppearance() }
   }
 
@@ -2906,13 +2908,27 @@ class MainWindowController: PlayerWindowController {
     animationState == .shown || animationState == .willShow
   }
 
+  private var finishClockTimer: Timer?
+
   override func updatePlayTime(withDuration duration: Bool, andProgressBar: Bool) {
     super.updatePlayTime(withDuration: duration, andProgressBar: andProgressBar)
     syncPIPPlaybackState()
 
+    // While paused the playback timer sleeps. Wake only when the displayed
+    // finish minute changes, which can be partway through a wall-clock minute.
+    finishClockTimer?.invalidate()
+    finishClockTimer = nil
+    guard loaded, player.info.state.loaded, player.effectivePaused, isUITimerNeeded(),
+          rightLabel.mode == .finish, let finish = rightLabel.finishDate else { return }
+    let delay = 60 - finish.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 60)
+    finishClockTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+      guard let self, !self.isRetired, self.isUITimerNeeded(), self.player.info.state.loaded else { return }
+      self.updatePlayTime(withDuration: true, andProgressBar: false)
+    }
   }
 
   func updatePlaybackAccessories(paused: Bool) {
+    if rightLabel?.mode == .finish { updatePlayTime(withDuration: true, andProgressBar: false) }
     if paused {
       speedValueIndex = AppData.availableSpeedValues.count / 2
     }
@@ -3085,6 +3101,7 @@ class MainWindowController: PlayerWindowController {
   }
 
   func updateSpeedLabel(speed: Double) {
+    if rightLabel?.mode == .finish { updatePlayTime(withDuration: true, andProgressBar: false) }
     if (speed == 1) {
       oscSpeedLabelLeft.isHidden = true
       oscSpeedLabelRight.isHidden = true

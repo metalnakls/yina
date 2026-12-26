@@ -334,6 +334,7 @@ struct Preference {
     static let forceTouchAction = Key("forceTouchAction")
 
     static let showRemainingTime = Key("showRemainingTime")
+    static let rightTimeDisplayMode = Key("rightTimeDisplayMode")
     static let scaleRemainingTime = Key("scaleRemainingTime")
     static let timeDisplayPrecision = Key("timeDisplayPrecision")
 
@@ -1148,6 +1149,7 @@ struct Preference {
     .resizeWindowTiming: ResizeWindowTiming.onlyWhenOpen.rawValue,
     .resizeWindowOption: ResizeWindowOption.videoSize10.rawValue,
     .showRemainingTime: false,
+    .rightTimeDisplayMode: 0,
     .scaleRemainingTime: false,
     .timeDisplayPrecision: 0,
     .enableThumbnailPreview: true,
