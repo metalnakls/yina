@@ -11,6 +11,7 @@ osc_source = (ROOT / "yina/OSCFloatingView.swift").read_text()
 stack_source = (ROOT / "yina/TimeLabelOverflowedStackView.swift").read_text()
 metrics_source = (ROOT / "yina/OSCBottomView.swift").read_text()
 floating_source = (ROOT / "yina/FloatingOSCTransport.swift").read_text()
+style_source = (ROOT / "yina/PlaybackControlStyle.swift").read_text()
 floating_swiftui = floating_source[floating_source.index("enum OSCTimelineGeometry"):].replace("@Observable final class", "final class")
 
 
@@ -53,7 +54,7 @@ struct PlaybackButton: View {
 }
 enum PlaybackControlStyle {
   static let oscButtonSide: CGFloat = 24
-  enum Timeline { static func playedColor(base: NSColor, headroom: CGFloat) -> NSColor { base } }
+  @@TIMELINE_STYLE@@
   static func foreground(headroom: CGFloat) -> NSColor { .white }
 }
 extension NSColor { static var mainSliderLoopKnob: NSColor { .systemGray } }
@@ -341,6 +342,7 @@ print("PASS: SwiftUI floating and docked hosts, pressure controls, hit routing, 
 '''
 
 swift = (swift.replace("@@FLOATING_SWIFTUI@@", floating_swiftui)
+         .replace("@@TIMELINE_STYLE@@", extract_method(style_source, "enum Timeline"))
          .replace("@@TRANSPORT_METHOD@@", transport_method)
          .replace("@@MATERIAL_METHOD@@", extract_method(owner_source, "override func constrainMaterial").replace("override func", "func"))
          .replace("@@RESET_METHOD@@", reset_method)
@@ -360,6 +362,7 @@ with tempfile.TemporaryDirectory(prefix="yina-transport-controls-") as temp_dir:
     subprocess.run([
         "xcrun", "swiftc", "-parse-as-library",
         "-module-cache-path", str(temp / "module-cache"),
-        str(ROOT / "yina/PlaybackSliderThumb.swift"), str(source_path), "-o", str(binary_path),
+        str(ROOT / "yina/PlaybackSliderThumb.swift"), str(ROOT / "yina/OSCExtendedDynamicRange.swift"),
+        str(source_path), "-o", str(binary_path),
     ], check=True, cwd=ROOT)
     subprocess.run([str(binary_path)], check=True, cwd=ROOT)

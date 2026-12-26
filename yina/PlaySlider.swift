@@ -20,13 +20,17 @@ private final class SliderChapterMarks: NSView {
           let controller = slider.window?.windowController as? PlayerWindowController,
           let duration = controller.player.info.videoDuration?.second, duration > 0 else { return }
     let bar = slider.sliderCell.barRect(flipped: slider.isFlipped)
-    OSCExtendedDynamicRange.color(.systemGray, headroom: slider.extendedDynamicRangeHeadroom).setFill()
+    let thumb = slider.sliderCell.knobRect(flipped: slider.isFlipped)
+    let headroom = slider.extendedDynamicRangeHeadroom
+    let width = PlaybackControlStyle.Timeline.chapterWidth
     for chapter in controller.player.info.chapters.dropFirst() {
       let fraction = chapter.time.second / duration
       guard fraction > 0, fraction < 1 else { continue }
-      let x = bar.minX + CGFloat(fraction) * bar.width
-      let mark = NSRect(x: round(x) - 0.5, y: bar.minY, width: 1, height: bar.height)
-      NSBezierPath(rect: mark).fill()
+      let x = bar.minX + thumb.width / 2 + CGFloat(fraction) * max(0, bar.width - thumb.width)
+      guard let color = PlaybackControlStyle.Timeline.chapterColor(at: x, thumb: thumb, headroom: headroom) else { continue }
+      color.setFill()
+      let mark = NSRect(x: x - width / 2, y: bar.minY, width: width, height: bar.height)
+      backingAlignedRect(mark, options: .alignAllEdgesNearest).fill()
     }
   }
 }

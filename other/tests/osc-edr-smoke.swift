@@ -49,7 +49,8 @@ import AppKit
     precondition(arrow.contains("imageRect.fill(using: .sourceAtop)"))
 
     let playSlider = try String(contentsOfFile: "yina/PlaySlider.swift", encoding: .utf8)
-    precondition(playSlider.contains("OSCExtendedDynamicRange.color(.systemGray, headroom: slider.extendedDynamicRangeHeadroom)"))
+    precondition(playSlider.contains("let headroom = slider.extendedDynamicRangeHeadroom"))
+    precondition(playSlider.contains("Timeline.chapterColor(at: x, thumb: thumb, headroom: headroom)"))
     precondition(!playSlider.contains("chapterMarks.isHidden = !enabled"))
     let marker = NSColor.systemGray
     precondition(OSCExtendedDynamicRange.color(marker, headroom: 1) == marker)

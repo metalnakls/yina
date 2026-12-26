@@ -168,6 +168,7 @@ private struct ActionProbe: PrimitiveButtonStyle {
     }
     checkFloatingOSC()
     checkDockedOSC()
+    checkChapterMarks()
     checkHostedButtons()
     checkSeekingTransition()
     AppEnvironment.defaults.set(4, forKey: Preference.Key.oscDissolveAppearDuration.rawValue)
@@ -236,6 +237,59 @@ private struct ActionProbe: PrimitiveButtonStyle {
     }
     precondition(visiblePixels > 20 && timelinePixels > 5, "The SwiftUI playback row must render its timeline")
     print("PASS: SwiftUI floating transport renders with native slider")
+  }
+
+  @MainActor static func checkChapterMarks() {
+    let actions = OSCTimelineActions(seek: { _ in }, editingChanged: { _ in }, toggleTime: {},
+                                     moveLoop: { _, _ in }, hover: { _, _ in }, setPrecision: { _ in })
+    for docked in [false, true] {
+      let slider = NSSlider()
+      slider.controlSize = docked ? .small : .regular
+      slider.sizeToFit()
+      let state = OSCTimelineState()
+      state.knobSize = (slider.cell as! NSSliderCell).knobRect(flipped: slider.isFlipped).size
+      state.elapsed = "1:20"
+      state.remaining = "1:20"
+      let view = OSCTimelineView(timeline: state, actions: actions, docked: docked)
+        .frame(width: 360, height: 40).background(Color(white: 0.12)).environment(\.colorScheme, .dark)
+      let host = NSHostingView(rootView: view)
+      let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize),
+                            styleMask: [.borderless], backing: .buffered, defer: false)
+      window.contentView = host
+      func track() -> [CGFloat] {
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.035))
+        host.layoutSubtreeIfNeeded()
+        let image = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+        host.cacheDisplay(in: host.bounds, to: image)
+        return (0..<image.pixelsWide).map { x in
+          image.colorAt(x: x, y: image.pixelsHigh / 2)!.usingColorSpace(.extendedSRGB)!.redComponent
+        }
+      }
+      for headroom: CGFloat in [1, 4] {
+        state.headroom = headroom
+        state.percent = 50
+        state.chapters = []
+        let plain = track()
+        state.chapters = [0.25, 0.49, 0.5, 0.51, 0.75]
+        let marked = track()
+        let change = zip(marked, plain).map(-)
+        let middle = change.count / 2
+        let radius = Int(state.knobSize.width / 2 * window.backingScaleFactor)
+        precondition(change[..<(middle - radius)].min()! < -0.05, "Played marks should darken the bright track")
+        precondition(change[(middle + radius)...].max()! > 0.05, "Upcoming marks should brighten the dim track")
+        precondition(change[(middle - radius)..<(middle + radius)].allSatisfy { abs($0) < 0.01 },
+                     "Chapter marks must leave the entire playhead clear")
+        state.percent = 75
+        let advanced = track()
+        state.chapters = []
+        let after = zip(advanced, track()).map(-)
+        precondition(after[(middle - radius)..<(middle + radius)].min()! < -0.05,
+                     "A covered mark must reappear in the played color as the thumb moves away")
+        precondition(after[(middle + radius)...].allSatisfy { abs($0) < 0.01 },
+                     "The next chapter mark must move behind the thumb")
+      }
+    }
+    print("PASS: floating and docked chapter contrast and playhead occlusion in SDR and HDR")
   }
 
   @MainActor static func checkDockedOSC() {

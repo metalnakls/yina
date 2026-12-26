@@ -30,8 +30,13 @@ requires the macOS compositor. [Apple’s ImageRenderer documentation](https://d
 
 The played track retains the existing 45% HDR lift. The floating and docked OSCs use a
 native SwiftUI `Slider` with its thumb continuously visible. In HDR the slider presents the thumb at playback white using the native knob dimensions. Embedded Quick Settings reads the same live headroom as the timeline. Image-adjustment glyphs mask playback white above their glass background. `OSCTimelineState`
-projects the player's position, chapter marks and A–B points. Slider edits
-send seek and scrub-hold actions to `PlayerCore`. Both timeline hosts use
+projects the player's position, chapter marks and A–B points.
+`PlaybackControlStyle.Timeline` darkens chapter marks on the played track and
+uses translucent track white for upcoming marks. Marks fade over the last
+point before the thumb and stay hidden beneath it. SwiftUI draws the HDR thumb
+above the marks. The native slider keeps its own thumb and tracking.
+
+Slider edits send seek and scrub-hold actions to `PlayerCore`. Both timeline hosts use
 `OSCTimelineGeometry.fraction` (0–1) for hover time and label placement.
 The thumb and A–B markers use percentages (0–100). The tooltip can show the
 full duration while the thumbnail requests a frame before EOF. The paused

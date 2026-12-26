@@ -54,6 +54,27 @@ struct OSCTimelineView: View {
   let actions: OSCTimelineActions
   var docked = false
 
+  private var chapterMarks: some View {
+    let width = timeline.knobSize.width
+    let percent = timeline.percent
+    let chapters = timeline.chapters
+    let headroom = timeline.headroom
+    return Canvas { context, size in
+      let center = OSCTimelineGeometry.x(for: percent, width: size.width, knobWidth: width)
+      let thumb = CGRect(x: center - width / 2, y: 0, width: width, height: size.height)
+      let markWidth = PlaybackControlStyle.Timeline.chapterWidth
+      let height = size.height / 4
+      for fraction in chapters {
+        let x = OSCTimelineGeometry.x(for: fraction * 100, width: size.width, knobWidth: width)
+        guard let color = PlaybackControlStyle.Timeline.chapterColor(at: x, thumb: thumb, headroom: headroom) else { continue }
+        let rect = CGRect(x: x - markWidth / 2, y: (size.height - height) / 2, width: markWidth, height: height)
+        context.fill(Path(rect), with: .color(Color(nsColor: color)), style: FillStyle(antialiased: false))
+      }
+    }
+    .allowsHitTesting(false)
+    .accessibilityHidden(true)
+  }
+
   private func marker(_ isA: Bool, percent: Double, width: CGFloat) -> some View {
     let size = timeline.knobSize
     return RoundedRectangle(cornerRadius: size.height / 2)
@@ -83,16 +104,11 @@ struct OSCTimelineView: View {
         }), in: 0...100, onEditingChanged: actions.editingChanged)
           .controlSize(docked ? .small : .regular)
           .tint(Color(nsColor: PlaybackControlStyle.Timeline.playedColor(base: .white, headroom: timeline.headroom)))
+          .overlay { if !timeline.chapters.isEmpty { chapterMarks } }
           .modifier(PlaybackSliderThumb(fraction: timeline.percent / 100, size: timeline.knobSize, headroom: timeline.headroom))
           .accessibilityLabel("Playback position")
           .overlay {
             GeometryReader { track in
-              ForEach(Array(timeline.chapters.enumerated()), id: \.offset) { _, fraction in
-                Rectangle().fill(Color(nsColor: .systemGray))
-                  .frame(width: 1, height: track.size.height / 4)
-                  .position(x: OSCTimelineGeometry.x(for: fraction * 100, width: track.size.width, knobWidth: timeline.knobSize.width), y: track.size.height / 2)
-              }
-              .allowsHitTesting(false)
               if let loopA = timeline.loopA { marker(true, percent: loopA, width: track.size.width) }
               if let loopB = timeline.loopB { marker(false, percent: loopB, width: track.size.width) }
             }

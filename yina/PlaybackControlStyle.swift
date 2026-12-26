@@ -16,6 +16,18 @@ enum PlaybackControlStyle {
       let exposure = OSCExtendedDynamicRange.luminance(intensity: 0.45, headroom: headroom)
       return NSColor(red: 1, green: 1, blue: 1, alpha: 1, linearExposure: exposure)
     }
+
+    static let chapterWidth: CGFloat = 1
+
+    /// The native slider paints its track and thumb together. Reserve the thumb's
+    /// entire span, including the half-width of a mark at either edge.
+    static func chapterColor(at x: CGFloat, thumb: CGRect, headroom: CGFloat) -> NSColor? {
+      let clearance = abs(x - thumb.midX) - (thumb.width + chapterWidth) / 2
+      guard clearance > 0 else { return nil }
+      let visibility = min(1, clearance)
+      if x < thumb.midX { return .black.withAlphaComponent(0.42 * visibility) }
+      return playedColor(base: .white, headroom: headroom).withAlphaComponent(0.48 * visibility)
+    }
   }
 
   enum Visibility {
