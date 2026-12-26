@@ -6,6 +6,7 @@
 - 2026-12-26 — Measure Welcome launch and first play together on the next authorized build.
 
 ## Queue
+- 2026-12-26 — Show the estimated local time the movie will finish at the current playback speed.
 - 2026-12-26 — Loop the welcome cards in a 3D Metal carousel. Shows only with momentum snap, irregular drift, subtle tilt, layered text, reflections and a blurred lower arc. Preview combines glass edge progress with a moving glow and light parallax. Hold implementation for approval.
 
 ## Completed
