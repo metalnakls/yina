@@ -25,7 +25,7 @@ struct Entry {
   func resolvedURL() -> URL { url }
 }
 final class Welcome {
-  let player: Player? = Player()
+  func playerForOpen() -> Player { Player() }
   var pendingMediaPreparationToken: UInt64?
   let coordinator = Coordinator()
   var showFolderGeneration = 0
