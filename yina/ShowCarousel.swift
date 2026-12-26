@@ -244,6 +244,8 @@ struct ShowCardPose {
   let depth: Float
   let blur: Float
   let alpha: Float
+  var glint: Float = 0
+  var orbit = SIMD2<Float>.zero
 
   func project(_ local: SIMD2<Float>) -> CGPoint {
     let p = projection * SIMD3(local, 1)
@@ -269,7 +271,64 @@ struct ShowCardPose {
     return ShowCardPose(index: index, metrics: metrics, scale: scale * remaining + target.scale * t,
                         projection: projection * remaining + target.projection * t,
                         parallax: parallax * remaining, light: light, cast: cast, radiance: radiance,
-                        depth: depth * remaining, blur: blur * remaining, alpha: alpha * remaining + t)
+                        depth: depth * remaining, blur: blur * remaining, alpha: alpha * remaining + t,
+                        glint: glint * remaining, orbit: orbit * remaining)
+  }
+
+  /// A card takes a short step back in depth instead of blinking in or out.
+  /// Tilt the same plane that carries its artwork, type and reflection.
+  func recessed(leaving: Bool) -> ShowCardPose {
+    var matrix = projection
+    let shrink: Float = leaving ? 0.82 : 0.85
+    let center = matrix.columns.2
+    matrix.columns.0 *= shrink
+    matrix.columns.1 = matrix.columns.1 * shrink + center * (leaving ? 0.00024 : -0.00019)
+    matrix.columns.2.y += (leaving ? 19 : 14) * scale
+    return ShowCardPose(index: index, metrics: metrics, scale: scale * shrink, projection: matrix,
+                        parallax: .zero, light: light, cast: cast, radiance: radiance,
+                        depth: depth, blur: max(blur, 3.2), alpha: 0, orbit: orbit)
+  }
+
+  func moving(from origin: ShowCardPose, fraction t: Float) -> ShowCardPose {
+    if t >= 1 { return self }
+    // Match corners in normalized coordinates if the placeholder became portrait.
+    var start = origin.projection
+    let ratio = origin.metrics.halfSize / metrics.halfSize
+    start.columns.0 *= ratio.x
+    start.columns.1 *= ratio.y
+    let s = 1 - t
+    return ShowCardPose(index: index, metrics: metrics, scale: origin.scale * s + scale * t,
+                        projection: start * s + projection * t,
+                        parallax: origin.parallax * s + parallax * t, light: origin.light * s + light * t,
+                        cast: origin.cast * s + cast * t, radiance: origin.radiance * s + radiance * t,
+                        depth: origin.depth * s + depth * t, blur: origin.blur * s + blur * t,
+                        alpha: origin.alpha * s + alpha * t, glint: origin.glint * s + glint * t,
+                        orbit: origin.orbit * s + orbit * t)
+  }
+
+  /// Follow the actual cubic corner from the underside to the right edge.
+  /// The sphere gains depth, then settles partly in front of the picture.
+  func playLens(_ amount: Float) -> SIMD4<Float> {
+    let t = min(1.1, max(0, amount))
+    let radius = metrics.radius
+    let angle = 1.54 - 1.07 * t + 0.23 * parallax.y - 0.14 * parallax.x + 0.16 * (light.x - 0.5)
+    let radial = SIMD2(cos(angle), sin(angle))
+    let distance = radius / pow(simd_dot(radial * radial, radial), Float(1) / 3)
+    // The back half of the orbit is hidden by the face. It rounds the
+    // silhouette at maximum separation, then comes forward over the film.
+    let arc = -17 + 10 * t + 28 * sin(.pi * t)
+    // Its own slow orbit continues after the spring settles.
+    let center = metrics.halfSize * 2 - radius + radial * (distance + arc) + orbit * t
+    let r = min(26, metrics.halfSize.min() * 0.46) * (0.46 + t * 0.54)
+    return SIMD4(center.x, center.y, r, t)
+  }
+
+  func containsPlay(_ point: CGPoint, amount: Float) -> Bool {
+    guard amount > 0.12, alpha > 0.2, blur < 4 else { return false }
+    let lens = playLens(amount)
+    let p = projection.inverse * SIMD3(Float(point.x), Float(point.y), 1)
+    let delta = SIMD2(p.x, p.y) / p.z + metrics.halfSize - SIMD2(lens.x, lens.y)
+    return simd_length(delta) < lens.z + 5 / max(scale, 0.5)
   }
 
   var frame: CGRect {
@@ -290,6 +349,21 @@ struct ShowCardPose {
   }
 }
 
+/// Only layout changes start a transition. Normal scroll and pointer motion
+/// continue to update the destination at the display's actual refresh rate.
+struct ShowCardMove {
+  let from: ShowCardPose?
+  var delay: Double = 0
+  var start: Double?
+
+  mutating func sample(at time: Double, leaving: Bool) -> Float {
+    if start == nil { start = time + delay }
+    let t = Float(min(1, max(0, (time - (start ?? time)) / (leaving ? 0.26 : 0.43))))
+    if leaving { return t * t * (3 - 2 * t) }
+    return 1 - (1 - t) * (1 - t) * (1 - t) * (1 + 3 * t)
+  }
+}
+
 enum ShowCarouselLayout {
   // Half-step samples from the approved motion study: horizontal offset,
   // height, apparent size and defocus. The return path passes below the cards.
@@ -304,13 +378,13 @@ enum ShowCarouselLayout {
     [-0.369, 0.695, 0.376, 0.56], [-0.394, 0.559, 0.449, 0.29],
     [-0.344, 0.420, 0.588, 0], [-0.166, 0.374, 0.806, 0]
   ]
-  // Four shows have their own path. At each stop two cards share the front
-  // and two sit lower and farther away. The half-steps ease around each end.
+  // Four shows follow an oblique path. Stagger both depth and lateral
+  // position so the two distant cards do not line up with the front two.
   private static let quartet: [SIMD4<Float>] = [
-    [-0.197, 0.362, 1, 0], [0.006, 0.304, 1, 0],
-    [0.202, 0.310, 0.916, 0], [0.341, 0.485, 0.712, 0.18],
-    [0.158, 0.697, 0.56, 0.69], [-0.012, 0.757, 0.50, 0.74],
-    [-0.150, 0.734, 0.603, 0.56], [-0.344, 0.541, 0.728, 0.16]
+    [-0.132, 0.324, 1, 0], [0.083, 0.287, 0.976, 0],
+    [0.252, 0.396, 0.795, 0.02], [0.323, 0.589, 0.60, 0.36],
+    [0.065, 0.748, 0.454, 0.85], [-0.154, 0.741, 0.484, 0.71],
+    [-0.305, 0.623, 0.553, 0.53], [-0.307, 0.415, 0.761, 0.15]
   ]
 
   private static func sample(_ knots: [SIMD4<Float>], _ phase: Float) -> SIMD4<Float> {
@@ -371,6 +445,7 @@ enum ShowCarouselLayout {
   static func poses(count: Int, size: CGSize, motion: ShowCarouselMotion,
                     pointer: SIMD2<Float>, attention: Float, time: Double,
                     reduced: Bool, displacement: (Int) -> SIMD2<Float> = { _ in .zero },
+                    play: (Int) -> Float = { _ in 0 },
                     metrics: (Int) -> ShowFolderCardMetrics = { _ in .standard }) -> [ShowCardPose] {
     guard count > 0, size.width > 0, size.height > 0 else { return [] }
     let view = SIMD2(Float(size.width), Float(size.height))
@@ -387,6 +462,7 @@ enum ShowCarouselLayout {
       let seed = Float(i) * 2.39996 + 0.87
       let front = 1 - smooth(depth, 0.06, 0.64)
       let lean = reduced ? 0 : motion.lean
+      let hover = reduced ? 0 : max(0, play(i)) * front
       var center = SIMD2(p.x + 0.5, p.y)
       let extraHeight = max(0, Float(face.size.height) - 135)
       if count <= 4 {
@@ -412,6 +488,7 @@ enum ShowCarouselLayout {
         center.y += cos(t) * (0.005 + weight * 0.024) * p.z
       }
       center *= view
+      center.x -= 3.5 * hover * fit
       let lag = reduced ? .zero : displacement(i)
       center += lag
       let pad = face.halfSize.y * scale + 12 * fit
@@ -423,8 +500,8 @@ enum ShowCarouselLayout {
       let turn = sin(seconds * (0.31 + 0.04 * cos(seed)) + seed * 1.32)
       let nod = cos(seconds * (0.25 + 0.04 * sin(seed)) + seed * 0.77)
       let sway = lag.x * (0.062 + 0.024 * sin(seed)) - lag.y * 0.035 * cos(seed)
-      let roll = (tilt * 0.105 * sin(seconds * (0.265 - 0.039 * cos(seed)) + seed) + sway) * .pi / 180
-      let yaw = tilt * (max(-1.48, min(1.48, p.x * 2.15 - 0.98 * parallax.x - 0.24 * lean * front)) + 0.45 * turn) + lag.x * 0.22
+      let roll = (tilt * 0.105 * sin(seconds * (0.265 - 0.039 * cos(seed)) + seed) + sway - hover * 0.77) * .pi / 180
+      let yaw = tilt * (max(-1.48, min(1.48, p.x * 2.15 - 0.98 * parallax.x - 0.24 * lean * front)) + 0.45 * turn) + lag.x * 0.22 - hover * 3.2
       let pitch = tilt * (max(-0.83, min(0.83, 0.73 * parallax.y + 0.4 * (p.y - 0.35) + 0.11 * weight * cos(seed))) + 0.28 * nod) - lag.y * 0.22
       let sx = sin(pitch * .pi / 180), cx = cos(pitch * .pi / 180)
       let sy = sin(yaw * .pi / 180), cy = cos(yaw * .pi / 180)
@@ -445,15 +522,19 @@ enum ShowCarouselLayout {
       // Use different periods for spill and intensity. The light can wander
       // over the glass without changing the actual playback position.
       let drift: SIMD2<Float> = reduced ? .zero : SIMD2(sin(t * 1.16), cos(t * 1.91 + seed))
-      let light = SIMD2(0.37 + sin(seed) * 0.25 + p.x * 0.58, 0.07) + drift * 0.04 +
+      let scroll = min(1, abs(lean) * 1.65) * front
+      var light = SIMD2(0.37 + sin(seed) * 0.25 + p.x * 0.58, 0.07) + drift * 0.04 +
         parallax * SIMD2(0.33, 0.29) + SIMD2(-yaw * 0.023, pitch * 0.03)
+      light.x += scroll * (p.x * 1.17 - lean * 0.33)
+      let orbit: SIMD2<Float> = reduced ? .zero : SIMD2(2.4 * sin(1.41 * t), 3.5 * cos(1.67 * t))
       let cast = parallax * SIMD2(8.67, 4) + global * SIMD2(4, 2) +
         SIMD2(-0.83 * yaw - 7.33 * lean * front, 0.55 * pitch) + drift * SIMD2(8, 3)
       let radiance: Float = reduced ? 0.84 : 0.84 + 0.12 * sin(t * 1.63) + 0.06 * cos(t * 2.36)
       let fade = count > 10 ? 1 - smooth(abs(delta), 4, 5) : 1
       result.append(ShowCardPose(index: i, metrics: face, scale: scale, projection: projection,
                                  parallax: parallax, light: light, cast: cast, radiance: radiance, depth: depth,
-                                 blur: 2.9 * depth / p.z, alpha: fade))
+                                 blur: 2.9 * depth / p.z, alpha: fade,
+                                 glint: min(1, max(hover, scroll)), orbit: orbit))
     }
     return result.sorted { $0.scale < $1.scale }
   }

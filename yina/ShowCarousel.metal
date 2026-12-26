@@ -12,11 +12,15 @@ struct Card {
   float4 layers;         // artwork/label parallax, glass highlight position
   float4 progress;       // tip position, outward normal. Negative x means hidden.
   float4 lighting;       // projected light offset, brightness, reflection
-  float4 surface;        // preview blend, episode width, hover, placeholder
+  float4 surface;        // preview blend, episode width, subtitle top, hover or scroll
   float4 tint;           // artwork accent, native desktop material available
   float4 geometry;       // face width, height, cubic corner radius, text inset
   float4 display;        // linear headroom, HDR flags on both frames, expand highlights
   float4 light;          // intensity, drift, dispersion, phase of the traveling reflection
+  float4 leftGlass;      // movie light at the left edge and dark-scene weight
+  float4 rightGlass;
+  float4 playLens;       // orbit center in card coordinates, radius, phase
+  float4 developing;     // time, phase offset, image reveal, waiting for a frame
 };
 
 struct Vertex {
@@ -97,8 +101,8 @@ static float3 frameAt(texture2d<float> frame, texture2d<float> previous,
 }
 
 static float ink(texture2d<float> labels, float2 p, float lod) {
-  float2 extent = float2(labels.get_width(), labels.get_height()) * 0.5f;
-  return labels.sample(linearSampler, p / extent, level(lod)).a;
+  float2 extent = float2(labels.get_width(), labels.get_height()) * 0.25f;
+  return labels.sample(linearSampler, p / extent, level(lod)).r;
 }
 
 // Normalize the cubic's gradient so the bevel has constant thickness.
@@ -132,6 +136,111 @@ static float2 edgeSpace(float2 p, float2 size, float r, float sd) {
   return float2(edgeTravel(foot, size, r), sd + 1.5f);
 }
 
+// The placeholder and the reveal share the same flow. Three folds turn at
+// different radii, then open up to let the real picture come through.
+static float3 developingFrame(float3 image, float2 uv, float2 size, float4 reveal,
+                              float3 left, float3 right, thread float &loading) {
+  float time = reveal.x, seed = reveal.y, progress = reveal.z;
+  float2 p = (uv - 0.5f) * size / min(size.x, size.y);
+  float2 pivot = float2(0.115f * sin(time * 0.86f + seed), 0.085f * cos(time * 1.16f + seed));
+  p -= pivot;
+  float r = length(p);
+  float ripple = sin(3.1f * p.x + 2.6f * p.y + time * 1.4f + seed);
+  float phase = 1.15f * time + seed - 4.7f * r + 0.38f * ripple + progress * 1.6f;
+  float2 axis = float2(cos(phase), sin(phase));
+  float2 q = float2(dot(p, axis), dot(p, float2(-axis.y, axis.x)));
+  float fold = sin(q.x * 6.1f - 0.63f * time + seed) * 0.075f + 0.04f * cos(4.f * q.y + time);
+  float stream = q.y + 0.23f * q.x + fold;
+  float swirl = gauss(stream - 0.108f, 0.12f) * gauss(q.x - 0.175f, 0.39f);
+  float ribbon = gauss(stream - 0.025f, 0.036f) * gauss(q.x - 0.21f, 0.32f);
+  float undertow = gauss(stream + 0.16f + 0.11f * sin(5.f * q.x + time), 0.102f) * gauss(q.x + 0.2f, 0.42f);
+  float plume = gauss(stream + 0.075f, 0.29f) * gauss(q.x + 0.26f, 0.45f);
+  float3 a = mix(float3(0.24f, 0.69f, 0.83f), left, 0.43f + 0.55f * progress);
+  float3 b = mix(float3(0.58f, 0.39f, 0.93f), right, 0.46f + 0.52f * progress);
+  float3 fog = float3(0.045f, 0.057f, 0.089f) + a * (0.029f + 0.34f * swirl + 0.118f * ribbon)
+             + b * (0.118f * plume + 0.195f * undertow);
+  // Small pockets of light follow the current instead of looping as a spinner.
+  for (int i=0; i<3; ++i) {
+    float k = float(i);
+    float age = fract(time * (0.43f + 0.056f * k) + 0.327f * k + seed);
+    float2 bubble = q - float2(0.11f + 0.23f * age + 0.064f * sin(4.f * k + time),
+                               0.21f - 0.38f * age + 0.058f * cos(2.8f * k));
+    float envelope = 4.f * age * (1 - age);
+    float extent = 0.009f + 0.021f * envelope;
+    float edge = gauss(length(bubble) - extent, 0.006f);
+    fog += a * (0.14f * edge + 0.16f * spot(bubble + 0.42f * extent, float2(0.009f))) * envelope;
+  }
+  float threshold = clamp(0.10f + 0.86f * length(uv - 0.5f) + 0.09f * ripple - 0.11f * swirl, 0.12f, 0.88f);
+  float scene = smoothstep(threshold - 0.27f, threshold + 0.27f, progress);
+  scene = mix(scene * smoothstep(0.f, 0.23f, progress), 1.f, smoothstep(0.67f, 1.f, progress));
+  loading = 1 - scene;
+  return mix(fog, image, scene);
+}
+
+// Signed distance and outward normal of the rounded play triangle.
+static float3 playProfile(float2 point) {
+  float2 p = float2(point.x, abs(point.y));
+  const float2 a = float2(-0.193f, 0.30f), edge = float2(0.52f, -0.30f);
+  float2 base = p - float2(a.x, min(a.y, p.y));
+  float2 side = p - a - edge * saturate(dot(p - a, edge) / dot(edge, edge));
+  float2 nearest = dot(base, base) < dot(side, side) ? base : side;
+  float sign = (p.x > a.x && dot(p - a, float2(-edge.y, edge.x)) < 0) ? -1.f : 1.f;
+  float distance = length(nearest);
+  float2 normal = sign * nearest / max(distance, 0.00001f);
+  return float3(normal.x, point.y < 0 ? -normal.y : normal.y, sign * distance - 0.082f);
+}
+
+// A solid with rounded corners and a continuous bevel. xyz is its analytic
+// surface normal and w is the signed distance to the closest point on it.
+static float4 playSolid(float3 p) {
+  float3 outline = playProfile(p.xy);
+  constexpr float bevel = 0.044f;
+  float2 d = float2(outline.z, abs(p.z) - 0.125f) + bevel;
+  float2 outside = max(d, 0.f);
+  float len = length(outside);
+  float2 axis = len > 0.00001f ? outside / len : (d.x > d.y ? float2(1, 0) : float2(0, 1));
+  float3 normal = float3(outline.xy * axis.x, sign(p.z) * axis.y);
+  return float4(normal, len + min(0.f, max(d.x, d.y)) - bevel);
+}
+
+// Intersect a ray in water with a rounded triangular prism. Bound work to
+// the small center of a visible sphere and skip the gap before its front.
+static float4 playPrism(float3 water, float3 innerPoint, float2 view, float phase,
+                        float footprint, thread float &shadow, thread float &white) {
+  float3 front = normalize(float3(-0.30f + view.x * 0.53f - (1 - phase) * 0.96f,
+                                 -0.25f + 0.40f * view.y, 1.f));
+  float3 u = normalize(float3(front.z, 0, -front.x));
+  float3 v = cross(front, u);
+  float3 start = innerPoint - float3(-0.01f + 0.041f * view.x, 0.032f * view.y, 0);
+  float3 origin = float3(dot(start,u), dot(start,v), dot(start,front)) / 0.84f;
+  float3 ray = float3(dot(water,u), dot(water,v), dot(water,front));
+  float slope = max(0.12f, -ray.z);
+  float3 plane = origin + ray * (origin.z / slope);
+  float contact = playProfile(plane.xy - float2(0.055f,0.105f) + view * 0.043f).z;
+  shadow = 0.58f * (1 - smoothstep(-0.052f, 0.17f, contact));
+  float3 p = origin + ray * max(0.f, (origin.z - 0.125f) / slope);
+  float4 nearest = float4(0, 0, 1, 1);
+  for (int j = 0; j < 12; ++j) {
+    float4 hit = playSolid(p);
+    if (hit.w < nearest.w) nearest = hit;
+    if (hit.w < 0.0015f || hit.w > 0.45f || p.z < -0.125f - footprint) break;
+    p += ray * hit.w;
+  }
+  float coverage = 1 - smoothstep(0.001f, footprint, nearest.w);
+  if (coverage <= 0) return 0;
+  float3 normal = u * nearest.x + v * nearest.y + front * nearest.z;
+  float3 key = normalize(float3(-0.44f, -0.65f, 0.81f) + float3(view * 0.24f, 0));
+  float3 reflection = reflect(water, normal);
+  float diffuse = saturate(dot(key,normal));
+  float face = saturate(nearest.z);
+  float shine = powr(saturate(dot(reflection,key)), 18.f);
+  float bounce = powr(saturate(dot(reflection, normalize(float3(0.37f,0.84f,0.39f)))), 10.f);
+  float3 ceramic = float3(0.55f,0.61f,0.7f) + 0.26f * diffuse + 0.18f * face;
+  ceramic += 0.22f * shine + float3(0.16f,0.19f,0.24f) * bounce;
+  white = (0.18f + 0.46f * diffuse) * face + 0.29f * shine + 0.075f * bounce;
+  return float4(ceramic, coverage);
+}
+
 fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[buffer(0)]],
                                  texture2d<float> frame [[texture(0)]],
                                  texture2d<float> previous [[texture(1)]],
@@ -140,6 +249,9 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
   float radius = card.geometry.z, inset = card.geometry.w;
   float2 p = in.point, centered = p - size * 0.5f;
   float2 uv = p / size;
+  float2 dx = dfdx(p), dy = dfdy(p);
+  float pixel = max(length(dx), length(dy));
+  float activity = card.surface.w;
   float sd = cardDistance(centered, size * 0.5f, radius);
   float blur = card.viewport.w;
   float defocus = smoothstep(0.f, 4.f, blur);
@@ -150,6 +262,12 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
   float lod = max(0.f, log2(2.2f * aa));
   float blend = card.surface.x;
   float3 accent = card.tint.rgb;
+  // The two shoulders collect light from their own half of the picture.
+  // Color moves in the lens as the viewing angle changes, not in the film.
+  float4 film = mix(card.leftGlass, card.rightGlass,
+                    smoothstep(0.08f, 0.92f, uv.x + 0.10f * (uv.y - 0.5f) - 0.06f * card.layers.x));
+  float glass = 0.20f * smoothstep(0.32f, 1.f, film.w);
+  float3 pigment = film.rgb;
   float3 pearl = mix(accent, float3(1), 0.72f);
   float2 parallax = card.layers.xy;
   // Pin the edges while letting the image plane move below the labels.
@@ -174,6 +292,7 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
       float distance = cardDistance(mirror - size * 0.5f, size * 0.5f, radius);
       float alpha = (1 - smoothstep(-3.f, 3.f, distance)) * powr(saturate((41 - below) / 38.f), 2.f);
       float3 rgb = frameAt(frame, previous, mirror / size, max(2.6f, lod), blend, display);
+      rgb += pigment * glass * 0.18f * gauss(below, 14.f);
       result = over(result, rgb, card.lighting.w * alpha * (1 - defocus));
     }
   }
@@ -220,7 +339,8 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
     float3 edge = frameAt(frame, previous, sideUV, max(2.f, lod), blend, display);
     float polish = 1 - smoothstep(0.f, 0.48f + aa, abs(back + 0.42f));
     float3 wall = edge * 0.48f + 0.042f * accent + 0.035f;
-    wall += pearl * (0.08f + 0.19f * polish) *
+    wall += pigment * glass * (0.16f + 0.14f * polish);
+    wall += pearl * (0.035f + 0.075f * polish) *
             (0.46f + 0.54f * abs(dot(outward, normalize(float2(-0.45f, 1) + tilt))));
     result = over(result, wall, (1 - smoothstep(-feather, feather, back)) * (1 - defocus) * 0.89f);
   }
@@ -235,16 +355,20 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
     float3 ray = refract(-eye, normal, 1.f / 1.49f);
     float2 bend = 10 * rim * (ray.xy / max(-ray.z, 0.35f) + 0.67f * eye.xy);
     float2 lensUV = filmUV + bend / size;
-    float3 rgb = frameAt(frame, previous, lensUV, lod, blend, display);
+    float imageBlend = card.developing.z < 1 ? 1 : blend;
+    float3 rgb = frameAt(frame, previous, lensUV, lod, imageBlend, display);
     // Light arriving through a curved side separates by wavelength. The
     // movie stays registered through the flat center, including all type.
     float side = smoothstep(0.3f, 0.96f, abs(outward.x)) * (1 - defocus);
     if (rim > 0 && side > 0) {
       float2 separation = outward * (1.55f * rim * slope * side) / size;
-      rgb.r = frameAt(frame, previous, lensUV + separation, lod, blend, display).r;
-      rgb.b = frameAt(frame, previous, lensUV - separation, lod, blend, display).b;
+      rgb.r = frameAt(frame, previous, lensUV + separation, lod, imageBlend, display).r;
+      rgb.b = frameAt(frame, previous, lensUV - separation, lod, imageBlend, display).b;
     }
-    float placeholder = card.surface.w;
+    float placeholder = 0;
+    if (card.developing.z < 1) {
+      rgb = developingFrame(rgb, uv, size, card.developing, card.leftGlass.rgb, card.rightGlass.rgb, placeholder);
+    }
     float vignette = smoothstep(0.51f, 1.f, uv.y);
     rgb *= 1 - vignette * (0.36f + 0.26f * (1 - uv.x));
     // The broad window reflection travels across the face separately
@@ -257,8 +381,22 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
     float bounce = spot(uv - float2(0.97f - viewLight.x * 0.27f, 0.8f - viewLight.y * 0.6f), float2(0.22f, 0.25f));
     float3 reflectionLight = float3(0.94f, 0.975f, 1) * (0.112f * pane + 0.064f * streak)
                             + mix(accent, pearl, 0.42f) * (0.048f * bounce);
-    rgb += max(0.f, 1 - rgb) * reflectionLight * (1 - defocus);
+    rgb += max(0.f, 1 - rgb) * reflectionLight * (0.52f + 0.66f * activity) * (1 - defocus);
 
+    // A transmitted pool inside the bevel and a narrower reflected seam.
+    // Follow the projected light so the thickest color changes with the tilt.
+    float room = 1 - smoothstep(0.12f, 0.67f, dot(rgb, float3(0.2126f, 0.7152f, 0.0722f)));
+    float2 lightAxis = normalize(float2(0.67f - viewLight.x, 0.5f - viewLight.y) + tilt);
+    float curve = dot(outward, lightAxis);
+    float facing = 0.35f + 0.65f * curve * curve;
+    float prismGlass = glass * room;
+    float lip = gauss(sd + 2.1f, 4.2f);
+    float paneDepth = gauss(sd + 3.f, 13.f + 9.f * facing);
+    float shoulder = 0.35f + 0.65f * abs(outward.x);
+    float pool = paneDepth * (0.064f + 0.125f * facing) * shoulder + lip * (0.14f + 0.13f * side);
+    rgb += max(0.f, 1 - rgb) * pigment * prismGlass *
+           (pool + 0.095f * pane + 0.073f * bounce);
+    specular += prismGlass * pigment * lip * 0.032f * (1 - defocus);
     // The episode floats above a locally frosted sample of this same frame.
     float2 episodePoint = p - parallax * float2(4.33f, 2.6f);
     float width = card.surface.y;
@@ -267,29 +405,25 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
       float3 frost = frameAt(frame, previous, filmUV, max(4.4f, lod), blend, display);
       float3 glass = frost * 0.48f + 0.05f;
       rgb = mix(rgb, glass, 0.64f * (1 - smoothstep(-feather, feather, capsule)));
-      rgb += 0.098f * (1 - smoothstep(0.f, aa + 0.46f, abs(capsule))) / (1 + blur);
+      rgb += 0.063f * (1 - smoothstep(0.f, aa + 0.46f, abs(capsule))) / (1 + blur);
     }
     float2 titlePoint = p - parallax * float2(3.47f, 2.13f);
-    float2 textPoint = p.y < 38 ? episodePoint : titlePoint;
-    if (textPoint.x < size.x && textPoint.y < size.y) {
-      rgb *= 1 - 0.64f * ink(labels, textPoint - float2(0, 1.5f), max(2.1f, lod));
-      float glyph = ink(labels, textPoint, lod);
-      bool small = textPoint.y < 38;
-      rgb = mix(rgb, float3(1), glyph * (small ? 0.82f : 1.f));
+    float2 textPoint = width > 0 && p.y < 36 ? episodePoint : titlePoint;
+    if (all(textPoint >= 0) && all(textPoint < size)) {
+      // Sample the projected pixel footprint rather than the bevel's distance
+      // gradient. Small type then keeps its weight as the card turns.
+      float typeLOD = max(0.f, log2(2 * pixel));
+      float2 a = (dx + dy) * 0.25f, b = (dx - dy) * 0.25f;
+      float glyph = 0.25f * (ink(labels, textPoint - a, typeLOD) + ink(labels, textPoint + a, typeLOD)
+                           + ink(labels, textPoint - b, typeLOD) + ink(labels, textPoint + b, typeLOD));
+      bool episode = width > 0 && textPoint.y < 36;
+      bool subtitle = card.surface.z > 0 && textPoint.y >= card.surface.z;
+      float shadow = ink(labels, textPoint - float2(0, 1.25f), max(3.1f, typeLOD));
+      rgb *= 1 - (episode ? 0.26f : 0.58f) * shadow;
+      rgb = mix(rgb, float3(1), glyph * (episode ? 0.80f : subtitle ? 0.75f : 1.f));
       whiteMask = glyph;
-      whiteGain = glyph * (small ? 0.37f : 1.f);
+      whiteGain = glyph * (episode ? 0.25f : subtitle ? 0.18f : 1.f);
     }
-    float2 playCenter = size - float2(inset + 10, size.x < 150 ? 24 : 31);
-    float2 play = (titlePoint - playCenter) * 1.38f;
-    if (card.surface.z > 0 && all(abs(play) < float2(16, 15))) {
-      float2 symbol = play + float2(size.x + 18, size.y * 0.5f);
-      rgb *= 1 - 0.65f * card.surface.z * ink(labels, symbol - float2(0, 1), 2.1f);
-      float symbolMask = card.surface.z * ink(labels, symbol, lod);
-      rgb = mix(rgb, float3(1), symbolMask);
-      whiteMask = max(whiteMask, symbolMask);
-      whiteGain = max(whiteGain, symbolMask);
-    }
-
     // Bright footage already defines the curved edge. A dark inner band
     // there would read as a second outline, especially over pale sky or ice.
     float bright = smoothstep(0.26f, 0.58f, dot(rgb, float3(0.2126f, 0.7152f, 0.0722f)));
@@ -308,17 +442,23 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
       float2 field = normalize(lamp + 0.001f);
       float keyArc = saturate(dot(outward, field));
       float arc = powr(keyArc, 5.f) + 0.44f * powr(saturate(-dot(outward, field)), 8.f);
-      float sweep = spot(uv - card.layers.zw, float2(0.31f, 0.32f));
-      float glint = (0.067f + 0.36f * arc + 0.26f * sweep) * edge * (1 - defocus);
+      // Only short portions of the rolled edge face a light. The two
+      // reflections travel in opposite directions as the card crosses it.
+      float x = clamp(viewLight.x, -0.13f, 1.13f);
+      float sweep = spot(uv - float2(x, 0.02f), float2(0.122f, 0.103f));
+      float returnLight = spot(uv - float2(1 - 0.88f * x, 0.98f), float2(0.116f, 0.16f));
+      float catchlight = saturate(sweep + 0.48f * returnLight);
+      float glint = (0.027f + (0.23f + 0.28f * arc + 0.25f * activity) * catchlight) * edge * (1 - defocus);
       float3 focusColor = mix(pearl, float3(1.f), 0.55f);
+      focusColor = mix(focusColor, mix(pigment, float3(1), 0.45f), 0.76f * prismGlass);
       float inner = rim * (1 - rim) * 4;
       // The inside reflection of a white source fans into spectral fringes.
       // Its center and spread change around the corner and with viewing angle.
       if (side > 0) {
         float along = uv.y + outward.y * 0.12f - viewLight.y * 0.36f + tilt.y;
         float focus = 0.48f + outward.x * (0.22f - tilt.x) + parallax.x * 0.16f;
-        float flare = spot(float2(along - focus, 0), float2(0.26f, 1));
-        flare += 0.45f * spot(float2(along - focus + 0.48f * outward.x, 0), float2(0.13f, 1));
+        float flare = gauss(along - focus, 0.152f) * (0.74f + 0.26f * activity);
+        flare += 0.24f * gauss(along - focus + 0.48f * outward.x, 0.083f);
         float caustic = 2.05f + 1.25f * outward.y + 1.35f * (along - focus) + 2.1f * dot(tilt, outward);
         float3 bands = (-sd - caustic) + float3(1.1f, 0.04f, -1.12f) * (0.72f + 0.52f * flare);
         float3 spectrum = exp2(-bands * bands / (0.44f + 0.56f * aa));
@@ -327,9 +467,10 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
         specular += spectrum * (0.19f * side * flare);
       }
       rgb *= 1 - inner * (0.12f + 0.14f * (1 - keyArc)) * (1 - bright);
-      rgb += accent * 0.075f * inner * (1 - keyArc);
-      float reflected = saturate(glint + 0.24f * fresnel +
-                (0.42f * keyReflection + 0.25f * fill) * smoothstep(0.f, 0.45f, rim));
+      rgb += accent * 0.033f * inner * (1 - keyArc);
+      float reflectionWeight = 0.105f + 0.895f * catchlight;
+      float reflected = saturate(glint + reflectionWeight * (0.21f * fresnel +
+                (0.42f * keyReflection + 0.25f * fill) * smoothstep(0.f, 0.45f, rim)));
       rgb = mix(rgb, focusColor, reflected);
       specular += focusColor * (reflected * reflected) * (1 - defocus);
       specular *= 1 - smoothstep(-feather, feather, sd);
@@ -341,7 +482,7 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
     }
     // The desktop is sampled by a masked NSVisualEffectView under this
     // plane. Preserve the title contrast and open the glass up at the lip.
-    float transmission = 0.2f - 0.15f * vignette + 0.21f * rim * (1 - bright) + 0.36f * placeholder;
+    float transmission = 0.2f - 0.15f * vignette + 0.21f * rim * (1 - bright) + 0.095f * placeholder;
     // Defocus darkens the returning cards, never fading the desktop blur
     // and artwork together. At full depth there is no raw desktop leakage.
     float opacity = 1 - card.tint.a * transmission * (1 - smoothstep(0.5f, 1.8f, blur)) * smoothstep(0.f, 7.f, -sd);
@@ -385,6 +526,108 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
     result = over(result, float3(1), intensity * flux);
     result = over(result, caustic / max(split, 0.0001f), 0.64f * intensity * split);
     specular += intensity * (pearl * (0.24f * line + 0.14f * soft) + flux + 0.45f * caustic);
+  }
+  // Trace only inside the moving sphere, and only while it is visible.
+  if (card.playLens.w > 0 && defocus < 1) {
+    float r = card.playLens.z, phase = card.playLens.w;
+    float2 v = p - card.playLens.xy;
+    float dist = length(v);
+    if (dist < r + 17.f) {
+      float rise = smoothstep(0.39f, 0.72f, phase);
+      float opacity = smoothstep(0.f, 0.28f, phase) * (1 - defocus);
+      float cover = opacity * mix(smoothstep(-feather, feather, sd), 1.f, rise);
+      float2 fall = float2(2.f, 5.f) - parallax * 2.8f;
+      float shadow = spot(v - fall, float2(r + 3, r + 1));
+      float castShadow = cover * (0.49f * shadow + 0.23f * gauss(dist - r + 0.6f, 3.f));
+      result = over(result, float3(0.006f,0.009f,0.017f), castShadow);
+      float border = dist - r;
+      float sphereAA = max(0.25f, pixel * 0.72f);
+      if (border < sphereAA) {
+        float coverage = (1 - smoothstep(-sphereAA, sphereAA, border)) * cover;
+        float2 local = v / r;
+        float3 eye = normalize(float3(-0.52f * tilt + 0.085f * parallax, 1.f));
+        float3 normal = normalize(float3(local, sqrt(saturate(1 - dot(local, local)))));
+        float incidence = saturate(dot(eye, normal));
+        // Four refractions: air to the outer wall, through the water,
+        // back into the shell, then into the gap above the picture.
+        constexpr float iGlass = 1.46f, iWater = 1.333f, shell = 0.894f;
+        float3 inside = refract(-eye, normal, 1.f / iGlass);
+        float chord = -dot(normal, inside);
+        float3 innerPoint = normal + inside * (chord - sqrt(max(0.f, chord * chord + shell * shell - 1)));
+        float3 water = refract(inside, innerPoint / shell, iGlass / iWater);
+        float3 farWall = innerPoint - 2.f * water * dot(innerPoint,water);
+        float3 backRay = refract(water, -farWall / shell, iWater / iGlass);
+        float path = dot(farWall,backRay);
+        float3 exit = farWall + backRay * (sqrt(path * path + 1 - shell*shell) - path);
+        float3 ray = refract(backRay, -exit, iGlass);
+        float2 hit = exit.xy + ray.xy * min(3.4f, max(0.f, exit.z + 1.92f) / max(0.13f, -ray.z));
+        float2 projected = card.playLens.xy + hit * r;
+        float cardEdge = cardDistance(projected - size * 0.5f, size * 0.5f, radius);
+        // A pixel covers more of the film at the grazing edge of the ball.
+        // Filter both the silhouette and the refracted texture in that space.
+        float span = clamp(fwidth(cardEdge), 0.65f, 10.f);
+        float onFilm = 1 - smoothstep(-span, span, cardEdge);
+        float2 uvRay = projected / size + parallax * 0.012f;
+        float footprint = max(length(dfdx(projected)), length(dfdy(projected)));
+        float rayLOD = clamp(log2(2.5f * max(pixel, footprint)), 0.5f, 5.f);
+        float3 filmRay = frameAt(frame, previous, uvRay, rayLOD, blend, display);
+        float3 backdrop = float3(0.15f, 0.177f, 0.20f);
+        float3 body = mix(backdrop, filmRay * 0.78f + 0.043f, onFilm);
+        // A second, internally reflected ray sees a small inverted section
+        // of the picture. Its magnification rises towards the critical angle.
+        float2 panorama = 0.5f - 0.43f * normal.xy + 0.11f * parallax;
+        float3 ambient = frameAt(frame, previous, panorama, 3.7f, blend, display);
+        float3 silver = float3(0.77f, 0.872f, 1.f);
+        body += (0.085f + 0.26f * (1 - incidence)) * (0.62f * ambient + silver * 0.38f);
+        body += silver * 0.14f * powr(saturate(0.44f + 0.65f * local.y - 0.21f * local.x), 2.f);
+        // A tiny reflected copy of the card lip lives inside the lower arc.
+        float imageRim = filament(cardEdge + 1.2f, 1.42f, span) * 0.27f;
+        float3 reflection = reflect(-eye, normal);
+        float2 drift = parallax * 0.25f + (card.layers.zw - float2(0.4f,0.08f)) * 0.28f;
+        drift += float2(-0.41f, 0.34f) * (1 - phase);
+        float2 sky = reflection.xy - drift;
+        float fresnel = 0.042f + 0.92f * powr(1 - incidence, 4.3f);
+        float y = sky.y - 0.27f * sky.x + 0.24f * sky.x * sky.x;
+        float front = smoothstep(-0.2f,0.28f, reflection.z);
+        float window = (1 - smoothstep(-0.48f,0.05f,y)) * front;
+        float slash = gauss(y + 0.42f,0.135f) * gauss(sky.x + 0.35f,0.51f) * front;
+        float flash = spot(sky - float2(-0.48f,-0.68f), float2(0.32f,0.18f)) * front;
+        float2 bounceUV = local - 0.32f * drift;
+        float horizon = bounceUV.y + 0.43f * bounceUV.x * bounceUV.x + 0.23f * bounceUV.x;
+        float innerArc = gauss(horizon - 0.664f, 0.115f) * gauss(bounceUV.x - 0.31f, 0.53f);
+        float glimmer = gauss(horizon - 0.663f, 0.036f) * gauss(bounceUV.x - 0.5f, 0.36f);
+        float arc = gauss(length(bounceUV + float2(-0.125f,0.10f)) - 0.78f, 0.091f);
+        float gleam = arc * spot(bounceUV - float2(0.48f,-0.51f),float2(0.52f,0.26f));
+        float3 bands = (border + 2.42f + 0.9f * local.x) + float3(0.53f,0.f,-0.53f);
+        float3 split = exp(-bands*bands * 1.8f) * (0.5f + 0.5f * local.y);
+        float polar = dot(normal.xy,normalize(float2(-0.5f,-0.88f) + drift));
+        float key = powr(saturate(polar), 4.f);
+        float fill = powr(saturate(-polar), 5.f);
+        float under = gauss(border+3.4f, 1.7f) * powr(saturate(-polar+0.12f), 4.f);
+        float edge = filament(border + 0.52f, 0.59f, sphereAA);
+        float glint = edge * (0.11f + 0.64f * key + 0.55f * fill);
+        float3 reflectionColor = float3(0.89f, 0.956f, 1.f);
+        body += reflectionColor * imageRim;
+        body += silver * (0.26f * innerArc + 0.29f * glimmer + 0.16f * gleam);
+        body += mix(accent, reflectionColor, 0.84f) * under * 0.46f + split * 0.17f;
+        body = mix(body,reflectionColor, saturate(glint + fresnel * (0.33f + 0.48f * key)));
+        float mask = 0, gain = 0;
+        if (dist < 0.78f * r && phase > 0.14f) {
+          float cast = 0;
+          float4 prism = playPrism(water, innerPoint, parallax - tilt, phase, pixel / r, cast, gain);
+          float visible = smoothstep(0.14f,0.58f,phase);
+          mask = prism.a * visible;
+          body = mix(body * (1 - cast * visible), prism.rgb, mask);
+        }
+        // The front reflection passes over the prism, keeping it inside the bowl.
+        float gleamLayer = 0.16f * window + 0.11f * slash + 0.46f * flash;
+        body += max(0.f, 1 - body) * reflectionColor * gleamLayer;
+        float glassAlpha = mix(0.65f,1.f,max(onFilm,max(mask,saturate(fresnel + glint))));
+        result = over(result, body, coverage * glassAlpha);
+        whiteGain = mix(whiteGain, gain * mask, coverage);
+        specular = mix(specular, reflectionColor * (0.33f * glint + 0.32f * flash + 0.14f * under + 0.075f * glimmer), coverage);
+      }
+    }
   }
   if (card.display.x > 0 && result.a > 0) {
     // Decode straight RGB, then premultiply once in linear light for the

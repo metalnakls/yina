@@ -54,6 +54,12 @@ precondition(welcome.opened.isEmpty && welcome.pendingShowFolderResume == identi
 let history = [latest, old]
 let first = ShowFolder.restoredCards(cached, history: history, dismissals: [:])
 precondition(first.count == 1 && first[0].secondaryTitle == "S08E10")
+precondition(first[0].episodeCaption == ("S08E10", ""))
+let titled = episode("S08E10%20%E2%80%94%20Night%20Drive", 0)
+let named = ShowFolder.restoredCards(cached, history: [titled], dismissals: [:])
+precondition(named.first?.episodeCaption.number == "S08E10")
+precondition(named.first?.episodeCaption.title == "Night Drive")
+precondition(named.first?.resumeURL == titled.url)
 precondition(first[0].position == 120 && first[0].thumbnailCacheName == "S08E10")
 precondition(ShowFolder.restoredCards(cached, history: [], dismissals: [:]).isEmpty)
 precondition(ShowFolder.restoredCards(cached, history: history, dismissals: [identity: now]).isEmpty)

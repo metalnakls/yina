@@ -15,6 +15,7 @@ final class Window {
 }
 final class Shelf {
  var active = false
+ var hasDepartures = false
  func setPresented(_ visible: Bool) { active = visible }
 }
 final class Welcome {
@@ -42,6 +43,9 @@ final class Welcome {
   precondition(!welcome.refresh())
   welcome.window?.isVisible = true
   welcome.showFolders = []
+  welcome.showFolderShelf.hasDepartures = true
+  precondition(welcome.refresh()) // Finish the last card's exit before hiding the surface.
+  welcome.showFolderShelf.hasDepartures = false
   precondition(!welcome.refresh())
   print("PASS: closing, occlusion and an empty carousel stop presentation")
  }

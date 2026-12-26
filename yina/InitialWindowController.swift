@@ -117,6 +117,7 @@ class InitialWindowController: NSWindowController {
     mainView.wantsLayer = true
     showFolderShelf.frame = mainView.bounds
     showFolderShelf.fitWindow = { [weak self] extent in self?.fitWelcomeWindow(around: extent) }
+    showFolderShelf.didFinishLastRemoval = { [weak self] in self?.updateEmptyState(animated: true) }
     showFolderShelf.isHidden = true
     mainView.addSubview(showFolderShelf)
     configureEmptyState()
@@ -261,9 +262,30 @@ class InitialWindowController: NSWindowController {
   }
 
   @objc private func updateShelfWindowVisibility() {
-    let visible = isShowingWelcome && window?.isVisible == true && !showFolders.isEmpty
+    let visible = isShowingWelcome && window?.isVisible == true && (!showFolders.isEmpty || showFolderShelf.hasDepartures)
       && window?.occlusionState.contains(.visible) == true
     showFolderShelf.setPresented(visible)
+  }
+
+  private func updateEmptyState(animated: Bool = false) {
+    guard isShowingWelcome else { return }
+    let empty = showFolders.isEmpty && !showFolderShelf.hasDepartures
+    showFolderShelf.isHidden = empty
+    guard empty else {
+      emptyState.isHidden = true
+      return
+    }
+    guard emptyState.isHidden else { return }
+    if !mainView.bounds.contains(emptyState.frame) { centerWelcomeComposition() }
+    let fade = animated && !AccessibilityPreferences.motionReductionEnabled
+    emptyState.alphaValue = fade ? 0 : 1
+    emptyState.isHidden = false
+    if fade {
+      NSAnimationContext.runAnimationGroup { context in
+        context.duration = 0.18
+        emptyState.animator().alphaValue = 1
+      }
+    }
   }
 
   private func reloadData() {
@@ -273,7 +295,7 @@ class InitialWindowController: NSWindowController {
     let allowed = showFolders.filter { !$0.isMovie || movieDiscovery.permits($0) }
     if allowed != showFolders { displayShowFolders(allowed) }
     let cachedCards = showFolders.isEmpty ? ShowFolderSnapshotStore.loadCards() : showFolders.filter { !$0.isMovie }
-    if cachedCards.isEmpty && showFolders.isEmpty { emptyState.isHidden = false }
+    if cachedCards.isEmpty && showFolders.isEmpty { updateEmptyState() }
     reloadShowFolders(cachedCards: cachedCards)
     movieDiscovery.refresh(excluding: Set(cachedCards.map(\.identityPath))) { [weak self] in
       self?.showFolderShelf.whenSettled { [weak self] in
@@ -383,7 +405,7 @@ class InitialWindowController: NSWindowController {
         }
       }
     }
-    emptyState.isHidden = !combined.isEmpty
+    if combined.isEmpty { updateEmptyState() }
     guard needsArtwork else { return }
 
     // Publish the stable shelf before doing any thumbnail I/O or image
@@ -465,9 +487,12 @@ class InitialWindowController: NSWindowController {
       }
       guard !show.isMovie || self.movieDiscovery.permits(show) else { return }
       guard self.showFolders.contains(where: {
-              $0.identityPath == show.identityPath && $0.resumeURL == show.resumeURL && $0.position == show.position
-            }),
-            let artwork else { return }
+        $0.identityPath == show.identityPath && $0.resumeURL == show.resumeURL && $0.position == show.position
+      }) else { return }
+      guard let artwork else {
+        self.showFolderShelf.artworkUnavailable(for: show)
+        return
+      }
       self.showFolderArtworkCache[show.resumeURL] = (show.position, artwork)
       self.showFolderShelf.setThumbnail(artwork, for: show)
       if !show.isMovie, let thumbnail {
@@ -591,9 +616,7 @@ class InitialWindowController: NSWindowController {
         showFolderShelf.setThumbnail(cached.artwork, for: show)
       }
     }
-    showFolderShelf.isHidden = cards.isEmpty
-    emptyState.isHidden = !cards.isEmpty
-    if cards.isEmpty, !mainView.bounds.contains(emptyState.frame) { centerWelcomeComposition() }
+    updateEmptyState()
     updateShelfWindowVisibility()
     movieDiscovery.didDisplay(cards)
     requestNextMovieArtwork()

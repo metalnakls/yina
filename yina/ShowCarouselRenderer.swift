@@ -12,14 +12,24 @@ import simd
 /// Label masks and mipmaps are made on content changes, never on display ticks.
 final class ShowCarouselRenderer {
   static let surfaceFormat = MTLPixelFormat.rgba16Float
+  /// Colors on the two sides of a frame, in perceptual space. The fourth
+  /// component carries the strength of the reflected light in dark scenes.
+  struct Glass {
+    var left = SIMD4<Float>(0.55, 0.72, 0.86, 0.7)
+    var right = SIMD4<Float>(0.73, 0.72, 0.88, 0.7)
+    var hasColor = false
+  }
+
   struct Artwork {
     let texture: MTLTexture
     let accent: SIMD4<Float>
+    var glass = Glass()
   }
 
   struct Labels {
     let texture: MTLTexture
     let episodeWidth: Float
+    let subtitleTop: Float
   }
 
   struct Draw {
@@ -32,6 +42,8 @@ final class ShowCarouselRenderer {
     let play: Float
     var light: SIMD4<Float> = [1, 0, 0.55, 0]
     var sweeping = false
+    var compression: Float = 0
+    var developing = SIMD4<Float>(0, 0, 1, 0)
   }
 
   private struct Uniforms {
@@ -45,6 +57,10 @@ final class ShowCarouselRenderer {
     let geometry: SIMD4<Float>
     let display: SIMD4<Float>
     let light: SIMD4<Float>
+    let leftGlass: SIMD4<Float>
+    let rightGlass: SIMD4<Float>
+    let playLens: SIMD4<Float>
+    let developing: SIMD4<Float>
   }
 
   let device: MTLDevice
@@ -97,7 +113,8 @@ final class ShowCarouselRenderer {
   }
 
   private static func upload(_ context: CGContext, queue: MTLCommandQueue) -> MTLTexture? {
-    let format: MTLPixelFormat = context.bitsPerComponent == 16 ? .rgba16Float : .rgba8Unorm
+    let format: MTLPixelFormat = context.bitsPerPixel == 8 ? .r8Unorm :
+      (context.bitsPerComponent == 16 ? .rgba16Float : .rgba8Unorm)
     let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format,
       width: context.width, height: context.height, mipmapped: true)
     desc.usage = .shaderRead
@@ -128,6 +145,8 @@ final class ShowCarouselRenderer {
 
     // Favor the colored midtones over black mattes and white highlights.
     var tint = SIMD3<Float>(repeating: 0.01)
+    var left = SIMD3<Float>.zero, right = SIMD3<Float>.zero
+    var count: Float = 0, luma: Float = 0, colorWeight: Float = 0
     for y in stride(from: 10, to: bitmap.height, by: 20) {
       for x in stride(from: 10, to: bitmap.width, by: 20) {
         let row = data.advanced(by: y * bitmap.bytesPerRow)
@@ -142,47 +161,79 @@ final class ShowCarouselRenderer {
         }
         let chroma = rgb.max() - rgb.min()
         tint += rgb * (chroma * chroma + 0.002)
+        let value = simd_dot(rgb, SIMD3(0.213, 0.715, 0.072))
+        luma += value
+        count += 1
+        // Ignore mattes, clipped whites and compression noise. Give a
+        // small vivid light a voice even in an almost-black frame.
+        let weight = max(0, chroma - 0.024) * min(1, value * 10) * max(0, 1 - value * value)
+        let u = Float(x) / Float(bitmap.width)
+        let sample = (rgb / max(0.03, rgb.max())) * (weight * weight)
+        left += sample * (0.06 + (1 - u) * (1 - u))
+        right += sample * (0.06 + u * u)
+        colorWeight += weight * weight
       }
     }
     tint /= tint.max()
     let contrast = max(0.45, 1 - tint.min())
     tint = 1 - (1 - tint) * (0.65 / contrast)
-    return Artwork(texture: texture, accent: SIMD4(tint, 1))
+    let darkness = 1 - min(1, max(0, (luma / max(1, count) - 0.08) / 0.42))
+    let strength = 0.18 + 0.82 * darkness * darkness
+    let confidence = min(1, colorWeight / max(1, count) * 3200)
+    func glass(_ side: SIMD3<Float>, fallback: SIMD3<Float>) -> SIMD4<Float> {
+      let color = side / max(0.0001, side.max())
+      let chroma = 1 - color.min()
+      let saturation = min(1, chroma * 3.5) * confidence
+      let hue = 1 - (1 - color) * (0.82 / max(0.25, chroma))
+      return SIMD4(fallback + (hue - fallback) * saturation, strength)
+    }
+    let edges = Glass(left: glass(left, fallback: [0.53, 0.70, 0.90]),
+                      right: glass(right, fallback: [0.73, 0.72, 0.88]), hasColor: confidence > 0.15)
+    return Artwork(texture: texture, accent: SIMD4(tint, 1), glass: edges)
   }
 
-  /// Keep the play symbol in a separate strip of the native text mask.
-  /// This lets narrow or tall cards wrap their titles without touching it.
+  /// Only text is rasterized. Metal builds the play prism inside its glass shell.
   @MainActor func labels(for show: ShowFolder, metrics: ShowFolderCardMetrics) -> Labels? {
     let size = metrics.size
-    guard let bitmap = Self.bitmap(width: Int(size.width * 2) + 72, height: Int(size.height * 2)) else { return nil }
-    bitmap.scaleBy(x: 2, y: 2)
+    // A 4x single-channel mask costs the same as the previous 2x RGBA
+    // texture and preserves small counters when the card tilts on Retina.
+    guard let bitmap = CGContext(data: nil, width: Int(size.width * 4), height: Int(size.height * 4),
+                                 bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                 bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+    bitmap.scaleBy(x: 4, y: 4)
+    bitmap.setShouldSmoothFonts(false)
+    bitmap.setShouldAntialias(true)
     NSGraphicsContext.saveGraphicsState()
     defer { NSGraphicsContext.restoreGraphicsState() }
     NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: false)
     let inset = metrics.inset
     let contentWidth = size.width - inset * 2
     let narrow = size.width < 150
-    let bottom: CGFloat = narrow ? 42 : 17
-    let titleWidth = contentWidth - (narrow ? 0 : 30)
+    let caption = show.episodeCaption
+    let subtitle = caption.title as NSString
+    let subtitleFont = NSFont.systemFont(ofSize: narrow ? 10.5 : 11.5, weight: .regular)
+    let hasSubtitle = subtitle.length > 0
+    let bottom: CGFloat = hasSubtitle ? 26 : 16
     let title = show.primaryTitle as NSString
     let titleFont = NSFontManager.shared.convert(.preferredFont(forTextStyle: .title2), toHaveTrait: .boldFontMask)
     let style = NSMutableParagraphStyle()
     style.lineBreakMode = .byTruncatingTail
     var font = titleFont
-    if title.size(withAttributes: [.font: font]).width > titleWidth {
+    if title.size(withAttributes: [.font: font]).width > contentWidth {
       font = .systemFont(ofSize: narrow ? 14 : 16, weight: .bold)
     }
     while true {
       let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white, .paragraphStyle: style]
       let lineHeight = ceil(font.ascender - font.descender + font.leading)
-      let room = max(1, Int((size.height - bottom - 39) / lineHeight))
+      let top: CGFloat = caption.number.isEmpty ? 12 : 36
+      let room = max(1, Int((size.height - bottom - top) / lineHeight))
       let limit = min(narrow ? 5 : 2, room)
       let text = NSAttributedString(string: show.primaryTitle, attributes: attributes)
       let setter = CTTypesetterCreateWithAttributedString(text)
       var lines: [NSString] = []
       var start = 0
       while start < title.length, lines.count < limit {
-        let length = CTTypesetterSuggestLineBreak(setter, start, titleWidth)
+        let length = CTTypesetterSuggestLineBreak(setter, start, contentWidth)
         guard length > 0 else { break }
         let line = title.substring(with: NSRange(location: start, length: length))
         lines.append(line.trimmingCharacters(in: .whitespaces) as NSString)
@@ -197,13 +248,17 @@ final class ShowCarouselRenderer {
       }
       for (row, line) in lines.reversed().enumerated() {
         line.draw(in: CGRect(x: inset, y: bottom + CGFloat(row) * lineHeight,
-                             width: titleWidth, height: lineHeight + 2), withAttributes: attributes)
+                             width: contentWidth, height: lineHeight + 2), withAttributes: attributes)
       }
       break
     }
 
-    let episode = show.secondaryTitle as NSString
-    let episodeFont = NSFont.preferredFont(forTextStyle: .footnote)
+    if hasSubtitle {
+      subtitle.draw(in: CGRect(x: inset, y: 13, width: contentWidth, height: 16),
+                    withAttributes: [.font: subtitleFont, .foregroundColor: NSColor.white, .paragraphStyle: style])
+    }
+    let episode = caption.number as NSString
+    let episodeFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
     var episodeWidth: CGFloat = 0
     if episode.length > 0 {
       episodeWidth = min(contentWidth, ceil(episode.size(withAttributes: [.font: episodeFont]).width) + 16)
@@ -212,11 +267,9 @@ final class ShowCarouselRenderer {
                               width: episodeWidth - 14, height: 14),
                    withAttributes: [.font: episodeFont, .foregroundColor: NSColor.white, .paragraphStyle: style])
     }
-    let config = NSImage.SymbolConfiguration(pointSize: 26, weight: .bold)
-    let symbol = NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)?.withSymbolConfiguration(config)
-    symbol?.draw(in: CGRect(x: size.width + 5, y: size.height / 2 - 14, width: 26, height: 28))
     guard let texture = Self.upload(bitmap, queue: queue) else { return nil }
-    return Labels(texture: texture, episodeWidth: Float(episodeWidth))
+    return Labels(texture: texture, episodeWidth: Float(episodeWidth),
+                  subtitleTop: hasSubtitle ? Float(size.height - 29) : 0)
   }
 
   // Only nonzero defocus needs intermediate pixels. Each tile holds one
@@ -329,18 +382,24 @@ final class ShowCarouselRenderer {
       let previous = draw.previous ?? placeholder
       var accent = previous.accent + (image.accent - previous.accent) * draw.blend
       accent.w = backdrop ? 1 : 0
+      var sphere = draw.play > 0 ? p.playLens(draw.play) : SIMD4<Float>.zero
+      sphere.z *= 1 - 0.115 * draw.compression
       var uniforms = Uniforms(
         projection: p.projection,
         viewport: SIMD4(Float(size.width), Float(size.height), p.alpha, p.blur),
         layers: SIMD4(p.parallax.x, p.parallax.y, p.light.x, p.light.y),
         progress: draw.progress,
         lighting: SIMD4(p.cast.x, p.cast.y, p.radiance * (1 - 0.92 * p.depth), 0.19 * (1 - p.depth)),
-        surface: SIMD4(draw.blend, draw.labels.episodeWidth, draw.play, draw.image == nil ? 1 : 0),
+        surface: SIMD4(draw.blend, draw.labels.episodeWidth, draw.labels.subtitleTop, p.glint),
         tint: accent, geometry: p.metrics.dimensions,
         display: SIMD4(range, image.texture.pixelFormat == .rgba16Float ? 1 : 0,
                        previous.texture.pixelFormat == .rgba16Float ? 1 : 0,
                        expandSDR && draw.image != nil ? 1 : 0),
-        light: draw.light)
+        light: draw.light,
+        leftGlass: previous.glass.left + (image.glass.left - previous.glass.left) * draw.blend,
+        rightGlass: previous.glass.right + (image.glass.right - previous.glass.right) * draw.blend,
+        playLens: sphere,
+        developing: draw.developing)
       encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
       encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
       encoder.setFragmentTexture(image.texture, index: 0)

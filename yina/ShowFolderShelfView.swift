@@ -31,16 +31,25 @@ final class ShowFolderCardView: NSButton {
   private(set) var labels: ShowCarouselRenderer.Labels?
   private(set) var source: CGImage?
   fileprivate var spring = ShowCardSpring()
+  fileprivate var presentedPose: ShowCardPose?
+  fileprivate var move: ShowCardMove?
   private var frameImage: ShowCarouselRenderer.Artwork?
   private var previous: ShowCarouselRenderer.Artwork?
   private var uploading = false
   private var fadeStart = 0.0
   private var fadeDuration = 0.0
-  private var play: Float = 0
+  private var developingSince = CACurrentMediaTime()
+  private let phase: Float
+  fileprivate var stoppedDeveloping: Double?
+  fileprivate private(set) var play: Float = 0
+  private var playVelocity: Float = 0
+  private var press: Float = 0
+  fileprivate var playMoving: Bool { !isHidden && (playVelocity != 0 || (press > 0 && press < 1)) }
   private var shelf: ShowFolderShelfView? { superview as? ShowFolderShelfView }
 
   init(show: ShowFolder, target: AnyObject, openAction: Selector, dismissAction: Selector) {
     self.show = show
+    phase = Float(UInt(bitPattern: show.identityPath.hashValue) & 0xffff) / 65535 * 2 * .pi
     light = ShowCardLight(identity: show.identityPath)
     progress = ShowFolderCardMetrics.standard.progressTip(for: show)
     super.init(frame: NSRect(origin: .zero, size: ShowFolderCardMetrics.standard.size))
@@ -71,6 +80,8 @@ final class ShowFolderCardView: NSButton {
       // Episodes from the same show often share an aspect. Keep it until
       // the new frame is available, without showing the previous episode.
       light = ShowCardLight(identity: next.identityPath)
+      developingSince = CACurrentMediaTime()
+      stoppedDeveloping = nil
       source = nil
       frameImage = nil
       uploading = false
@@ -92,8 +103,10 @@ final class ShowFolderCardView: NSButton {
   func load(_ image: CGImage, with renderer: ShowCarouselRenderer?, on worker: DispatchQueue) {
     guard source !== image || (renderer != nil && frameImage == nil && !uploading) else { return }
     source = image
+    stoppedDeveloping = nil
     let next = ShowFolderCardMetrics(image: image)
     if metrics != next {
+      if let presentedPose { move = ShowCardMove(from: presentedPose) }
       metrics = next
       backdrop.maskImage = Self.backdropMask(metrics)
       labels = nil
@@ -109,10 +122,19 @@ final class ShowFolderCardView: NSButton {
       DispatchQueue.main.async {
         guard let self, self.source === image, let shelf = self.shelf else { return }
         self.uploading = false
-        guard let prepared else { return }
+        guard var prepared else {
+          self.stoppedDeveloping = CACurrentMediaTime()
+          shelf.requestFrame()
+          return
+        }
         self.previous = self.frameImage
+        if !prepared.glass.hasColor, let last = self.previous?.glass, last.hasColor {
+          prepared.glass = last
+          prepared.glass.left.w = 1
+          prepared.glass.right.w = 1
+        }
         self.frameImage = prepared
-        self.fadeDuration = self.previous == nil ? 0.2 : 2
+        self.fadeDuration = self.previous == nil ? 0.54 : 2
         self.fadeStart = CACurrentMediaTime()
         shelf.requestFrame()
       }
@@ -122,20 +144,40 @@ final class ShowFolderCardView: NSButton {
   func draw(pose: ShowCardPose, time: Double, elapsed: Double, hovered: Bool,
             reduced: Bool) -> ShowCarouselRenderer.Draw? {
     guard let labels else { return nil }
-    let duration = hovered ? shelf?.appearDuration : shelf?.disappearDuration
+    let pressed = shelf?.pressedButton === self
     let target: Float = hovered ? 1 : 0
-    let response = reduced ? 1 : Float(1 - exp(-4 * elapsed / (duration ?? 0.25)))
-    play += (target - play) * response
-    if abs(play - target) < 0.001 { play = target }
+    let compression: Float = pressed ? 1 : 0
+    press += (compression - press) * (reduced ? 1 : Float(1 - exp(-elapsed * 32)))
+    if abs(compression - press) < 0.001 { press = compression }
+    if reduced {
+      play = target
+      playVelocity = 0
+    } else if play != target || playVelocity != 0 {
+      // Integrate the spring analytically to preserve velocity if the pointer reverses.
+      let duration = (hovered ? shelf?.appearDuration : shelf?.disappearDuration) ?? 0.25
+      let dt = Float(elapsed), damping = Float((hovered ? 2.65 : 4.9) / duration)
+      let omega = damping * (hovered ? 0.88 : 0.68)
+      let x = play - target, falloff = exp(-damping * dt)
+      let c = cos(omega * dt), s = sin(omega * dt) / omega
+      play = target + falloff * (x * c + (playVelocity + damping * x) * s)
+      playVelocity = falloff * (playVelocity * c - (damping * playVelocity + (damping * damping + omega * omega) * x) * s)
+      if play <= 0 && target == 0 || (abs(play - target) < 0.002 && abs(playVelocity) < 0.05) {
+        play = target
+        playVelocity = 0
+      }
+    }
     let t = reduced || fadeDuration == 0 ? 1 : Float(min(1, max(0, (time - fadeStart) / fadeDuration)))
     if t == 1 { previous = nil; fadeDuration = 0 }
     let saved = progress.x < 0 ? 0 : Float(show.progress)
     let sample = light.sample(saved, at: time, reduced: reduced)
     let sweeping = sample.position != saved
     let tip = sweeping ? metrics.progressTip(at: sample.position) : progress
+    let reveal: Float = frameImage == nil ? 0 : previous == nil ? t : 1
+    let flow: Float = reduced || reveal == 1 ? 0 : Float(max(0, (stoppedDeveloping ?? time) - developingSince))
     return ShowCarouselRenderer.Draw(pose: pose, labels: labels, image: frameImage,
       previous: previous, blend: t * t * (3 - 2 * t), progress: tip, play: play,
-      light: sample.light, sweeping: sweeping)
+      light: sample.light, sweeping: sweeping, compression: press,
+      developing: SIMD4(flow, phase, reveal, stoppedDeveloping == nil ? 1 : 0))
   }
 
   override var mouseDownCanMoveWindow: Bool { false }
@@ -160,9 +202,14 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   private var backdropEnabled = true
   private var hdrEnabled = true
   private var expandSDR = false
+  private var lowPower = false
   private var tracking: NSTrackingArea?
   private var cards: [ShowFolderCardView] = []
   private var poses: [ShowCardPose] = []
+  private var leaving: [ShowFolderCardView] = []
+  var hasDepartures: Bool { !leaving.isEmpty }
+  var didFinishLastRemoval: (() -> Void)?
+  private var hasContent: Bool { !cards.isEmpty || hasDepartures }
   private var motion = ShowCarouselMotion()
   private var pointer = SIMD2<Float>(repeating: 0.5)
   private var aim = SIMD2<Float>(repeating: 0.5)
@@ -176,6 +223,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   private var hapticTime = -Double.infinity
   private weak var feltHover: ShowFolderCardView?
   private var touch: (button: ShowFolderCardView, down: NSEvent)?
+  fileprivate var pressedButton: ShowFolderCardView? { touch?.button }
   private var windowDrag: ShowCardDrag?
   private weak var grabbed: ShowFolderCardView?
   private var settledWork: (() -> Void)?
@@ -195,7 +243,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
 
   private var interacting: Bool {
     motion.moving || lastScroll != nil || touch != nil || windowDrag != nil ||
-      playback != nil || cards.contains { $0.spring.moving }
+      playback != nil || hasDepartures || cards.contains { $0.spring.moving || $0.move != nil }
   }
 
   var openingVideo: Bool { playback != nil }
@@ -273,7 +321,8 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || defaults.bool(forKey: "disableAnimations")
     backdropEnabled = !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
     hdrEnabled = defaults.object(forKey: "enableHdrSupport") as? Bool ?? true
-    expandSDR = (defaults.object(forKey: "enableToneMapping") as? Bool ?? true) && !ProcessInfo.processInfo.isLowPowerModeEnabled
+    lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    expandSDR = (defaults.object(forKey: "enableToneMapping") as? Bool ?? true) && !lowPower
     updateDynamicRange()
     appearDuration = min(0.75, max(0.05, defaults.object(forKey: "oscDissolveAppearDuration") as? Double ?? 0.25))
     disappearDuration = min(1, max(0.05, defaults.object(forKey: "oscDissolveDisappearDuration") as? Double ?? 0.3))
@@ -295,7 +344,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     // Opt in using potential headroom. Current headroom can start at one
     // until an EDR surface is visible, and changes with display brightness.
     let available = (window?.screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1) > 1
-    let high = presented && !cards.isEmpty && hdrEnabled && available
+    let high = presented && hasContent && hdrEnabled && available
     surface.wantsExtendedDynamicRangeContent = high
     surface.preferredDynamicRange = high ? .high : .standard
     metalHost.layer?.preferredDynamicRange = high ? .high : .standard
@@ -317,7 +366,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   func setPresented(_ visible: Bool) {
     presented = visible
     updateDynamicRange()
-    guard visible, !cards.isEmpty else {
+    guard visible, hasContent else {
       link?.invalidate()
       link = nil
       surface.isHidden = true
@@ -328,6 +377,11 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       windowDrag = nil
       grabbed = nil
       for card in cards { card.spring = ShowCardSpring() }
+      if hasDepartures {
+        for card in leaving { detach(card) }
+        leaving.removeAll()
+        if cards.isEmpty { notifyIfEmpty() }
+      }
       inside = false
       attention = 0
       hover = nil
@@ -375,14 +429,14 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   private func refreshRate(active: Bool) {
     guard let link else { return }
     let maxFPS = Float(window?.screen?.maximumFramesPerSecond ?? 60)
-    let fps = active ? max(30, maxFPS) : 30
+    let fps: Float = active ? max(30, lowPower ? min(60, maxFPS) : maxFPS) : (lowPower ? 15 : 30)
     if link.preferredFrameRateRange.preferred != fps {
       link.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, fps), maximum: fps, preferred: fps)
     }
   }
 
   fileprivate func requestFrame() {
-    guard presented, !cards.isEmpty, !preparing else { return }
+    guard presented, hasContent, !preparing else { return }
     if renderer == nil {
       _ = scene(at: CACurrentMediaTime())
       return
@@ -410,7 +464,9 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       buffer.commit()
       let active = interacting || abs(attention - (inside ? 1 : 0)) > 0.001 ||
         simd_distance_squared(pointer, aim) > 0.000001 ||
-        draws.contains { $0.sweeping || $0.blend < 1 || ($0.play > 0 && $0.play < 1) }
+        cards.contains { $0.playMoving } || draws.contains {
+          $0.sweeping || $0.blend < 1 || (!reduced && $0.developing.z < 1 && $0.developing.w > 0 && $0.developing.x < 2)
+        }
       refreshRate(active: active)
       link.isPaused = reduced && !active
     }
@@ -451,16 +507,36 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     poses = ShowCarouselLayout.poses(count: cards.count, size: bounds.size, motion: motion,
                                     pointer: pointer, attention: attention,
                                     time: time - epoch, reduced: instantaneous,
-                                    displacement: { cards[$0].spring.offset }, metrics: { cards[$0].metrics })
+                                    displacement: { cards[$0].spring.offset }, play: { cards[$0].play },
+                                    metrics: { cards[$0].metrics })
+    var extent = CGRect.null
+    var repositioning = false
+    for i in poses.indices {
+      let target = poses[i]
+      let card = cards[target.index]
+      guard !instantaneous, var move = card.move else { card.move = nil; continue }
+      let t = move.sample(at: time, leaving: false)
+      let from = move.from ?? target.recessed(leaving: false)
+      extent = extent.union(target.frame.integral).union(from.frame.integral)
+      card.move = t == 1 ? nil : move
+      poses[i] = target.moving(from: from, fraction: t)
+      repositioning = true
+    }
+    if repositioning { poses.sort { $0.scale < $1.scale } }
     if let playback {
       let t = Float(min(1, max(0, (time - playback.start) / 0.16)))
       poses.removeAll { $0.index == playback.from.index }
       poses.append(playback.from.approaching(playback.to, fraction: 1 - pow(1 - t, 3)))
     }
     // Keep hover through the card's own bobbing at the pointer boundary.
-    if !inside || touch != nil || windowDrag != nil || motion.moving {
+    if !inside || windowDrag != nil || motion.moving || playback != nil {
       hover = nil
-    } else if !poses.contains(where: { cards[$0.index] === hover && $0.contains(mousePoint, margin: 5) }) {
+    } else if let touch {
+      hover = touch.button
+    } else if !poses.contains(where: { pose in
+      let card = cards[pose.index]
+      return card === hover && (pose.contains(mousePoint, margin: 5) || pose.containsPlay(mousePoint, amount: card.play))
+    }) {
       hover = card(at: mousePoint)
     }
     let next = motion.selectedIndex(count: cards.count).map { cards[$0] }
@@ -469,15 +545,11 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       next?.setAccessibilityValue(1)
       selected = next
     }
-    var extent = CGRect.null
-    var visible: UInt32 = 0
-    let draws = poses.compactMap { pose -> ShowCarouselRenderer.Draw? in
-      let card = cards[pose.index]
-      visible |= 1 << pose.index
+    func draw(_ card: ShowFolderCardView, _ pose: ShowCardPose) -> ShowCarouselRenderer.Draw? {
+      card.presentedPose = pose
       let frame = pose.frame.integral
       if pose.alpha > 0.01 { extent = extent.union(frame) }
       if card.frame != frame { card.frame = frame }
-      if card.isHidden { card.isHidden = false }
       // Once the Metal face is opaque, retire the desktop material. Its
       // native mask would otherwise cut a hard shape through the defocus.
       let materialAlpha = pose.alpha * max(0, min(1, (2.7 - pose.blur) / 1.5))
@@ -490,13 +562,54 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       }
       return card.draw(pose: pose, time: time, elapsed: dt, hovered: card === hover, reduced: instantaneous)
     }
-    for (i, card) in cards.enumerated() where visible & (1 << i) == 0 && !card.isHidden {
-      card.isHidden = true
-      card.backdrop.isHidden = true
+    var visible: UInt32 = 0
+    var draws = poses.compactMap { pose -> ShowCarouselRenderer.Draw? in
+      let card = cards[pose.index]
+      visible |= 1 << pose.index
+      if card.isHidden { card.isHidden = false }
+      return draw(card, pose)
+    }
+    for (i, card) in cards.enumerated() where visible & (1 << i) == 0 {
+      card.move = nil
+      card.presentedPose = nil
+      if !card.isHidden { card.isHidden = true; card.backdrop.isHidden = true }
+    }
+    if hasDepartures {
+      for i in leaving.indices.reversed() {
+        let card = leaving[i]
+        if !instantaneous, var move = card.move, let from = move.from {
+          let t = move.sample(at: time, leaving: true)
+          if t < 1 {
+            card.move = move
+            extent = extent.union(from.frame.integral)
+            if let item = draw(card, from.recessed(leaving: true).moving(from: from, fraction: t)) {
+              draws.append(item)
+            }
+            continue
+          }
+        }
+        detach(card)
+        leaving.remove(at: i)
+      }
+      draws.sort { $0.pose.scale < $1.pose.scale }
+      if !hasContent { notifyIfEmpty() }
     }
     if !extent.isNull, !settling, touch == nil, playback == nil { fitWindow?(extent) }
     finishInteraction()
     return draws
+  }
+
+  private func detach(_ card: ShowFolderCardView) {
+    card.backdrop.removeFromSuperview()
+    card.removeFromSuperview()
+  }
+
+  private func notifyIfEmpty() {
+    DispatchQueue.main.async { [weak self] in
+      guard let self, !self.hasContent else { return }
+      self.setPresented(false)
+      self.didFinishLastRemoval?()
+    }
   }
 
   func reload(shows: [ShowFolder], target: AnyObject, openAction: Selector, dismissAction: Selector) {
@@ -506,6 +619,13 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     let selectedPath = selectedIdentity
     let index = motion.selectedIndex(count: cards.count) ?? 0
     var existing = Dictionary(uniqueKeysWithValues: cards.map { ($0.show.identityPath, $0) })
+    // A fast remove/restore reverses from the last visible pose, reusing
+    // the texture and the existing native button. Retirees cannot be clicked.
+    for i in leaving.indices.reversed() where paths.contains(leaving[i].show.identityPath) {
+      let card = leaving.remove(at: i)
+      existing[card.show.identityPath] = card
+    }
+    var arrivals = 0
     cards = shows.map { show in
       let card = existing.removeValue(forKey: show.identityPath) ??
         ShowFolderCardView(show: show, target: target, openAction: openAction, dismissAction: dismissAction)
@@ -513,12 +633,22 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
         addSubview(card.backdrop, positioned: .below, relativeTo: metalHost)
         addSubview(card)
       }
+      if changed {
+        let from = card.presentedPose
+        card.move = ShowCardMove(from: from, delay: from == nil ? 0.028 * Double(min(arrivals, 4)) : 0)
+        if from == nil { arrivals += 1 }
+      }
       card.update(show, renderer: renderer)
       return card
     }
     for card in existing.values {
-      card.backdrop.removeFromSuperview()
-      card.removeFromSuperview()
+      if presented, renderer != nil, !reduced, let pose = card.presentedPose, pose.alpha > 0.01 {
+        card.isHidden = true
+        card.move = ShowCardMove(from: pose)
+        leaving.append(card)
+      } else {
+        detach(card)
+      }
     }
     if changed {
       poses = []
@@ -533,6 +663,12 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     cards.first { $0.show == show }?.load(artwork.image, with: renderer, on: worker)
   }
 
+  func artworkUnavailable(for show: ShowFolder) {
+    guard let card = cards.first(where: { $0.show == show }), card.source == nil else { return }
+    card.stoppedDeveloping = CACurrentMediaTime()
+    requestFrame()
+  }
+
   func step(_ delta: Int) {
     guard cards.count > 1 else { return }
     lastScroll = nil
@@ -541,7 +677,9 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   }
 
   private func card(at point: CGPoint) -> ShowFolderCardView? {
-    poses.last(where: { $0.contains(point) }).map { cards[$0.index] }
+    poses.last { pose in
+      pose.contains(point) || pose.containsPlay(point, amount: cards[pose.index].play)
+    }.map { cards[$0.index] }
   }
 
   override func hitTest(_ point: NSPoint) -> NSView? {
@@ -610,6 +748,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     let point = convert(event.locationInWindow, from: nil)
     guard let button = card(at: point) else { beginWindowDrag(event, card: nil); return }
     touch = (button, event)
+    requestFrame()
   }
 
   private func beginWindowDrag(_ event: NSEvent, card: ShowFolderCardView?) {
@@ -634,7 +773,11 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     windowDrag = nil
     guard let touch else { return }
     self.touch = nil
-    if card(at: convert(event.locationInWindow, from: nil)) === touch.button {
+    requestFrame()
+    // The card can turn under a stationary pointer after mouse-down. A
+    // window drag has already cleared touch, so keep that original hit.
+    let down = touch.down.locationInWindow, up = event.locationInWindow
+    if hypot(up.x - down.x, up.y - down.y) <= 3 || card(at: convert(up, from: nil)) === touch.button {
       touch.button.sendAction(touch.button.action, to: touch.button.target)
     }
     finishInteraction()

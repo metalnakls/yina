@@ -64,9 +64,28 @@ struct ShowFolder: Equatable {
   /// A folder is only a show when its playable files consistently identify
   /// episodes. Folder size or container metadata are not classification signals.
   static func isEpisodeFileURL(_ url: URL) -> Bool {
-    let name = fileDisplayName(for: url)
-    let pattern = #"(?i)(?:^|[^a-z0-9])(?:s\d{1,3}(?:[\s._-]*e\d{1,4})+|\d{1,3}x\d{1,4}|ep(?:isode)?[\s._-]*\d{1,4})(?:[^a-z0-9]|$)"#
-    return name.range(of: pattern, options: .regularExpression) != nil
+    episodeCode(in: fileDisplayName(for: url)) != nil
+  }
+
+  private static func episodeCode(in name: String) -> Range<String.Index>? {
+    let pattern = #"(?i)(?<![a-z0-9])(?:s\d{1,3}(?:[\s._-]*e\d{1,4})+|\d{1,3}x\d{1,4}|ep(?:isode)?[\s._-]*\d{1,4})(?![a-z0-9])"#
+    return name.range(of: pattern, options: .regularExpression)
+  }
+
+  /// Keep the resume filename intact. Split only the text drawn on the glass.
+  var episodeCaption: (number: String, title: String) {
+    guard !isMovie else { return ("", "") }
+    let name = secondaryTitle
+    guard let code = Self.episodeCode(in: name) else { return ("", name) }
+    let separators = CharacterSet(charactersIn: " ._–—-:[]()")
+    let number = String(name[code]).uppercased()
+    var episode = String(name[code.upperBound...]).trimmingCharacters(in: separators)
+    if let tags = episode.range(of: #"(?i)(?:^|[. _\-\[])(?:\d{3,4}[pi]|4k|bluray|blu-ray|web[ ._-]?(?:dl|rip)|hdtv|hdr10?|hevc|[xh]\.?26[45]|aac|dts)(?:\b|_)"#, options: .regularExpression) {
+      episode = String(episode[..<tags.lowerBound]).trimmingCharacters(in: separators)
+    }
+    if !episode.contains(" ") { episode = episode.replacingOccurrences(of: ".", with: " ") }
+    episode = episode.replacingOccurrences(of: "_", with: " ")
+    return (number, episode.caseInsensitiveCompare(primaryTitle) == .orderedSame ? "" : episode)
   }
 
   static func isEpisodeCollection(_ urls: [URL]) -> Bool {
