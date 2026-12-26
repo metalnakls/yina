@@ -6,7 +6,7 @@
 - 2026-12-26 — Try a separate 3D glass play button that appears just outside the hovered card. Proposal only, deferred.
 - 2026-12-26 — Defer card entry and removal animations until the carousel is settled.
 - 2026-12-26 — Try the episode number above the card title and the episode name as a subtitle below it. Deferred.
-- 2026-12-26 — Measure Welcome launch and first play together on the next authorized build.
+- 2026-12-27 — Profile launch to the first presented frame. Check logging-only display queries and the second mpv core used for defaults.
 
 ## Queue
 - 2026-12-27 — Preview the movie glass, animated play control, card transitions and episode layout before integration.
@@ -46,3 +46,4 @@
 - 2026-12-27 — Install the signed yina 12 build with adaptive OSC chapter marks behind the playback thumb.
 - 2026-12-27 — Ignore blank bindings and count UTF-8 bytes in filter values (IINA #6665, #6666).
 - 2026-12-27 — Check HDR screenshot tags on SDR, cursor hiding after Command-scroll, saved HTTP account updates and the playlist save alert (IINA #6718, #6762, #6669, #6674).
+- 2026-12-27 — Measure isolated yina 12 startup. Empty Welcome took 2.0 s, four uncached previews 3.9 s and advancing local playback 5.8–11.3 s in separate launches.
