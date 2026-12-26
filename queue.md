@@ -13,7 +13,7 @@
 ## Queue
 - 2026-12-26 — Improve low-resolution blur on the back cards, especially the titles. Deferred.
 - 2026-12-27 — Adjust the OSC chapter marker colors and draw the vertical lines behind the playback thumb.
-- 2026-12-27 — Await visual approval before applying the tapered, pinpoint or prism light and brighter card frames and titles in yina.
+- 2026-12-27 — Blend the tapered progress light with a soft prism, animate progress and vary the drift on each card.
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
