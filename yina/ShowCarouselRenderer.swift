@@ -11,6 +11,7 @@ import simd
 /// Metal owns the complete moving surface, including its transparent margins.
 /// Label masks and mipmaps are made on content changes, never on display ticks.
 final class ShowCarouselRenderer {
+  static let surfaceFormat = MTLPixelFormat.rgba16Float
   struct Artwork {
     let texture: MTLTexture
     let accent: SIMD4<Float>
@@ -40,6 +41,7 @@ final class ShowCarouselRenderer {
     let surface: SIMD4<Float>
     let tint: SIMD4<Float>
     let geometry: SIMD4<Float>
+    let display: SIMD4<Float>
   }
 
   let device: MTLDevice
@@ -47,14 +49,14 @@ final class ShowCarouselRenderer {
   private let pipeline: MTLRenderPipelineState
   private let placeholder: Artwork
 
-  init?(source: URL) throws {
+  init?(source: URL, pixelFormat: MTLPixelFormat = ShowCarouselRenderer.surfaceFormat) throws {
     guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
     let library = try device.makeLibrary(source: String(contentsOf: source, encoding: .utf8), options: nil)
     let descriptor = MTLRenderPipelineDescriptor()
     descriptor.vertexFunction = library.makeFunction(name: "carouselVertex")
     descriptor.fragmentFunction = library.makeFunction(name: "carouselFragment")
     let color = descriptor.colorAttachments[0]!
-    color.pixelFormat = .bgra8Unorm
+    color.pixelFormat = pixelFormat
     color.isBlendingEnabled = true
     color.sourceRGBBlendFactor = .one
     color.sourceAlphaBlendFactor = .one
@@ -74,14 +76,22 @@ final class ShowCarouselRenderer {
     placeholder = Artwork(texture: fallback, accent: [0.58, 0.8, 1, 1])
   }
 
-  private static func bitmap(width: Int, height: Int) -> CGContext? {
-    CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-              space: CGColorSpace(name: CGColorSpace.sRGB)!,
-              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+  private static func bitmap(width: Int, height: Int, hdr: Bool = false) -> CGContext? {
+    let name = hdr ? CGColorSpace.extendedLinearSRGB : CGColorSpace.sRGB
+    var format = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue)
+    if hdr { format.formUnion([.floatComponents, .byteOrder16Little]) }
+    guard let space = CGColorSpace(name: name) else { return nil }
+    let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: hdr ? 16 : 8,
+                            bytesPerRow: width * (hdr ? 8 : 4), space: space, bitmapInfo: format.rawValue)
+    // ColorSync decodes the source transfer and primaries. Keep the original
+    // highlight values until draw time, when we know this screen's headroom.
+    if hdr { context?.setEDRTargetHeadroom(0) }
+    return context
   }
 
   private static func upload(_ context: CGContext, queue: MTLCommandQueue) -> MTLTexture? {
-    let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm,
+    let format: MTLPixelFormat = context.bitsPerComponent == 16 ? .rgba16Float : .rgba8Unorm
+    let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format,
       width: context.width, height: context.height, mipmapped: true)
     desc.usage = .shaderRead
     desc.storageMode = .shared
@@ -100,7 +110,9 @@ final class ShowCarouselRenderer {
   func artwork(_ source: CGImage) -> Artwork? {
     let size = ShowFolderCardMetrics(image: source).size
     let width = Int((size.width * 2.5).rounded()), height = Int((size.height * 2.5).rounded())
-    guard let bitmap = Self.bitmap(width: width, height: height) else { return nil }
+    let hdr = source.colorSpace?.isHDR() == true || source.contentHeadroom > 1 ||
+      source.bitmapInfo.contains(.floatComponents)
+    guard let bitmap = Self.bitmap(width: width, height: height, hdr: hdr) else { return nil }
     let scale = max(CGFloat(width) / CGFloat(source.width), CGFloat(height) / CGFloat(source.height))
     let w = CGFloat(source.width) * scale, h = CGFloat(source.height) * scale
     bitmap.interpolationQuality = .high
@@ -108,12 +120,19 @@ final class ShowCarouselRenderer {
     guard let texture = Self.upload(bitmap, queue: queue), let data = bitmap.data else { return nil }
 
     // Favor the colored midtones over black mattes and white highlights.
-    let pixels = data.assumingMemoryBound(to: UInt8.self)
     var tint = SIMD3<Float>(repeating: 0.01)
     for y in stride(from: 10, to: bitmap.height, by: 20) {
       for x in stride(from: 10, to: bitmap.width, by: 20) {
-        let i = y * bitmap.bytesPerRow + x * 4
-        let rgb = SIMD3(Float(pixels[i]), Float(pixels[i+1]), Float(pixels[i+2])) / 255
+        let row = data.advanced(by: y * bitmap.bytesPerRow)
+        let rgb: SIMD3<Float>
+        if hdr {
+          let pixel = row.assumingMemoryBound(to: Float16.self).advanced(by: x * 4)
+          let linear = SIMD3(Float(pixel[0]), Float(pixel[1]), Float(pixel[2]))
+          rgb = (simd_max(linear, .zero) / max(1, linear.max())).squareRoot()
+        } else {
+          let pixel = row.assumingMemoryBound(to: UInt8.self).advanced(by: x * 4)
+          rgb = SIMD3(Float(pixel[0]), Float(pixel[1]), Float(pixel[2])) / 255
+        }
         let chroma = rgb.max() - rgb.min()
         tint += rgb * (chroma * chroma + 0.002)
       }
@@ -196,7 +215,7 @@ final class ShowCarouselRenderer {
   /// The caller presents the drawable only after every visible card has been
   /// encoded. No readback or GPU waits on the window's display link.
   func encode(_ draws: [Draw], size: CGSize, into target: MTLTexture,
-              backdrop: Bool = false) -> MTLCommandBuffer? {
+              backdrop: Bool = false, headroom: Float = 1, expandSDR: Bool = false) -> MTLCommandBuffer? {
     let pass = MTLRenderPassDescriptor()
     pass.colorAttachments[0].texture = target
     pass.colorAttachments[0].loadAction = .clear
@@ -205,6 +224,7 @@ final class ShowCarouselRenderer {
     guard let buffer = queue.makeCommandBuffer(), let encoder = buffer.makeRenderCommandEncoder(descriptor: pass)
       else { return nil }
     encoder.setRenderPipelineState(pipeline)
+    let range: Float = target.pixelFormat == .rgba16Float ? max(1, headroom) : 0
     for draw in draws {
       let p = draw.pose
       let image = draw.image ?? placeholder
@@ -218,7 +238,10 @@ final class ShowCarouselRenderer {
         progress: draw.progress,
         lighting: SIMD4(p.cast.x, p.cast.y, p.radiance * (1 - 0.92 * p.depth), 0.19 * (1 - p.depth)),
         surface: SIMD4(draw.blend, draw.labels.episodeWidth, draw.play, draw.image == nil ? 1 : 0),
-        tint: accent, geometry: p.metrics.dimensions)
+        tint: accent, geometry: p.metrics.dimensions,
+        display: SIMD4(range, image.texture.pixelFormat == .rgba16Float ? 1 : 0,
+                       previous.texture.pixelFormat == .rgba16Float ? 1 : 0,
+                       expandSDR && draw.image != nil ? 1 : 0))
       encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
       encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
       encoder.setFragmentTexture(image.texture, index: 0)

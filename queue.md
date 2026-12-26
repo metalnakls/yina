@@ -12,7 +12,6 @@
 
 ## Queue
 - 2026-12-26 — Improve low-resolution blur on the back cards, especially the titles. Deferred.
-- 2026-12-27 — Preserve HDR video frames and render glass highlights in EDR on Welcome cards
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -35,3 +34,4 @@
 - 2026-12-26 — Add AppleScript playback controls for Raycast (IINA #6758).
 - 2026-12-26 — Small fixes — Keep the episode resume fixture on Welcome’s lazy player path. · Document yina’s upstream playback changes and AppleScript examples.
 - 2026-12-27 — Verify live playback from the glass card through fullscreen with the display awake. Confirm video and audio timestamps advance on one player and Metal layer.
+- 2026-12-27 — Preserve HDR video frames and render glass highlights in EDR on Welcome cards

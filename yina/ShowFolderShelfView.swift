@@ -149,6 +149,8 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   private var presented = false
   private var reduced = false
   private var backdropEnabled = true
+  private var hdrEnabled = true
+  private var expandSDR = false
   private var tracking: NSTrackingArea?
   private var cards: [ShowFolderCardView] = []
   private var poses: [ShowCardPose] = []
@@ -233,14 +235,18 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     metalHost.setAccessibilityElement(false)
     addSubview(metalHost)
     surface.isOpaque = false
-    surface.pixelFormat = .bgra8Unorm
-    surface.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+    surface.pixelFormat = ShowCarouselRenderer.surfaceFormat
+    surface.colorspace = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)
     surface.framebufferOnly = true
     surface.maximumDrawableCount = 3
     surface.isHidden = true
     metalHost.layer?.addSublayer(surface)
     NotificationCenter.default.addObserver(self, selector: #selector(preferencesChanged),
       name: UserDefaults.didChangeNotification, object: AppEnvironment.defaults)
+    for name in [NSWindow.didChangeScreenNotification, NSApplication.didChangeScreenParametersNotification,
+                 .NSProcessInfoPowerStateDidChange] {
+      NotificationCenter.default.addObserver(self, selector: #selector(preferencesChanged), name: name, object: nil)
+    }
     NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(preferencesChanged),
       name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
     updatePreferences()
@@ -256,6 +262,9 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     let defaults = AppEnvironment.defaults
     reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || defaults.bool(forKey: "disableAnimations")
     backdropEnabled = !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+    hdrEnabled = defaults.object(forKey: "enableHdrSupport") as? Bool ?? true
+    expandSDR = (defaults.object(forKey: "enableToneMapping") as? Bool ?? true) && !ProcessInfo.processInfo.isLowPowerModeEnabled
+    updateDynamicRange()
     appearDuration = min(0.75, max(0.05, defaults.object(forKey: "oscDissolveAppearDuration") as? Double ?? 0.25))
     disappearDuration = min(1, max(0.05, defaults.object(forKey: "oscDissolveDisappearDuration") as? Double ?? 0.3))
     requestFrame()
@@ -268,7 +277,15 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
 
   override func viewDidChangeBackingProperties() {
     super.viewDidChangeBackingProperties()
+    updateDynamicRange()
     updateSurface()
+  }
+
+  private func updateDynamicRange() {
+    // Opt in using potential headroom. Current headroom can start at one
+    // until an EDR surface is visible, and changes with display brightness.
+    let available = (window?.screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1) > 1
+    surface.wantsExtendedDynamicRangeContent = presented && !cards.isEmpty && hdrEnabled && available
   }
 
   private func updateSurface() {
@@ -286,6 +303,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
 
   func setPresented(_ visible: Bool) {
     presented = visible
+    updateDynamicRange()
     guard visible, !cards.isEmpty else {
       link?.invalidate()
       link = nil
@@ -365,8 +383,10 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       guard self.link === link, presented, let renderer else { return }
       let drawable = update.drawable
       let draws = scene(at: update.targetPresentationTimestamp)
+      let headroom = surface.wantsExtendedDynamicRangeContent
+        ? Float(window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1) : 1
       guard let buffer = renderer.encode(draws, size: bounds.size, into: drawable.texture,
-                                         backdrop: backdropEnabled) else { return }
+                                         backdrop: backdropEnabled, headroom: headroom, expandSDR: expandSDR) else { return }
       buffer.present(drawable)
       buffer.commit()
       let active = interacting || abs(attention - (inside ? 1 : 0)) > 0.001 ||

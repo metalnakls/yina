@@ -8,7 +8,7 @@ import Metal
     let args = CommandLine.arguments
     let shader = args.firstIndex(of: "--shader").map { args[$0 + 1] } ?? "yina/ShowCarousel.metal"
     let source = URL(fileURLWithPath: shader)
-    guard let renderer = try ShowCarouselRenderer(source: source) else { fatalError("Metal unavailable") }
+    guard let renderer = try ShowCarouselRenderer(source: source, pixelFormat: .bgra8Unorm) else { fatalError("Metal unavailable") }
     var shows: [ShowFolder]
     let cache: URL?
     if let option = args.firstIndex(of: "--saved") {
@@ -31,7 +31,7 @@ import Metal
       let key = "welcome-artwork-960-" + show.thumbnailCacheName
       guard !key.contains("/") else { return nil }
       let data = try Data(contentsOf: cache.appendingPathComponent(key))
-      let start = data.first == 4 ? 37 : 33
+      let start = (data.first ?? 0) >= 3 ? 37 : 33
       guard data.count > start, let image = NSImage(data: data.dropFirst(start)),
             let frame = ShowFolderCardArtwork.make(from: image) else { fatalError("No cached frame") }
       metrics[index] = ShowFolderCardMetrics(image: frame.image)

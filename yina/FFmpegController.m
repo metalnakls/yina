@@ -72,7 +72,7 @@ return -1;\
 }
 
 - (int)getPeeksForFile:(NSString *)file thumbnailsWidth:(int)thumbnailsWidth requestedTime:(double)requestedTime operation:(NSOperation *)operation;
-- (void)saveThumbnail:(AVFrame *)pFrame width:(int)width height:(int)height index:(int)index realTime:(double)second forFile:(NSString *)file;
+- (void)saveThumbnail:(AVFrame *)pFrame width:(int)width height:(int)height index:(int)index realTime:(double)second forFile:(NSString *)file preserveHDR:(BOOL)preserveHDR;
 - (void)releaseThumbnailResults;
 
 @end
@@ -393,7 +393,8 @@ return -1;\
                          height:pFrameRGB->height
                           index:i
                        realTime:((pFrame->best_effort_timestamp - streamStart) * timebaseDouble)
-                        forFile:file];
+                        forFile:file
+                    preserveHDR:hasRequestedTime];
             break;
           }
         } @finally {
@@ -486,20 +487,24 @@ static inline uint8_t YINAToneMapHDRToSRGB(uint16_t V, bool isPQ) {
                      :(int)height index
                      :(int)index realTime
                      :(double)second forFile
-                     :(NSString *)file
+                     :(NSString *)file preserveHDR:(BOOL)preserveHDR
 {
-  // Create CGImage
-  //
-  // A preview is shown on screen next to the video, so it must read like the
-  // video. Carrying the HDR transfer function through to an 8-bit sRGB image
-  // lifts the midtones and looks washed out, so HDR frames are tone mapped into
-  // sRGB here instead. That also lets every preview use the same 8-bit format,
-  // which keeps the thumbnail cache an order of magnitude smaller.
+  // Keep the single Welcome frame in its source transfer function. Timeline
+  // strips still use compact SDR thumbnails, even when the video is HDR.
   BOOL isHDR = pFrame->format == AV_PIX_FMT_RGBA64LE;
-  CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+  BOOL nativeHDR = isHDR && preserveHDR;
+  CFStringRef space = kCGColorSpaceSRGB;
+  if (nativeHDR) {
+    BOOL pq = pFrame->color_trc == AVCOL_TRC_SMPTE2084;
+    BOOL p3 = pFrame->color_primaries == AVCOL_PRI_SMPTE432;
+    space = p3 ? (pq ? kCGColorSpaceDisplayP3_PQ : kCGColorSpaceDisplayP3_HLG)
+               : (pq ? kCGColorSpaceITUR_2100_PQ : kCGColorSpaceITUR_2100_HLG);
+  }
+  CGColorSpaceRef rgb = CGColorSpaceCreateWithName(space);
+  if (!rgb) { return; }
   CGImageRef cgImage = NULL;
 
-  if (isHDR) {
+  if (isHDR && !preserveHDR) {
     // Tone map into an 8-bit sRGB buffer. This keeps the preview consistent with
     // what is on screen and avoids storing 16-bit samples for every frame.
     BOOL isPQ = pFrame->color_trc == AVCOL_TRC_SMPTE2084;
@@ -543,12 +548,15 @@ static inline uint8_t YINAToneMapHDRToSRGB(uint16_t V, bool isPQ) {
   } else {
     // Copy the pixels: the decoder reuses its buffer for subsequent thumbnails.
     CFDataRef pixels = CFDataCreate(NULL, pFrame->data[0], pFrame->linesize[0] * height);
-    CGDataProviderRef provider = CGDataProviderCreateWithCFData(pixels);
-    CGImageRef created = CGImageCreate(width, height, 8, 32,
-                                      pFrame->linesize[0], rgb, kCGImageAlphaLast,
-                                      provider, NULL, true, kCGRenderingIntentDefault);
-    CGDataProviderRelease(provider);
-    CFRelease(pixels);
+    CGDataProviderRef provider = pixels ? CGDataProviderCreateWithCFData(pixels) : NULL;
+    size_t bits = nativeHDR ? 16 : 8;
+    CGBitmapInfo layout = (CGBitmapInfo)kCGImageAlphaLast;
+    if (nativeHDR) { layout |= kCGBitmapByteOrder16Little; }
+    CGImageRef created = provider ? CGImageCreate(width, height, bits, bits * 4,
+                                      pFrame->linesize[0], rgb, layout,
+                                      provider, NULL, true, kCGRenderingIntentDefault) : NULL;
+    if (provider) { CGDataProviderRelease(provider); }
+    if (pixels) { CFRelease(pixels); }
     if (!created) {
       CGColorSpaceRelease(rgb);
       LOG_ERROR(@"Cannot create thumbnail image");

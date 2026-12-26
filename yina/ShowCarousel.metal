@@ -15,6 +15,7 @@ struct Card {
   float4 surface;        // preview blend, episode width, hover, placeholder
   float4 tint;           // artwork accent, native desktop material available
   float4 geometry;       // face width, height, cubic corner radius, text inset
+  float4 display;        // linear output headroom (0 for PNG), HDR flags for both frames, expand SDR
 };
 
 struct Vertex {
@@ -49,10 +50,47 @@ static float4 over(float4 behind, float3 color, float alpha) {
   return mix(behind, float4(color, 1), saturate(alpha));
 }
 
+// Keep the authored glass and type in their original perceptual space. Signed
+// transfer functions retain wide-gamut colors outside the sRGB triangle.
+static float3 toLinear(float3 color) {
+  float3 v = abs(color);
+  return sign(color) * select(v / 12.92f, powr((v + 0.055f) / 1.055f, float3(2.4f)), v > 0.04045f);
+}
+
+static float3 toPerceptual(float3 color) {
+  float3 v = abs(color);
+  return sign(color) * select(12.92f * v, 1.055f * powr(v, float3(1.f / 2.4f)) - 0.055f, v > 0.0031308f);
+}
+
+static float3 picture(float3 rgb, float hdr, float4 display) {
+  float limit = max(1.f, display.x);
+  if (hdr > 0) {
+    // The linear texture is display independent. Roll the brightest part
+    // into the space available today, scaling RGB together to keep its hue.
+    float peak = max(max(rgb.r, rgb.g), rgb.b);
+    float knee = 0.68f * limit;
+    if (peak > knee) {
+      float shoulder = limit - knee;
+      rgb *= (knee + shoulder * (1 - exp(-(peak - knee) / shoulder))) / peak;
+    }
+    return toPerceptual(rgb);
+  }
+  if (display.w > 0 && limit > 1) {
+    // Only lift bright areas of SDR photography. This runs before labels
+    // and the play symbol, which stay at reference white.
+    float bright = smoothstep(0.68f, 1.f, dot(rgb, float3(0.2126f, 0.7152f, 0.0722f)));
+    rgb *= 1 + bright * min(0.24f, (limit - 1) * 0.14f);
+  }
+  return rgb;
+}
+
 static float3 frameAt(texture2d<float> frame, texture2d<float> previous,
-                      float2 uv, float lod, float blend) {
-  float3 rgb = frame.sample(linearSampler, uv, level(lod)).rgb;
-  if (blend < 1) rgb = mix(previous.sample(linearSampler, uv, level(lod)).rgb, rgb, blend);
+                      float2 uv, float lod, float blend, float4 display) {
+  float3 rgb = picture(frame.sample(linearSampler, uv, level(lod)).rgb, display.y, display);
+  if (blend < 1) {
+    float3 old = picture(previous.sample(linearSampler, uv, level(lod)).rgb, display.z, display);
+    rgb = mix(old, rgb, blend);
+  }
   return rgb;
 }
 
@@ -95,6 +133,7 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
   // Pin the edges while letting the image plane move below the labels.
   float2 filmUV = uv + parallax * 0.014f * saturate(4 * uv * (1 - uv));
   float4 result = 0;
+  float3 specular = 0;
 
   // The mirror recedes faster than the face. No floor or opaque background.
   if (sd > -feather) {
@@ -109,7 +148,7 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
       float2 mirror = float2(p.x - card.lighting.x * 0.18f, size.y + 3 - below);
       float distance = cardDistance(mirror - size * 0.5f, size * 0.5f, radius);
       float alpha = (1 - smoothstep(-3.f, 3.f, distance)) * powr(saturate((41 - below) / 38.f), 2.f);
-      float3 rgb = frameAt(frame, previous, mirror / size, max(2.6f, lod), blend);
+      float3 rgb = frameAt(frame, previous, mirror / size, max(2.6f, lod), blend, card.display);
       result = over(result, rgb, card.lighting.w * alpha * (1 - defocus));
     }
   }
@@ -138,7 +177,7 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
   if (sd > -feather && sd < 6 + feather && defocus < 1) {
     float back = cardDistance(centered - thickness, size * 0.5f - 0.45f, radius);
     float2 sideUV = filmUV - (outward * 12 + thickness) / size;
-    float3 edge = frameAt(frame, previous, sideUV, max(2.f, lod), blend);
+    float3 edge = frameAt(frame, previous, sideUV, max(2.f, lod), blend, card.display);
     float polish = 1 - smoothstep(0.f, 0.48f + aa, abs(back + 0.42f));
     float3 wall = edge * 0.48f + 0.042f * accent + 0.035f;
     wall += pearl * (0.08f + 0.19f * polish) *
@@ -156,14 +195,14 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
     float3 ray = refract(-eye, normal, 1.f / 1.49f);
     float2 bend = 10 * rim * (ray.xy / max(-ray.z, 0.35f) + 0.67f * eye.xy);
     float2 lensUV = filmUV + bend / size;
-    float3 rgb = frameAt(frame, previous, lensUV, lod, blend);
+    float3 rgb = frameAt(frame, previous, lensUV, lod, blend, card.display);
     // Light arriving through a curved side separates by wavelength. The
     // movie stays registered through the flat center, including all type.
     float side = smoothstep(0.3f, 0.96f, abs(outward.x)) * (1 - defocus);
     if (rim > 0 && side > 0) {
       float2 separation = outward * (1.55f * rim * slope * side) / size;
-      rgb.r = frameAt(frame, previous, lensUV + separation, lod, blend).r;
-      rgb.b = frameAt(frame, previous, lensUV - separation, lod, blend).b;
+      rgb.r = frameAt(frame, previous, lensUV + separation, lod, blend, card.display).r;
+      rgb.b = frameAt(frame, previous, lensUV - separation, lod, blend, card.display).b;
     }
     float placeholder = card.surface.w;
     float vignette = smoothstep(0.51f, 1.f, uv.y);
@@ -178,14 +217,14 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
     float bounce = spot(uv - float2(0.97f - viewLight.x * 0.27f, 0.8f - viewLight.y * 0.6f), float2(0.22f, 0.25f));
     float3 reflectionLight = float3(0.94f, 0.975f, 1) * (0.112f * pane + 0.064f * streak)
                             + mix(accent, pearl, 0.42f) * (0.048f * bounce);
-    rgb += (1 - rgb) * reflectionLight * (1 - defocus);
+    rgb += max(0.f, 1 - rgb) * reflectionLight * (1 - defocus);
 
     // The episode floats above a locally frosted sample of this same frame.
     float2 episodePoint = p - parallax * float2(4.33f, 2.6f);
     float width = card.surface.y;
     float capsule = roundedBox(episodePoint - float2(size.x - min(15.f, inset) - width * 0.5f, 24.5f), float2(width * 0.5f, 10), 10);
     if (width > 0 && capsule < 5 + feather) {
-      float3 frost = frameAt(frame, previous, filmUV, max(4.4f, lod), blend);
+      float3 frost = frameAt(frame, previous, filmUV, max(4.4f, lod), blend, card.display);
       float3 glass = frost * 0.48f + 0.05f;
       rgb = mix(rgb, glass, 0.64f * (1 - smoothstep(-feather, feather, capsule)));
       rgb += 0.098f * (1 - smoothstep(0.f, aa + 0.46f, abs(capsule))) / (1 + blur);
@@ -237,15 +276,19 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
         float3 bands = (-sd - caustic) + float3(1.1f, 0.04f, -1.12f) * (0.72f + 0.52f * flare);
         float3 spectrum = exp2(-bands * bands / (0.44f + 0.56f * aa));
         spectrum += 0.28f * spectrum.zxy;
-        rgb += (1 - rgb) * spectrum * (0.5f * side * flare);
+        rgb += max(0.f, 1 - rgb) * spectrum * (0.5f * side * flare);
+        specular += spectrum * (0.19f * side * flare);
       }
       rgb *= 1 - inner * (0.12f + 0.14f * (1 - keyArc)) * (1 - bright);
       rgb += accent * 0.075f * inner * (1 - keyArc);
-      rgb = mix(rgb, focusColor, saturate(glint + 0.24f * fresnel +
-                (0.42f * keyReflection + 0.25f * fill) * smoothstep(0.f, 0.45f, rim)));
+      float reflected = saturate(glint + 0.24f * fresnel +
+                (0.42f * keyReflection + 0.25f * fill) * smoothstep(0.f, 0.45f, rim));
+      rgb = mix(rgb, focusColor, reflected);
+      specular += focusColor * (reflected * reflected) * (1 - defocus);
+      specular *= 1 - smoothstep(-feather, feather, sd);
     }
     if (tip.x >= 0) {
-      rgb += (1 - rgb) * accent * light * 0.47f * spot(aligned + cast * 0.2f, float2(19, 7));
+      rgb += max(0.f, 1 - rgb) * accent * light * 0.47f * spot(aligned + cast * 0.2f, float2(19, 7));
     }
     // The desktop is sampled by a masked NSVisualEffectView under this
     // plane. Preserve the title contrast and open the glass up at the lip.
@@ -264,8 +307,18 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
     light *= 1 - defocus;
     result = over(result, accent, energy * 0.46f * exp2(-d * d / 21.f));
     result = over(result, pearl, energy * (1 - smoothstep(width - aa, width + aa, d)));
-    result = over(result, pearl, light * spot(aligned, float2(12, 1.7f)));
-    result = over(result, float3(1), light * (1 - smoothstep(1.25f - aa, 1.25f + aa, length(delta))));
+    float streak = light * spot(aligned, float2(12, 1.7f));
+    float core = light * (1 - smoothstep(1.25f - aa, 1.25f + aa, length(delta)));
+    result = over(result, pearl, streak);
+    result = over(result, float3(1), core);
+    specular += pearl * (0.26f * streak + 0.71f * core);
+  }
+  if (card.display.x > 0 && result.a > 0) {
+    // Decode straight RGB, then premultiply once in linear light for the
+    // transparent Metal surface. Never feed an alpha value through a curve.
+    float3 linear = toLinear(result.rgb / max(0.00001f, result.a));
+    linear += specular * min(card.display.x - 1, 2.5f);
+    result.rgb = min(linear, card.display.x) * result.a;
   }
   float margin = min(min(p.y + 50, size.y + 52 - p.y), size.x * 0.5f + 50 - abs(centered.x));
   return result * (card.viewport.z * smoothstep(0.f, 11.f, margin));

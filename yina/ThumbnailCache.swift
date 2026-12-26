@@ -18,6 +18,9 @@ class ThumbnailCache {
   private typealias FileTimestamp = Int64
 
   private static let version: CacheVersion = 4
+  // An older Welcome JPEG can still be shown while its original is offline.
+  // Version 5 records that the decoder had the chance to preserve HDR.
+  private static let cardVersion: CacheVersion = 5
   
   private static let sizeofMetadata = MemoryLayout<CacheVersion>.size + MemoryLayout<FileSize>.size + MemoryLayout<FileTimestamp>.size
 
@@ -118,7 +121,7 @@ class ThumbnailCache {
   private static func cachedMetadata(at url: URL) -> Metadata? {
     guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
     defer { file.closeFile() }
-    guard let cacheVersion = file.read(type: CacheVersion.self), [2, version].contains(cacheVersion),
+    guard let cacheVersion = file.read(type: CacheVersion.self), [2, version, cardVersion].contains(cacheVersion),
           let size = file.read(type: FileSize.self),
           let timestamp = file.read(type: FileTimestamp.self) else { return nil }
     return Metadata(size: size, timestamp: timestamp)
@@ -126,7 +129,8 @@ class ThumbnailCache {
 
   /// Write thumbnail cache to file.
   /// This method is expected to be called when the file doesn't exist.
-  static func write(_ thumbnails: [FFThumbnail], forName name: String, forVideo videoPath: URL?) {
+  static func write(_ thumbnails: [FFThumbnail], forName name: String, forVideo videoPath: URL?,
+                    cardArtwork: Bool = false) {
     log("Writing thumbnail cache...")
 
     guard Preference.integer(for: .maxThumbnailPreviewCacheSize) > 0 else { return }
@@ -139,7 +143,7 @@ class ThumbnailCache {
     var outputData = Data()
 
     // version
-    outputData.append(Data(bytesOf: version))
+    outputData.append(Data(bytesOf: cardArtwork ? cardVersion : version))
     // file size
     outputData.append(Data(bytesOf: metadata.size))
     // modified date
@@ -152,12 +156,18 @@ class ThumbnailCache {
         log("Cannot resolve thumbnail image.", level: .error)
         return
       }
-      // Previews are generated tone mapped into 8-bit sRGB, so they are ordinary
-      // images and JPEG is the right encoding. Carrying 16-bit samples and an HDR
-      // ICC profile made a preview cache roughly thirteen times larger for a
-      // 240x99 image that nobody sees at that fidelity.
       let imageData: Data
-      if let data = NSBitmapImageRep(cgImage: cgImage).representation(using: .jpeg, properties: imageProperties) {
+      if cardArtwork, cgImage.colorSpace?.isHDR() == true || cgImage.contentHeadroom > 1 {
+        // Store only the one dedicated frame as a 10-bit HDR image. Never
+        // silently replace it with a permanently clipped JPEG.
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.heic.identifier as CFString, 1, nil) else { return }
+        let properties: [CFString: Any] = [kCGImageDestinationEncodeRequest: kCGImageDestinationEncodeToISOHDR,
+                                           kCGImageDestinationLossyCompressionQuality: 0.9]
+        CGImageDestinationAddImage(destination, cgImage, properties as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return }
+        imageData = data as Data
+      } else if let data = NSBitmapImageRep(cgImage: cgImage).representation(using: .jpeg, properties: imageProperties) {
         imageData = data
       } else {
         log("Cannot encode thumbnail image.", level: .error)
@@ -196,7 +206,7 @@ class ThumbnailCache {
   }
 
   static func readOneFrame(forName name: String, nearest targetTime: Double? = nil,
-                           maximumDistance: Double? = nil) -> (image: NSImage, position: Double)? {
+                           maximumDistance: Double? = nil) -> (image: NSImage, position: Double, preservesHDR: Bool)? {
     guard targetTime?.isFinite != false,
           maximumDistance.map({ $0.isFinite && $0 >= 0 && targetTime != nil }) != false else { return nil }
     let pathURL = urlFor(name)
@@ -205,7 +215,7 @@ class ThumbnailCache {
     let eof = file.seekToEndOfFile()
     file.seek(toFileOffset: 0)
     guard eof >= UInt64(sizeofMetadata),
-          let cacheVersion = file.read(type: CacheVersion.self), [2, version].contains(cacheVersion) else { return nil }
+          let cacheVersion = file.read(type: CacheVersion.self), [2, version, cardVersion].contains(cacheVersion) else { return nil }
     file.seek(toFileOffset: UInt64(sizeofMetadata))
 
     var selected: FrameHeader?
@@ -228,7 +238,7 @@ class ThumbnailCache {
       deleteCacheFile(at: pathURL)
       return nil
     }
-    return (image, selected.timestamp)
+    return (image, selected.timestamp, cacheVersion == cardVersion)
   }
 
   private struct FrameHeader {
@@ -285,7 +295,7 @@ class ThumbnailCache {
 
     file.seek(toFileOffset: 0)
     guard eof >= UInt64(sizeofMetadata),
-          let cacheVersion = file.read(type: CacheVersion.self), [2, version].contains(cacheVersion) else {
+          let cacheVersion = file.read(type: CacheVersion.self), [2, version, cardVersion].contains(cacheVersion) else {
       file.closeFile()
       return nil
     }

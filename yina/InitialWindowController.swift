@@ -414,7 +414,9 @@ class InitialWindowController: NSWindowController {
       let fallbackArtwork = fallback.flatMap(ShowFolderCardArtwork.make)
         .flatMap { $0.isSuitableCachedArtwork ? $0 : nil }
       let artwork = savedArtwork ?? fallbackArtwork
-      let savedPosition = savedArtwork == nil ? nil : savedFrame?.position
+      // A legacy SDR JPEG is still a useful first paint. Refresh it once
+      // from the source, even if its saved timestamp matches exactly.
+      let savedPosition = savedArtwork != nil && savedFrame?.preservesHDR == true ? savedFrame?.position : nil
       DispatchQueue.main.async { [weak self] in
         guard let self, self.coordinator.isCurrent(generation), self.showFolders.contains(show) else { return }
         // The disk read began before this main-queue callback. Never let it
@@ -469,7 +471,8 @@ class InitialWindowController: NSWindowController {
       self.showFolderShelf.setThumbnail(artwork, for: show)
       if !show.isMovie, let thumbnail {
         self.artworkQueue.async {
-          ThumbnailCache.write([thumbnail], forName: WelcomeArtworkRequest.cacheName(for: show), forVideo: show.resumeURL)
+          ThumbnailCache.write([thumbnail], forName: WelcomeArtworkRequest.cacheName(for: show),
+                               forVideo: show.resumeURL, cardArtwork: true)
         }
       }
     }

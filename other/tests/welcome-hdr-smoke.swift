@@ -1,0 +1,99 @@
+// Run with python3 other/tests/welcome-hdr-smoke.py. No windows or user media.
+import Cocoa
+import Metal
+
+private final class Capture: NSObject, FFmpegControllerDelegate {
+  private let decoder = FFmpegController()
+  private let finished = DispatchSemaphore(value: 0)
+  private var output: FFThumbnail?
+
+  func frame(_ file: URL, card: Bool) -> FFThumbnail {
+    decoder.delegate = self
+    decoder.thumbnailCount = 1
+    if card {
+      decoder.generateThumbnail(forFile: file.path, atTime: 0, thumbWidth: 480)
+    } else {
+      decoder.generateThumbnail(forFile: file.path, thumbWidth: 240)
+    }
+    precondition(finished.wait(timeout: .now() + 10) == .success, "No decoded frame")
+    return output!
+  }
+
+  func didUpdate(_ frames: [FFThumbnail]?, forFile file: String, withProgress progress: Int) {}
+  func didGenerate(_ frames: [FFThumbnail], forFile file: String, succeeded: Bool) {
+    output = frames.first
+    finished.signal()
+  }
+}
+
+@main private enum WelcomeHDRSmoke {
+  @MainActor static func main() throws {
+    precondition(AppEnvironment.isCleanStart)
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    let root = URL(fileURLWithPath: CommandLine.arguments[1])
+    Utility.createDirIfNotExist(url: Utility.thumbnailCacheURL)
+    let renderer = try ShowCarouselRenderer(source: URL(fileURLWithPath: "yina/ShowCarousel.metal"))!
+    let size = ShowFolderShelfView.preferredSize
+    let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: ShowCarouselRenderer.surfaceFormat,
+      width: Int(size.width), height: Int(size.height), mipmapped: false)
+    descriptor.usage = .renderTarget
+    descriptor.storageMode = .shared
+    let target = renderer.device.makeTexture(descriptor: descriptor)!
+    let pose = ShowCarouselLayout.poses(count: 1, size: size, motion: ShowCarouselMotion(),
+      pointer: .zero, attention: 0, time: 0, reduced: true)[0]
+    let show = ShowFolder(folderURL: root, primaryTitle: "Fixture", resumeURL: root, secondaryTitle: "",
+      lastPlayedAt: Date(), position: 360, duration: 720, thumbnailCacheName: "fixture")
+    let labels = renderer.labels(for: show, metrics: .standard)!
+    func draw(_ image: CGImage, range: Float, progress: Bool = false) -> [Float] {
+      let art = renderer.artwork(image)!
+      let tip: SIMD4<Float> = progress ? pose.metrics.progressTip(for: show) : [-1, 0, 0, 1]
+      let item = ShowCarouselRenderer.Draw(pose: pose, labels: labels, image: art, previous: nil,
+                                           blend: 1, progress: tip, play: 0)
+      let buffer = renderer.encode([item], size: size, into: target, headroom: range)!
+      buffer.commit()
+      buffer.waitUntilCompleted()
+      precondition(buffer.status == .completed)
+      var pixels = [SIMD4<Float16>](repeating: .zero, count: target.width * target.height)
+      pixels.withUnsafeMutableBytes {
+        target.getBytes($0.baseAddress!, bytesPerRow: target.width * 8,
+                        from: MTLRegionMake2D(0, 0, target.width, target.height), mipmapLevel: 0)
+      }
+      precondition(pixels[0].w == 0)
+      func sample(_ p: CGPoint) -> Float { Float(pixels[Int(p.y) * target.width + Int(p.x)].y) }
+      if progress {
+        let point = pose.project(SIMD2(tip.x, tip.y) - pose.metrics.halfSize)
+        precondition(sample(point) > 1.15, "SDR progress tip on HDR glass")
+      }
+      return [-90, -30, 30, 90].map { sample(pose.project([Float($0), -10])) }
+    }
+    for name in ["smpte2084", "arib-std-b67"] {
+      let url = root.appendingPathComponent(name + ".mkv")
+      let capture = Capture()
+      let thumb = capture.frame(url, card: true)
+      let image = ShowFolderCardArtwork.make(from: thumb.image!)!.image
+      print("\(name) FFmpeg frame \(image.bitsPerComponent)-bit \(String(describing: image.colorSpace?.name)), headroom \(image.contentHeadroom)")
+      fflush(stdout)
+      precondition(image.bitsPerComponent >= 10 && image.colorSpace?.isHDR() == true, "Lost source transfer function")
+      ThumbnailCache.write([thumb], forName: name, forVideo: url, cardArtwork: true)
+      let saved = ThumbnailCache.readOneFrame(forName: name)!
+      precondition(saved.preservesHDR)
+      let decoded = ShowFolderCardArtwork.make(from: saved.image)!.image
+      let fresh = draw(image, range: 4)
+      let cached = draw(decoded, range: 4)
+      let sdr = draw(decoded, range: 1)
+      print("\(name) fresh \(fresh), cached \(cached), SDR \(sdr)")
+      fflush(stdout)
+      for bars in [fresh, cached] {
+        precondition(bars.allSatisfy { $0.isFinite && $0 <= 4.001 })
+        precondition(bars[0] < 0.2 && bars[1] < 1 && bars[2] > 1 && bars[3] > 2)
+        precondition(zip(bars, bars.dropFirst()).allSatisfy { $0 < $1 })
+      }
+      precondition(sdr.allSatisfy { $0 >= 0 && $0 <= 1 })
+      let timeline = capture.frame(url, card: false)
+      let peek = ShowFolderCardArtwork.make(from: timeline.image!)!.image
+      precondition(peek.bitsPerComponent == 8 && peek.colorSpace?.isHDR() == false)
+      _ = draw(peek, range: 4, progress: true)
+    }
+    print("PASS: HDR frame, cache, Metal, glass highlights, SDR display and compact timeline")
+  }
+}

@@ -34,6 +34,14 @@ The shelf accepts timeline previews that cover the calculated shape at 2× scale
 
 The progress tip follows the lower glass edge. Keep `ShowFolderCardMetrics.progressTip`, `ShowCardPose.contains` and the shader’s cubic corner equation in sync. Animated light moves independently of the saved position. The renderer refracts the underlying picture near the curved sides and keeps text on a separate plane. An unopened [movie suggestion](welcome-movie-discovery.md) has no progress light or episode capsule.
 
+## HDR frames and glass
+
+For a single saved-position frame, `FFmpegController` keeps PQ or HLG samples in a tagged 16-bit image. The dedicated card cache uses HEIC for HDR and JPEG for SDR. Version 5 marks a card processed by this path. A previous JPEG can appear immediately, then refresh when the video is available. The smaller timeline strip stays in its existing SDR format.
+
+`ShowCarouselRenderer` converts HDR artwork to extended linear sRGB in a half-float texture. The Metal shader rolls highlights into the screen's current range, lifts reflections and the progress tip, and keeps text at reference white. The surface uses premultiplied linear light. The HDR preference and the current display determine whether to request EDR. SDR highlight expansion also follows the tone mapping preference and Low Power Mode. See [Apple's Metal guidance](https://developer.apple.com/documentation/metal/performing-your-own-tone-mapping).
+
+Run `python3 other/tests/welcome-hdr-smoke.py` with FFmpeg and the prepared local dependencies. It decodes generated PQ and HLG bars, compares fresh and cached cards at 4× headroom, checks the 1× fallback and draws a progress highlight over an SDR frame. It measures offscreen pixels. The actual display and desktop composition determine perceived brightness.
+
 ## Render a fixture
 
 From the checkout root, use a disposable output directory already excluded from Time Machine for `$scratch`.
