@@ -14,6 +14,11 @@ import os.log
 fileprivate let yes_str = "yes"
 fileprivate let no_str = "no"
 
+// mpv 0.42 added this after the last generated option list.
+fileprivate extension MPVOption.Subtitles {
+  static let secondarySubScale = "secondary-sub-scale"
+}
+
 /// mpv stops reading ahead at the first limit it reaches. Apply the bounds
 /// to saved values too, without migrating or rewriting a user's profile.
 enum PlaybackCacheBudget {
@@ -252,6 +257,7 @@ class MPVController: NSObject {
     MPVOption.PlaybackControl.speed: MPV_FORMAT_DOUBLE,
     MPVOption.Subtitles.secondarySubDelay: MPV_FORMAT_DOUBLE,
     MPVOption.Subtitles.secondarySubPos: MPV_FORMAT_DOUBLE,
+    MPVOption.Subtitles.secondarySubScale: MPV_FORMAT_DOUBLE,
     MPVOption.Subtitles.secondarySubVisibility: MPV_FORMAT_FLAG,
     MPVOption.Subtitles.subDelay: MPV_FORMAT_DOUBLE,
     MPVOption.Subtitles.subPos: MPV_FORMAT_DOUBLE,
@@ -610,6 +616,10 @@ class MPVController: NSObject {
       setUserOption(PK.subScale, type: .float, forName: MPVOption.Subtitles.subScale,
                     verboseIfDefault: true)
     }
+    if !userOptionsContains(MPVOption.Subtitles.secondarySubScale) {
+      setUserOption(PK.secondarySubScale, type: .float, forName: MPVOption.Subtitles.secondarySubScale,
+                    verboseIfDefault: true)
+    }
     if !userOptionsContains(MPVOption.Subtitles.subPos) {
       setUserOption(PK.subPos, type: .float, forName: MPVOption.Subtitles.subPos, verboseIfDefault: true)
     }
@@ -763,6 +773,9 @@ class MPVController: NSObject {
         return
       }
       asyncClient.activate(handle)
+      if Logger.isEmitting(.verbose), let configuration = getString(MPVProperty.mpvConfiguration) {
+        log("Configuration when building mpv: \(configuration)", level: .verbose)
+      }
       AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &outputAddress, queue, outputChanged)
       // Set a custom function that should be called when there are new events.
       mpv_set_wakeup_callback(self.mpv, { (ctx) in
@@ -779,6 +792,7 @@ class MPVController: NSObject {
          var watchLaterOptions = getString(MPVOption.WatchLater.watchLaterOptions) {
         let globalSubtitleOptions: Set = [
           MPVOption.Subtitles.subScale,
+          MPVOption.Subtitles.secondarySubScale,
           MPVOption.Subtitles.subPos,
           MPVOption.Subtitles.secondarySubPos,
           MPVOption.Subtitles.subVisibility,
@@ -842,18 +856,20 @@ class MPVController: NSObject {
 
   /// Reapplies global subtitle preferences after mpv restores a legacy watch-later file.
   /// Explicit advanced mpv options, including a custom watch-later option list, retain precedence.
-  func restoreGlobalSubtitlePreferences(completion: @escaping (Int32) -> Void = { _ in }) {
+  func restoreGlobalSubtitlePreferences(excluding fileOptions: [String: String],
+                                        completion: @escaping (Int32) -> Void) {
     guard !userOptionsContains(MPVOption.WatchLater.watchLaterOptions) else { completion(0); return }
     let preferences: [(String, MPVAsyncClient.Value)] = [
       (MPVOption.Subtitles.subVisibility, .flag(Preference.bool(for: .subVisibility))),
       (MPVOption.Subtitles.secondarySubVisibility, .flag(Preference.bool(for: .secondarySubVisibility))),
       (MPVOption.Subtitles.subScale, .double(Double(Preference.float(for: .subScale)))),
+      (MPVOption.Subtitles.secondarySubScale, .double(Double(Preference.float(for: .secondarySubScale)))),
       (MPVOption.Subtitles.subPos, .double(Double(Preference.float(for: .subPos)))),
       (MPVOption.Subtitles.secondarySubPos, .double(Double(Preference.float(for: .secondarySubPos)))),
       (MPVOption.Subtitles.subUseMargins, .flag(Preference.bool(for: .displayInLetterBox))),
       (MPVOption.Subtitles.subAssForceMargins, .flag(Preference.bool(for: .displayInLetterBox)))
     ]
-    performOrdered(preferences.filter { !userOptionsContains($0.0) }.map { .set($0.0, $0.1) },
+    performOrdered(preferences.filter { fileOptions[$0.0] == nil && !userOptionsContains($0.0) }.map { .set($0.0, $0.1) },
                    completion: completion)
   }
 
@@ -1813,12 +1829,12 @@ class MPVController: NSObject {
       }
       DispatchQueue.main.async { self.player.subDelayChanged(data) }
 
-    case MPVOption.Subtitles.subScale:
+    case MPVOption.Subtitles.subScale, MPVOption.Subtitles.secondarySubScale:
       guard let data = UnsafePointer<Double>(OpaquePointer(property.data))?.pointee else {
-        logPropertyValueError(MPVOption.Subtitles.subScale, property.format)
+        logPropertyValueError(name, property.format)
         break
       }
-      DispatchQueue.main.async { self.player.subScaleChanged(data) }
+      DispatchQueue.main.async { self.player.subScaleChanged(data, forPrimary: name == MPVOption.Subtitles.subScale) }
 
     case MPVOption.Subtitles.secondarySubPos:
       fallthrough

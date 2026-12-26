@@ -3304,7 +3304,7 @@ extension MainWindowController: PIPViewControllerDelegate {
     pipSubtitleHostWindow = nil
     pipSubtitlePanel?.detach()
     let names: [Notification.Name] = [
-      .yinaSubtitleTextChanged, .yinaSIDChanged, .yinaSubVisibilityChanged,
+      .yinaSubtitleTextChanged, .yinaSIDChanged, .yinaSubVisibilityChanged, .yinaSubScaleChanged,
       .yinaFileLoaded, .yinaPlayerStopped, .yinaPlayerShutdown
     ]
     for name in names {
@@ -3312,7 +3312,7 @@ extension MainWindowController: PIPViewControllerDelegate {
         object: player, queue: .main) { [weak self] _ in self?.refreshPiPSubtitlePanel() })
     }
     let preferences = Preference.Observer()
-    preferences.addAll([.subTextFont, .subTextSize, .subScale, .subTextColorString,
+    preferences.addAll([.subTextFont, .subTextSize, .subTextColorString,
                         .subBorderSize, .subBorderColorString, .subShadowSize,
                         .subShadowColorString, .subBlur, .subBold, .subItalic,
                         .subSpacing, .subBorderStyle, .subAlignX, .subMarginX]) { [weak self] _ in
@@ -3420,6 +3420,7 @@ extension MainWindowController: PIPViewControllerDelegate {
     pipSubtitlePanel = panel
     guard panel.attach(to: host, primaryText: player.subtitleText,
                        secondaryText: player.secondarySubtitleText,
+                       primaryScale: player.info.subScale, secondaryScale: player.info.secondarySubScale,
                        showPrimary: primary, showSecondary: secondary) else {
       pipSubtitleDesired = PiPSubtitleSuppression()
       reconcilePiPSubtitlePresentation()

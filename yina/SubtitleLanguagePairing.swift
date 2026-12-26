@@ -7,6 +7,7 @@ enum SubtitleLanguagePairing {
     let language: String?
     let isDefault: Bool
     let isForced: Bool
+    var externalRank: Int? = nil
   }
 
   static func language(_ value: String?) -> String? {
@@ -22,11 +23,18 @@ enum SubtitleLanguagePairing {
 
   static func selection(audioLanguage: String?, overrides: [String: String],
                         candidates: [Candidate]) -> Int? {
-    guard let audio = language(audioLanguage) else { return nil }
-    if overrides[audio] == "off" { return 0 }
-    let desired = language(overrides[audio]) ?? audio
+    let audio = language(audioLanguage)
+    let saved = audio.flatMap { overrides[$0] }
+    if saved == "off" { return 0 }
+    // An explicit language pair wins. Otherwise the first successful match
+    // takes priority over an embedded track, even when the audio is untagged.
+    if saved == nil, let first = candidates.filter({ $0.externalRank != nil }).min(by: {
+      ($0.externalRank ?? .max) < ($1.externalRank ?? .max)
+    }) { return first.id }
+    guard let desired = language(saved) ?? audio else { return nil }
     return candidates.filter { language($0.language) == desired }.sorted {
       if $0.isForced != $1.isForced { return !$0.isForced }
+      if $0.externalRank != $1.externalRank { return ($0.externalRank ?? .max) < ($1.externalRank ?? .max) }
       if $0.isDefault != $1.isDefault { return $0.isDefault }
       return $0.id < $1.id
     }.first?.id

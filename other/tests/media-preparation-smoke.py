@@ -66,6 +66,7 @@ private final class PlayerCore {{
   let mainWindow = MainWindow()
   var mediaOpeningStartedAt: Double?
   var presentedPreparation: UInt64?
+  var requestedOpeningFullscreen = false
   var presentedURLs: [URL] = []
   func presentOpeningWindow(_ url: URL) {{ presentedURLs.append(url) }}
   func publishPlaybackActivity() {{}}
@@ -96,6 +97,7 @@ private final class Welcome {{
   var recentDocuments: [(url: URL, history: Entry?)] = []
   var episodeHistory = [URL: Entry]()
   var player: PlayerCore?
+  func playerForOpen() -> PlayerCore {{ player! }}
   var window: FakeWindow? = FakeWindow()
   var pendingMediaPreparationToken: UInt64?
   var pendingShowFolderResume: String?

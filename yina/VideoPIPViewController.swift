@@ -156,24 +156,28 @@ final class PiPSubtitlePanel {
   /// Returns false when there is no stable host or no room beneath the video.
   /// The caller then leaves mpv's native subtitle rendering enabled.
   func attach(to window: NSWindow, primaryText: String, secondaryText: String,
+              primaryScale: Double, secondaryScale: Double,
               showPrimary: Bool, showSecondary: Bool) -> Bool {
     guard window.isVisible, let visibleFrame = window.screen?.visibleFrame,
           window.occlusionState.contains(.visible) else { detach(); return false }
     let width = window.frame.width
     let baseFont = NSFont.preferredFont(forTextStyle: .title2)
-    let fontSize = max(1, baseFont.pointSize *
-      CGFloat(Preference.float(for: .subTextSize)) / defaultSubtitleSize *
-      CGFloat(Preference.float(for: .subScale)))
+    let baseSize = baseFont.pointSize * CGFloat(Preference.float(for: .subTextSize)) / defaultSubtitleSize
     let fontName = Preference.string(for: .subTextFont) ?? ""
-    if fontName != Constants.String.mpvDefaultFont && NSFont(name: fontName, size: fontSize) == nil {
+    func captionFont(_ scale: Double) -> NSFont? {
+      let size = max(1, baseSize * CGFloat(scale))
+      let selected = fontName == Constants.String.mpvDefaultFont ?
+        NSFont(descriptor: baseFont.fontDescriptor, size: size) : NSFont(name: fontName, size: size)
+      guard var font = selected else { return nil }
+      if Preference.bool(for: .subBold) { font = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask) }
+      if Preference.bool(for: .subItalic) { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
+      return font
+    }
+    guard let font = captionFont(primaryScale),
+          let secondFont = showSecondary && secondaryScale != primaryScale ? captionFont(secondaryScale) : font else {
       detach()
       return false
     }
-    var font = fontName == Constants.String.mpvDefaultFont ?
-      (NSFont(descriptor: baseFont.fontDescriptor, size: fontSize) ?? NSFont.systemFont(ofSize: fontSize)) :
-      (NSFont(name: fontName, size: fontSize) ?? NSFont.systemFont(ofSize: fontSize))
-    if Preference.bool(for: .subBold) { font = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask) }
-    if Preference.bool(for: .subItalic) { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
     let primaryValue = showPrimary ? primaryText : ""
     let secondaryValue = showSecondary ? secondaryText : ""
     let margin = baseFont.pointSize * CGFloat(Preference.float(for: .subMarginX)) / defaultSubtitleSize
@@ -185,7 +189,7 @@ final class PiPSubtitlePanel {
     secondary.alignment = textAlignment
     let primaryHeight = set(primary, text: primaryValue, font: font, width: textWidth,
                             reserveLine: showPrimary)
-    let secondaryHeight = set(secondary, text: secondaryValue, font: font, width: textWidth,
+    let secondaryHeight = set(secondary, text: secondaryValue, font: secondFont, width: textWidth,
                               reserveLine: showSecondary)
     let height = primaryHeight + secondaryHeight
     guard height > 0 else { detach(); return false }

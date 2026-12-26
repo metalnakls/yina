@@ -160,6 +160,7 @@ class PlaybackInfo {
   var subDelay: Double = 0
   var secondarySubDelay: Double = 0
   var subScale: Double = Double(Preference.float(for: .subScale))
+  var secondarySubScale: Double = Double(Preference.float(for: .secondarySubScale))
 
   // cache related
   var pausedForCache: Bool = false

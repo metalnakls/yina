@@ -40,6 +40,8 @@ struct PlaybackTransport {
   private(set) var media: Media?
   private(set) var generation: UInt64 = 0
   private var pendingOpen: String?
+  /// URL options follow the accepted open through the pause gate and file load.
+  private(set) var fileOptions: [String: String] = [:]
   private(set) var requestedPause: Bool?
   private(set) var observedPause: Bool?
   private(set) var eof = false
@@ -83,11 +85,12 @@ struct PlaybackTransport {
   var isReady: Bool { phase == .ready }
 
   @discardableResult
-  mutating func beginOpen(path: String, pauseWhenOpen: Bool) -> Bool {
+  mutating func beginOpen(path: String, pauseWhenOpen: Bool, fileOptions: [String: String] = [:]) -> Bool {
     guard phase != .stopping, phase != .shuttingDown, phase != .shutDown else { return false }
     invalidateMedia()
     phase = .loading
     pendingOpen = path
+    self.fileOptions = fileOptions
     requestedPause = pauseWhenOpen
     return true
   }
@@ -107,7 +110,10 @@ struct PlaybackTransport {
     let manual = playlistAwaitingStart ||
       (inFlight?.generation == generation && inFlight?.command.isPlaylist == true)
     let wasReady = phase == .ready
-    if !appOpened { generation &+= 1 }
+    if !appOpened {
+      generation &+= 1
+      fileOptions.removeAll()
+    }
     media = identity
     phase = .starting
     loadIssued = false
@@ -374,6 +380,7 @@ struct PlaybackTransport {
     if !keepIdentity { media = nil }
     queue.removeAll()
     pendingOpen = nil
+    fileOptions.removeAll()
     requestedPause = nil
     explicitLoadingPause = nil
     loadIssued = false

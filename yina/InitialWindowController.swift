@@ -25,7 +25,16 @@ class InitialWindowController: NSWindowController {
     var history: PlaybackHistory? = nil
   }
 
-  weak var player: PlayerCore!
+  // No playback engine is needed while browsing. Reuse the same reservation
+  // for rapid clicks until this presentation of Welcome closes.
+  private weak var player: PlayerCore?
+
+  fileprivate func playerForOpen() -> PlayerCore {
+    if let player { return player }
+    let target = PlayerCore.newPlayerCore
+    player = target
+    return target
+  }
 
   var loaded = false
 
@@ -99,8 +108,7 @@ class InitialWindowController: NSWindowController {
     "shared-room:\(room.id.uuidString)"
   }
 
-  init(playerCore: PlayerCore) {
-    self.player = playerCore
+  init() {
     let window = CommonWindow(contentRect: NSRect(x: 0, y: 0, width: Self.recentListWidth,
                                                   height: Self.maximumRecentWindowHeight),
                               styleMask: [.titled, .closable, .fullSizeContentView],
@@ -230,7 +238,7 @@ class InitialWindowController: NSWindowController {
       NotificationCenter.default.addObserver(self, selector: #selector(sharedRoomsDidChange),
                                              name: .yinaSharedRoomsChanged, object: nil)
       NotificationCenter.default.addObserver(self, selector: #selector(sharedShowDidChange),
-                                             name: .yinaSharedShowChanged, object: player)
+                                             name: .yinaSharedShowChanged, object: nil)
     }
   }
 
@@ -272,8 +280,8 @@ class InitialWindowController: NSWindowController {
 
     recentListModel.open = { [weak self] identity in
       guard let self else { return }
-      if AppEnvironment.sharedShowEnabled, let room = self.watchingRooms.first(where: { Self.watchingIdentity($0) == identity }),
-         let player = self.player {
+      if AppEnvironment.sharedShowEnabled, let room = self.watchingRooms.first(where: { Self.watchingIdentity($0) == identity }) {
+        let player = self.playerForOpen()
         guard SharedShowLAN.shared.join(room, player: player) else {
           self.joiningRoomID = nil
           self.joinStatus = "Room no longer available"
@@ -417,8 +425,9 @@ class InitialWindowController: NSWindowController {
   }
 
   @objc private func sharedShowDidChange(_ notification: Notification) {
-    guard isShowingWelcome, window?.isVisible == true, joiningRoomID != nil else { return }
-    joinStatus = player?.sharedShow?.watchStatus ?? "Watch Together ended"
+    guard isShowingWelcome, window?.isVisible == true, joiningRoomID != nil,
+          let player, (notification.object as? PlayerCore) === player else { return }
+    joinStatus = player.sharedShow?.watchStatus ?? "Watch Together ended"
     publishJoinStatus()
   }
 
@@ -444,6 +453,7 @@ class InitialWindowController: NSWindowController {
     openRequestGeneration &+= 1
     if let token = pendingMediaPreparationToken { player?.abandonMediaPreparation(token) }
     pendingMediaPreparationToken = nil
+    player = nil
     mediaOpenQueue.cancelAllOperations()
     stopAvailabilityRefresh()
   }
@@ -740,7 +750,7 @@ class InitialWindowController: NSWindowController {
     guard showFolderGeneration == coordinator.currentGeneration else {
       guard let card = showFolders.first(where: { $0.identityPath == identity }) else { return }
       pendingShowFolderResume = identity
-      pendingMediaPreparationToken = player?.beginMediaPreparation(card.resumeURL)
+      pendingMediaPreparationToken = playerForOpen().beginMediaPreparation(card.resumeURL)
       return
     }
     guard let show = showFolders.first(where: { $0.identityPath == identity }) else { return }
@@ -753,7 +763,7 @@ class InitialWindowController: NSWindowController {
     pendingShowFolderResume = nil
     openRequestGeneration &+= 1
     let generation = openRequestGeneration
-    let player = self.player!
+    let player = playerForOpen()
     let token = player.beginMediaPreparation(url)
     pendingMediaPreparationToken = token
     mediaOpenQueue.cancelAllOperations()
@@ -1488,16 +1498,13 @@ class InitialWindowContentView: NSView {
     .uniformCorners(radius: .containerConcentric(28))
   }
 
-  var player: PlayerCore {
-    return (window!.windowController as! InitialWindowController).player
-  }
-
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-    return player.acceptFromPasteboard(sender)
+    PlayerCore.acceptFromPasteboard(sender)
   }
 
   override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-    return player.openFromPasteboard(sender, useGlobalOpenRouting: true)
+    guard let welcome = window?.windowController as? InitialWindowController else { return false }
+    return welcome.playerForOpen().openFromPasteboard(sender, useGlobalOpenRouting: true)
   }
 
 }

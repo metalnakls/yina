@@ -378,13 +378,13 @@ extension MainMenuActionHandler {
   }
 
   @objc func menuChangeSubScale(_ sender: NSMenuItem) {
+    let primary = (sender.representedObject as? MPVTrack.TrackType) != .secondSub
     if sender.tag == 0 {
-      player.setSubScale(1)
+      player.setSubScale(1, forPrimary: primary)
       return
     }
-    // FIXME: better refactor this part
     let amount = sender.tag > 0 ? 0.1 : -0.1
-    let currentScale = player.info.subScale
+    let currentScale = primary ? player.info.subScale : player.info.secondarySubScale
     let displayValue = currentScale >= 1 ? currentScale : -1/currentScale
     let truncated = round(displayValue * 100) / 100
     var newTruncated = truncated + amount
@@ -392,7 +392,7 @@ extension MainMenuActionHandler {
     if newTruncated > 0 && newTruncated < 1 || newTruncated > -1 && newTruncated < 0 {
       newTruncated = -truncated + amount
     }
-    player.setSubScale(abs(newTruncated > 0 ? newTruncated : 1 / newTruncated))
+    player.setSubScale(abs(newTruncated > 0 ? newTruncated : 1 / newTruncated), forPrimary: primary)
   }
 
   @objc func menuResetSubDelay(_ sender: NSMenuItem) {

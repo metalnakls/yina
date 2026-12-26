@@ -99,7 +99,10 @@ extension PlayerCore {
     if mainWindow.loaded && (sender.draggingSource as? NSView)?.window === mainWindow.window {
       return []
     }
+    return Self.acceptFromPasteboard(sender)
+  }
 
+  static func acceptFromPasteboard(_ sender: NSDraggingInfo) -> NSDragOperation {
     // get info
     let pb = sender.draggingPasteboard
     guard let types = pb.types else { return [] }

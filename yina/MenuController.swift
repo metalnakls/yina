@@ -629,6 +629,13 @@ class MenuController: NSObject, NSMenuDelegate {
                    action: #selector(MainMenuActionHandler.menuChangeTrack(_:)),
                    obj: (track, type), stateOn: track.id == info.trackId(type), enabled: !conflict)
     }
+    if type == .secondSub {
+      menu.addItem(.separator())
+      for case let item? in [increaseTextSize, decreaseTextSize, resetTextSize] {
+        menu.addItem(withTitle: item.title, action: #selector(MainMenuActionHandler.menuChangeSubScale(_:)),
+                     tag: item.tag, obj: type)
+      }
+    }
   }
 
   private func updatePlaybackMenu() {

@@ -167,6 +167,10 @@ final class Client {
   func command(_ args: [String], completion: @escaping (Int32) -> Void = { _ in }) {
     completion(mpv_command_string(handle, args.joined(separator: " ")))
   }
+  func loadFile(_ path: String, options: [String: String], completion: @escaping (Int32) -> Void) {
+    let start = options["start"].map { ["replace", "-1", "start=" + $0] } ?? []
+    command(["loadfile", path] + start, completion: completion)
+  }
 }
 final class Engine {
   var closingProgressDirectory: URL?

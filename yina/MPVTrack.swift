@@ -77,6 +77,7 @@ class MPVTrack: NSObject {
   var lang: String?
   var isDefault: Bool
   var isForced: Bool
+  var isHearingImpaired = false
   var isImage: Bool
   var isSelected: Bool
   var isExternal: Bool
@@ -130,6 +131,10 @@ class MPVTrack: NSObject {
     if isDefault {
       components.append(NSLocalizedString("quicksetting.item_default", comment: "Default"))
     }
+    if type == .sub {
+      if isForced { components.append(NSLocalizedString("quicksetting.item_forced", comment: "Forced subtitle")) }
+      if isHearingImpaired { components.append("SDH") }
+    }
     var info = components.joined(separator: ", ")
     if !info.isEmpty {
       info = "(\(info))"
@@ -177,7 +182,12 @@ class MPVTrack: NSObject {
     self.init(id: id, type: type, isDefault: isDefault, isForced: isForced, isImage: isImage,
               isSelected: isSelected, isExternal: isExternal)
     srcId = MPVController.nodeValueAsInt(dict["src-id"])
-    title = dict["title"] as? String
+    // MP4 can carry a track name only in metadata/name.
+    let metadata = dict["metadata"] as? [String: Any]
+    title = [dict["title"] as? String, metadata?["name"] as? String]
+      .compactMap { $0 }
+      .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    isHearingImpaired = dict["hearing-impaired"] as? Bool ?? false
     lang = dict["lang"] as? String
     codec = dict["codec"] as? String
     externalFilename = dict["external-filename"] as? String

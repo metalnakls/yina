@@ -20,6 +20,15 @@ import Foundation
     precondition(select(nil) == nil)
     precondition(select("und") == nil)
     precondition(select("---") == nil)
+    let sidecars = tracks + [
+      Candidate(id: 5, language: "en", isDefault: false, isForced: false, externalRank: 2),
+      Candidate(id: 7, language: "ru", isDefault: false, isForced: false, externalRank: 1)
+    ]
+    // The first file failed to load. Follow matcher order, not track order.
+    precondition(SubtitleLanguagePairing.selection(audioLanguage: "en", overrides: [:], candidates: sidecars) == 7)
+    precondition(SubtitleLanguagePairing.selection(audioLanguage: nil, overrides: [:], candidates: sidecars) == 7)
+    precondition(SubtitleLanguagePairing.selection(audioLanguage: "en", overrides: ["en": "en"], candidates: sidecars) == 5)
+    precondition(SubtitleLanguagePairing.selection(audioLanguage: "en", overrides: ["en": "off"], candidates: sidecars) == 0)
     precondition(SubtitleLanguagePairing.language("fre") == "fr")
     precondition(SubtitleLanguagePairing.language("de_DE") == "de")
     precondition(TrackSelectionPolicy.firstAvailableSubtitleID([2, 3], otherSelected: 2) == 3)

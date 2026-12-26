@@ -252,8 +252,16 @@ class KeyCodeHelper {
   private static var uppercaseMpvKeySet: Set<String> = Set(lowerToUpperKeyMap.values)
 
   static func isPrintable(_ char: String) -> Bool {
-    let utf8View = char.utf8
-    return utf8View.count == 1 && utf8View.first! > 32 && utf8View.first! < 127
+    // mpv text keys are single Unicode scalars. Keep AppKit's private function
+    // keys and spaces on the key-code path (LEFT, SPACE, etc.).
+    guard char.unicodeScalars.count == 1, let scalar = char.unicodeScalars.first else { return false }
+    switch scalar.properties.generalCategory {
+    case .control, .format, .unassigned, .privateUse, .surrogate,
+         .spaceSeparator, .lineSeparator, .paragraphSeparator:
+      return false
+    default:
+      return true
+    }
   }
 
   static func escapeReservedMpvKeys(_ keystrokesString: String) -> String {
@@ -268,14 +276,14 @@ class KeyCodeHelper {
     return keystrokes
   }
 
-  static func mpvKeyCode(from event: NSEvent) -> String {
+  static func mpvKeyCode(from event: NSEvent, physical: Bool = false) -> String {
     var keyString = ""
     var keyChar: String
     let keyCode = event.keyCode
     var modifiers = event.modifierFlags
 
-    if let char = event.charactersIgnoringModifiers, isPrintable(char) {
-      // Is a classic ASCII printable char.
+    if !physical, let char = event.charactersIgnoringModifiers?.precomposedStringWithCanonicalMapping,
+       isPrintable(char) {
       keyChar = char
       /// The char in `charactersIgnoringModifiers` will be either uppercase or lowercase,
       /// so remove the redundant modifier flag so we don't print an extra "SHIFT+"
@@ -328,7 +336,7 @@ class KeyCodeHelper {
     let splitted = mpvKeystroke.replacingOccurrences(of: "++", with: "+PLUS").components(separatedBy: "+")
 
     // First, process the key on its own:
-    var key = splitted.last!
+    var key = splitted.last!.precomposedStringWithCanonicalMapping
     switch key {
     case "#":
       key = "SHARP"
@@ -349,6 +357,8 @@ class KeyCodeHelper {
         // For chars with upper & lower cases, remove the "Shift+" and replace with actual uppercase char
         if let uppercaseKey = lowerToUpperKeyMap[key] {
           key = uppercaseKey
+        } else if isPrintable(key), key.lowercased() != key.uppercased(), isPrintable(key.uppercased()) {
+          key = key.uppercased()
         } else if !uppercaseMpvKeySet.contains(key) {
           modifiers.insert(SHIFT_KEY)
         }

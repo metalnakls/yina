@@ -55,6 +55,7 @@ class Probe {
  var recentDocuments: [(url:URL, history:PlaybackHistory?)] = []
  var episodeHistory = [URL:PlaybackHistory]()
  var player:FakePlayer! = FakePlayer()
+ func playerForOpen() -> FakePlayer { player }
  var window:FakeWindow? = FakeWindow()
  var openRequestGeneration=0
  var pendingMediaPreparationToken:UInt64?

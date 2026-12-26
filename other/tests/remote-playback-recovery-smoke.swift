@@ -97,8 +97,9 @@ final class PlayerCore {
   let mediaPreparationPending = false
   // The synthetic stream has no local watch-later bookmark.
   private func loadWithResumeFallback(_ path: String, generation: UInt64,
+                                      fileOptions: [String: String],
                                       completion: @escaping (Int32) -> Void) {
-    mpv.asyncClient.command(["loadfile", path], completion: completion)
+    mpv.asyncClient.loadFile(path, options: fileOptions, completion: completion)
   }
   func start(_ path: String) {
     transport.beginOpen(path: path, pauseWhenOpen: true)

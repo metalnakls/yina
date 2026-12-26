@@ -9,7 +9,8 @@ import Foundation
 
   static func main() {
     var model = PlaybackTransport()
-    model.beginOpen(path: "/first", pauseWhenOpen: false)
+    let linkOptions = ["start": "12.5", "sub-scale": "1.25"]
+    model.beginOpen(path: "/first", pauseWhenOpen: false, fileOptions: linkOptions)
     precondition(model.state == .loading && model.isOpening)
     precondition(!model.fileStarted(first, pauseWhenOpen: false), "Ignore an earlier start before sending the new load")
     model.submitOpen()
@@ -19,6 +20,7 @@ import Foundation
     let load = request(&model, .load("/first"))
     precondition(model.fileStarted(first, pauseWhenOpen: false))
     precondition(model.fileLoaded(first))
+    precondition(model.fileOptions == linkOptions, "Keep link options through the pause gate and subtitle restore")
     model.observePause(true, media: first)
     precondition(model.state == .loaded && model.isOpening, "An engine pause must not release readiness")
     model.setPaused(true)
@@ -62,6 +64,7 @@ import Foundation
     precondition(model.complete(accepted, success: true) == .accepted)
     precondition(model.nextRequest() == nil, "Do not send the old entry's seek before the next START_FILE")
     precondition(model.fileStarted(second, pauseWhenOpen: false))
+    precondition(model.fileOptions.isEmpty, "A playlist advance must drop the previous link options")
     precondition(!model.isSeeking, "Discard queued seeks aimed at the previous entry")
     precondition(!model.fileLoaded(first) && !model.observeRestart(first))
     precondition(model.fileLoaded(second) && model.outputReady())

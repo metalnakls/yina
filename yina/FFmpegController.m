@@ -37,6 +37,12 @@ static dispatch_semaphore_t ThumbnailDecodeSlots(void) {
   return slots;
 }
 
+// The queue retains the operation until the format context is closed. FFmpeg
+// can poll this while opening, probing or seeking, before the next decode loop.
+static int ThumbnailReadCancelled(void *opaque) {
+  return [(__bridge NSOperation *)opaque isCancelled];
+}
+
 #define CHECK_NOTNULL(ptr,msg) if (ptr == NULL) {\
 LOG_ERROR(@"Error when getting thumbnails: %@", msg);\
 return -1;\
@@ -162,12 +168,18 @@ return -1;\
     [_thumbnailPartialResult removeAllObjects];
     [_addedTimestamps removeAllObjects];
 
-    // Open video file
+    // Install the interrupt before opening the file, including for SMB mounts.
+    pFormatCtx = avformat_alloc_context();
+    CHECK_NOTNULL(pFormatCtx, @"Cannot allocate thumbnail input")
+    pFormatCtx->interrupt_callback.callback = ThumbnailReadCancelled;
+    pFormatCtx->interrupt_callback.opaque = (__bridge void *)operation;
     ret = avformat_open_input(&pFormatCtx, file.fileSystemRepresentation, NULL, NULL);
+    if (operation.isCancelled) { return -1; }
     CHECK_SUCCESS(ret, @"Cannot open video")
 
     // Find stream information
     ret = avformat_find_stream_info(pFormatCtx, NULL);
+    if (operation.isCancelled) { return -1; }
     CHECK_SUCCESS(ret, @"Cannot get stream info")
 
     // Find the first video stream
@@ -286,6 +298,7 @@ return -1;\
       // Seek to time point
       // avformat_seek_file(pFormatCtx, videoStream, seek_pos-interval, seek_pos, seek_pos+interval, 0);
       ret = av_seek_frame(pFormatCtx, videoStream, seek_pos, AVSEEK_FLAG_BACKWARD);
+      if (operation.isCancelled) { return -1; }
       CHECK_SUCCESS(ret, @"Cannot seek")
 
       avcodec_flush_buffers(pCodecCtx);
@@ -298,6 +311,7 @@ return -1;\
           draining = YES;
         }
         @try {
+          if (operation.isCancelled) { return -1; }
           // Flush delayed frames at EOF too, especially for a saved position near the end.
           if (draining || packet.stream_index == videoStream) {
 
@@ -334,6 +348,7 @@ return -1;\
               [_addedTimestamps addObject:currentTimeStamp];
             }
 
+            if (operation.isCancelled) { return -1; }
             // Convert the frame to RGBA
             enum AVColorTransferCharacteristic transfer = pFrame->color_trc != AVCOL_TRC_UNSPECIFIED ? pFrame->color_trc : pCodecCtx->color_trc;
             BOOL frameIsHDR = transfer == AVCOL_TRC_SMPTE2084 || transfer == AVCOL_TRC_ARIB_STD_B67;

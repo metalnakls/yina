@@ -134,6 +134,12 @@ class AutoFileMatcher {
       }
     }
 
+    // Directory enumeration order varies across volumes. Preserve the later
+    // priority pass, breaking equal names by their full path.
+    subtitles.sort {
+      let order = $0.filename.localizedStandardCompare($1.filename)
+      return order == .orderedSame ? $0.path < $1.path : order == .orderedAscending
+    }
     log("Got \(subtitles.count) subtitles")
     return subtitles
   }

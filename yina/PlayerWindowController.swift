@@ -430,7 +430,14 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
     PluginInputManager.handle(
       input: normalizedKeyCode, event: .keyDown, player: player,
       arguments: keyEventArgs(event), handler: {
-      if let kb = PlayerCore.keyBindings[normalizedKeyCode] {
+      // Prefer an explicit layout-specific binding. Preserve existing physical
+      // shortcuts when a non-Latin layout has no binding for the typed key.
+      var binding = PlayerCore.keyBindings[normalizedKeyCode]
+      if binding == nil, !keyCode.utf8.allSatisfy({ $0 < 128 }) {
+        let physical = KeyCodeHelper.mpvKeyCode(from: event, physical: true)
+        binding = PlayerCore.keyBindings[KeyCodeHelper.normalizeMpv(physical)]
+      }
+      if let kb = binding {
         if kb.isTemporarilyDisabledMuteShortcut { return true }
         self.handleKeyBinding(kb)
         return true

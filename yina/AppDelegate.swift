@@ -55,6 +55,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
   // Windows
 
+  private(set) var initialWindow: InitialWindowController?
   lazy var openURLWindow: OpenURLWindowController = OpenURLWindowController()
   lazy var aboutWindow: AboutWindowController = AboutWindowController()
   lazy var fontPicker: FontPickerWindowController = FontPickerWindowController()
@@ -228,12 +229,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
       Logger.log(line)
     }
 
-    // Useful to know the versions of significant dependencies that are being used so log that
-    // information as well when it can be obtained.
-    MPVOptionDefaults.shared.getVersions { mpvVersion, libassVersion in
-      Logger.log(mpvVersion ?? "Unable to obtain mpv version number")
-      Logger.log("libass \(libassVersion ?? "Unable to obtain libass version number")")
-    }
+    // The first player logs libmpv versions once its engine is ready.
     Logger.log("FFmpeg \(String(cString: av_version_info()))")
     // FFmpeg libraries and their versions in alphabetical order.
     let libraries: [(name: String, version: UInt32)] = [("libavcodec", avcodec_version()), ("libavformat", avformat_version()), ("libavutil", avutil_version()), ("libswscale", swscale_version())]
@@ -394,9 +390,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     JavascriptPlugin.loadGlobalInstances()
 
-    let mpv = PlayerCore.active.mpv!
-    Logger.log("Configuration when building mpv: \(mpv.getString(MPVProperty.mpvConfiguration)!)", level: .verbose)
-
     // if have pending open request
     if let url = pendingURL {
       parsePendingURL(url)
@@ -469,8 +462,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     let action: Preference.ActionAfterLaunch = Preference.ActionAfterLaunch(rawValue: actionRawValue) ?? .welcomeWindow
     switch action {
     case .welcomeWindow:
-      let window = PlayerCore.first.initialWindow!
-      window.showWindow(nil)
+      menuNewWindow(self)
     case .openPanel:
       openFile(self)
     default:
@@ -496,10 +488,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
     // If the user has not enabled the setting then no need to check anything else.
     guard Preference.bool(for: .quitWhenNoOpenedWindow) else { return false }
-    let player = PlayerCore.active
-    guard !player.info.state.active else { return false }
-    guard player.mainWindow.loaded || player.initialWindow.loaded else { return false }
-    return !player.mainWindow.isWindowHidden
+    // Looking up PlayerCore.active here would launch mpv just to close Welcome.
+    let players = PlayerCore.playerCores
+    guard !players.contains(where: { $0.info.state.active || $0.isPreparingMedia || $0.mainWindow.isWindowHidden })
+      else { return false }
+    return initialWindow?.loaded == true || players.contains { $0.mainWindow.loaded }
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -880,7 +873,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
   @objc func handleURLEvent(event: NSAppleEventDescriptor, withReplyEvent replyEvent: NSAppleEventDescriptor) {
     openFileCalled = true
     guard let url = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue else { return }
-    Logger.log("URL event: \(url)")
     if isReady {
       parsePendingURL(url)
     } else {
@@ -889,95 +881,31 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
   }
 
 
-  /**
-   Parses the pending iina:// url.
-   - Parameter url: the pending URL.
-   - Note:
-   The iina:// URL scheme currently supports the following actions:
-
-   __/open__
-   - `url`: a url or string to open.
-   - `new_window`: 0 or 1 (default) to indicate whether open the media in a new window.
-   - `full_screen`: 0 (default) or 1 to indicate whether open the media and enter fullscreen.
-   - `pip`: 0 (default) or 1 to indicate whether open the media and enter pip.
-   - `mpv_*`: additional mpv options to be passed. e.g. `mpv_volume=20`.
-     Options starting with `no-` are not supported.
-   */
-  private func parsePendingURL(_ url: String) {
-    Logger.log("Parsing URL \(url)")
-    guard let parsed = URLComponents(string: url) else {
-      Logger.log("Cannot parse URL using URLComponents", level: .warning)
+  /// Both the current extensions and older iina:// bookmarks reach this path.
+  func parsePendingURL(_ url: String) {
+    guard let parsed = URLComponents(string: url), let scheme = parsed.scheme?.lowercased() else {
+      Logger.log("Cannot parse media link", level: .warning)
       return
     }
-    
     if !IINA_ENABLE_PLUGIN_SYSTEM,
-       (parsed.host == "install-plugin" || URL(string: url)?.pathExtension.lowercased() == "iinaplgz") {
+       parsed.host == "install-plugin" || parsed.url?.pathExtension.lowercased() == "iinaplgz" {
       JavascriptPlugin.showDisabledMessage()
       return
     }
-
-    if parsed.scheme != "yina" {
-      // try to open the URL directly
+    guard MediaLink.schemes.contains(scheme) else {
       PlayerCore.activeOrNewForMenuAction(isAlternative: false).openURLString(url)
       return
     }
-    
-    // handle url scheme
-    guard let host = parsed.host else { return }
-
-    if host == "open" || host == "weblink" {
-      // open a file or link
-      guard let queries = parsed.queryItems else { return }
-      let queryDict = [String: String](uniqueKeysWithValues: queries.map { ($0.name, $0.value ?? "") })
-
-      // url
-      guard let urlValue = queryDict["url"], !urlValue.isEmpty else {
-        Logger.log("Cannot find parameter \"url\", stopped")
-        return
-      }
-
-      if !IINA_ENABLE_PLUGIN_SYSTEM,
-         URL(string: urlValue)?.pathExtension.lowercased() == "iinaplgz" {
-        JavascriptPlugin.showDisabledMessage()
-        return
-      }
-
-      // new_window
-      let player: PlayerCore
-      if let newWindowValue = queryDict["new_window"], newWindowValue == "1" {
-        player = PlayerCore.newPlayerCore
-      } else {
-        player = PlayerCore.activeOrNewForMenuAction(isAlternative: false)
-      }
-
-      // Opens replace playback; local playlists are derived from the containing folder.
-      player.openURLString(urlValue)
-
-      // presentation options
-      if let fsValue = queryDict["full_screen"], fsValue == "1" {
-        // full_screen
-        player.mpv.setFlag(MPVOption.Window.fullscreen, true)
-      } else if let pipValue = queryDict["pip"], pipValue == "1" {
-        // pip
-        player.mainWindow.requestPiPForMediaOpen()
-      }
-
-      // mpv options
-      for query in queries {
-        if query.name.hasPrefix("mpv_") {
-          let mpvOptionName = String(query.name.dropFirst(4))
-          guard AppData.safeMPVOptions.contains(mpvOptionName) else {
-            Logger.log("mpv option \(mpvOptionName) rejected when parsing URL", level: .warning)
-            continue
-          }
-          guard let mpvOptionValue = query.value else { continue }
-          Logger.log("Setting \(mpvOptionName) to \(mpvOptionValue)")
-          player.mpv.setString(mpvOptionName, mpvOptionValue)
-        }
-      }
-
-      Logger.log("Finished URL scheme handling")
+    guard let link = MediaLink(parsed, allowedOptions: AppData.safeMPVOptions) else {
+      Logger.log("Invalid media link", level: .warning)
+      return
     }
+    if !IINA_ENABLE_PLUGIN_SYSTEM, link.url.pathExtension.lowercased() == "iinaplgz" {
+      JavascriptPlugin.showDisabledMessage()
+      return
+    }
+    let player = link.newWindow ? PlayerCore.newPlayerCore : PlayerCore.activeOrNewForMenuAction(isAlternative: false)
+    player.openURLsAsync([link.url], link: link)
   }
 
   // MARK: - Menu actions
@@ -1008,7 +936,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
   }
 
   @IBAction func menuNewWindow(_ sender: Any) {
-    PlayerCore.newPlayerCore.initialWindow.showWindow(nil)
+    if initialWindow == nil { initialWindow = InitialWindowController() }
+    initialWindow?.showWindow(nil)
   }
 
   @IBAction func menuOpenScreenshotFolder(_ sender: NSMenuItem) {

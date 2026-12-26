@@ -10,12 +10,10 @@ enum PlaybackResume {
 
   /// Never override an explicit start, disabled resume, or a valid native
   /// bookmark (including an intentional rewind to zero).
-  static func loadArguments(_ load: [String], options: [String: String], key: String, seconds: Double) -> [String] {
-    guard seconds.isFinite, seconds > 0,
-          options["resume-playback"] == "yes", options["start"] == "none",
+  static func shouldResume(options: [String: String], key: String) -> Bool {
+    guard options["resume-playback"] == "yes", options["start"] == "none",
           options["watch-later-options"]?.split(separator: ",").contains("start") == true,
-          let directory = options["watch-later-directory"], directory.hasPrefix("/"),
-          Utility.playbackProgressFromWatchLater(key, in: URL(fileURLWithPath: directory)) == nil else { return load }
-    return load + ["replace", "-1", "start=\(seconds)"]
+          let directory = options["watch-later-directory"], directory.hasPrefix("/") else { return false }
+    return Utility.playbackProgressFromWatchLater(key, in: URL(fileURLWithPath: directory)) == nil
   }
 }

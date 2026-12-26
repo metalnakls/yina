@@ -215,6 +215,18 @@ final class MPVAsyncClient {
     })
   }
 
+  /// Never parse link values as comma-separated options. libmpv copies the
+  /// node map and restores the previous settings when this file ends.
+  func loadFile(_ path: String, options: [String: String], completion: @escaping (Int32) -> Void) {
+    guard !options.isEmpty else { command(["loadfile", path], completion: completion); return }
+    let arguments: [Any] = ["loadfile", path, "replace", -1, options]
+    guard var node = try? MPVNode.create(arguments) else { completion(MPV_ERROR_COMMAND.rawValue); return }
+    defer { MPVNode.free(node) }
+    _ = submit({ _, error in completion(error) }, isMutation: true) { handle, id in
+      mpv_command_node_async(handle, id, &node)
+    }
+  }
+
   func set(_ name: String, _ value: Value, completion: @escaping (Int32) -> Void = { _ in }) {
     submit({ _, error in completion(error) }, isMutation: true, operation: { handle, id in
       switch value {

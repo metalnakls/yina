@@ -116,6 +116,8 @@
 		A9F100000000000000000001 /* PiPTransitionTrace.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9F100000000000000000002; };
 		A73B00AA2026102600000004 /* SubtitleLanguagePairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = A73B00AA2026102600000003 /* SubtitleLanguagePairing.swift */; };
 		A10F517E000000000000000B /* ApplicationMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10F517E000000000000000C /* ApplicationMain.swift */; };
+		AC6758000000000000000001 /* AppleScriptSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC6758000000000000000002 /* AppleScriptSupport.swift */; };
+		AC6758000000000000000003 /* yina.sdef in Resources */ = {isa = PBXBuildFile; fileRef = AC6758000000000000000004 /* yina.sdef */; };
 		A10F517E0000000000000019 /* SharedShowMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10F517E000000000000001A /* SharedShowMenu.swift */; };
 		A10F517E0000000000000009 /* ApplicationMenus.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10F517E000000000000000A /* ApplicationMenus.swift */; };
         A1B2C3D40000000000000001 /* AppEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000002 /* AppEnvironment.swift */; };
@@ -583,6 +585,8 @@
 		A9F100000000000000000002 /* PiPTransitionTrace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PiPTransitionTrace.swift; sourceTree = "<group>"; };
 		A73B00AA2026102600000003 /* SubtitleLanguagePairing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitleLanguagePairing.swift; sourceTree = "<group>"; };
 		A10F517E000000000000000C /* ApplicationMain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationMain.swift; sourceTree = "<group>"; };
+		AC6758000000000000000002 /* AppleScriptSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleScriptSupport.swift; sourceTree = "<group>"; };
+		AC6758000000000000000004 /* yina.sdef */ = {isa = PBXFileReference; lastKnownFileType = text.sdef; path = yina.sdef; sourceTree = "<group>"; };
 		A10F517E000000000000001A /* SharedShowMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedShowMenu.swift; sourceTree = "<group>"; };
 		A10F517E000000000000000A /* ApplicationMenus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationMenus.swift; sourceTree = "<group>"; };
         A1B2C3D40000000000000002 /* AppEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppEnvironment.swift; sourceTree = "<group>"; };
@@ -1271,6 +1275,7 @@
 				ID0A00000000000000000002 /* IdentityMigration.swift */,
                 A1B2C3D40000000000000002 /* AppEnvironment.swift */,
                 A1B2C3D40000000000000004 /* DefaultPreferences.plist */,
+				AC6758000000000000000004 /* yina.sdef */,
                 A1B2C3D40000000000000006 /* ManagedDefaultsUpdater.swift */,
                 A1B2C3D40000000000000008 /* ManagedDefaults.json */,
 				3412DB8D2C2FC64800BBC142 /* Equalizations.swift */,
@@ -1382,6 +1387,7 @@
 				A10F517E000000000000000A /* ApplicationMenus.swift */,
 				A10F517E000000000000001A /* SharedShowMenu.swift */,
 				A10F517E000000000000000C /* ApplicationMain.swift */,
+				AC6758000000000000000002 /* AppleScriptSupport.swift */,
 				845E70B1210CB59D00D06C42 /* ScrollingTextField.swift */,
 				E38372912443634500F57718 /* LanguageTokenField.swift */,
 				512B8FDC2BC2376E00AF41BF /* OutlineView.swift */,
@@ -1813,6 +1819,7 @@
 				84C3AB8B1E7BF22300FEFB7A /* MPVCommandFormat.strings in Resources */,
 				84EB1EDC1D2F51D3004FA5A1 /* Assets.xcassets in Resources */,
                 A1B2C3D40000000000000003 /* DefaultPreferences.plist in Resources */,
+				AC6758000000000000000003 /* yina.sdef in Resources */,
                 A1B2C3D40000000000000007 /* ManagedDefaults.json in Resources */,
 				A1C0DEC0A1C0DEC0A1C0DE02 /* AppIcon.icon in Resources */,
 				8492C2861E771FB200CE5825 /* ISO639.strings in Resources */,
@@ -1963,6 +1970,7 @@
 				A10F517E0000000000000009 /* ApplicationMenus.swift in Sources */,
 				A10F517E0000000000000019 /* SharedShowMenu.swift in Sources */,
 				A10F517E000000000000000B /* ApplicationMain.swift in Sources */,
+				AC6758000000000000000001 /* AppleScriptSupport.swift in Sources */,
 				84791C8B1D405E9D0069E28A /* PlaybackInfo.swift in Sources */,
 				84817C981DBDCE4300CC2279 /* RoundedColorWell.swift in Sources */,
 				E38372922443634500F57718 /* LanguageTokenField.swift in Sources */,

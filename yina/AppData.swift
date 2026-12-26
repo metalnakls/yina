@@ -247,7 +247,7 @@ extension AppData {
     "audio-stream-silence", "audio-wait-open", "audio-buffer", "audio-normalize-downmix", "audio-set-media-role",
     // subtitles
     "sub-delay", "secondary-sub-delay",
-    "sub-scale", "sub-scale-signs", "sub-scale-by-window", "sub-scale-with-window", "sub-ass-scale-with-window",
+    "sub-scale", "secondary-sub-scale", "sub-scale-signs", "sub-scale-by-window", "sub-scale-with-window", "sub-ass-scale-with-window",
     "sub-pos", "secondary-sub-pos", "sub-speed", "sub-visibility", "secondary-sub-visibility",
     "sub-ass", "sub-ass-justify",
     "sub-ass-override", "secondary-sub-ass-override", "sub-ass-force-margins", "sub-use-margins",
@@ -265,9 +265,9 @@ extension AppData {
     // window
     "fullscreen", "geometry", "ontop", "keep-open", "keep-open-pause", "image-display-duration", "stop-screensaver",
     // network
-    "user-agent", "referrer", "network-timeout", "tls-verify", "rtsp-transport", "hls-bitrate",
+    // A media link must not override certificate checks, cookies or arbitrary headers.
+    "user-agent", "referrer", "network-timeout", "rtsp-transport", "hls-bitrate",
     "cache", "cache-secs", "cache-pause", "cache-pause-wait", "cache-pause-initial", "force-seekable",
-    "http-header-fields", "cookies",
     // demuxer, audio resampler, others
     "demuxer-readahead-secs", "demuxer-mkv-subtitle-preroll", "demuxer-mkv-subtitle-preroll-secs",
     "demuxer-lavf-analyzeduration", "demuxer-lavf-probescore", "demuxer-lavf-probesize",

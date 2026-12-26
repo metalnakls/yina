@@ -54,6 +54,7 @@ class PlayerCore: NSObject {
   }
 
   static var newPlayerCore: PlayerCore {
+    if playerCores.isEmpty { return first }
     return findIdlePlayerCore() ?? createPlayerCore()
   }
 
@@ -133,6 +134,8 @@ class PlayerCore: NSObject {
   private var lastPairedAudioID: Int?
   private var explicitlySelectedSubtitleID: Int?
   private var pendingAutomaticSubtitleID: Int?
+  private var externalSubtitleOrder: [String: Int] = [:]
+  private var loadingExternalSubtitles = false
   var userLabel: String?
   var disableUI = false
   var disableWindowAnimation = false
@@ -160,8 +163,6 @@ class PlayerCore: NSObject {
 
   private var outstandingBackgroundTasks = 0
   private var backgroundTaskInUse: Bool { outstandingBackgroundTasks > 0 }
-
-  var initialWindow: InitialWindowController!
 
   var mainWindow: MainWindowController!
 
@@ -318,7 +319,7 @@ class PlayerCore: NSObject {
 #endif
     publishPlaybackActivity()
     mainWindow.pendingShow = false
-    requestedOpeningFullscreen = Preference.bool(for: .fullScreenWhenOpen)
+    requestedOpeningFullscreen = requestedOpeningFullscreen || Preference.bool(for: .fullScreenWhenOpen)
     if requestedOpeningFullscreen, case .windowed = mainWindow.fsState {
       mainWindow.toggleWindowFullScreen()
     }
@@ -437,6 +438,12 @@ class PlayerCore: NSObject {
 
   let playerNumber: Int
 
+  override var objectSpecifier: NSScriptObjectSpecifier? {
+    guard let application = NSScriptClassDescription(for: NSApplication.self) else { return nil }
+    return NSUniqueIDSpecifier(containerClassDescription: application, containerSpecifier: nil,
+                               key: "scriptingPlayers", uniqueID: scriptingID)
+  }
+
   static var keyBindings: [String: KeyMapping] = [:]
 
   override init() {
@@ -447,7 +454,6 @@ class PlayerCore: NSObject {
     super.init()
     self.mpv = MPVController(playerCore: self)
     self.mainWindow = MainWindowController(playerCore: self)
-    self.initialWindow = InitialWindowController(playerCore: self)
   }
 
   func observe(_ name: Notification.Name, block: @escaping (Notification) -> Void) {
@@ -525,6 +531,7 @@ class PlayerCore: NSObject {
     cancelRemotePlaybackRecovery()
     mediaPreparationGeneration &+= 1
     mediaPreparationPending = true
+    requestedOpeningFullscreen = false
     pendingOpening = nil
     preparingURL = url
     idleRetirement?.cancel()
@@ -620,10 +627,13 @@ class PlayerCore: NSObject {
   }
 
   func openURLsAsync(_ original: [URL], shouldAutoLoad: Bool = true, history: [PlaybackHistory] = [],
+                     link: MediaLink? = nil,
                      completion: ((Int?) -> Void)? = nil) {
     precondition(Thread.isMainThread)
     guard !original.isEmpty else { completion?(0); return }
     let generation = beginMediaPreparation(original.first)
+    requestedOpeningFullscreen = link?.fullscreen == true
+    if link?.pip == true { mainWindow.requestPiPForMediaOpen() }
 #if DEBUG
     let preparationStarted = CACurrentMediaTime()
 #endif
@@ -640,8 +650,9 @@ class PlayerCore: NSObject {
       let media = self.prepareMedia(original, history: history)
       DispatchQueue.main.async { [weak self] in
         guard let self, self.mediaPreparationGeneration == generation, self.mediaPreparationPending else { completion?(nil); return }
-        guard let media else { self.abandonMediaPreparation(generation); completion?(0); return }
+        guard var media else { self.abandonMediaPreparation(generation); completion?(0); return }
         guard self.completeMediaPreparation(generation) else { completion?(nil); return }
+        media.link = link
 #if DEBUG
         os_log("player=%{public}d stage=preparation complete elapsed_ms=%{public}.1f",
                log: Self.mediaOpeningLog, type: .default, self.playerNumber,
@@ -671,7 +682,7 @@ class PlayerCore: NSObject {
     renamedResume = media.renamedPosition.map { (url, $0) }
     openMainWindow(path: url.isFileURL ? url.path : url.absoluteString, url: url,
                    isNetwork: !url.isFileURL || url.pathExtension.starts(with: "m3u"),
-                   isRemoteFile: media.isRemoteFile)
+                   isRemoteFile: media.isRemoteFile, link: media.link)
     postNotification(.yinaPlaylistChanged)
   }
 
@@ -710,11 +721,13 @@ class PlayerCore: NSObject {
   ///   - url: URL of the media to open.
   ///   - isNetwork: Whether the media must be streamed over the network.
   ///   - isRemoteFile: Whether the file lives on a mounted remote volume.
-  private func openMainWindow(path: String, url: URL, isNetwork: Bool, isRemoteFile: Bool) {
+  private func openMainWindow(path: String, url: URL, isNetwork: Bool, isRemoteFile: Bool,
+                              link: MediaLink? = nil) {
     cancelRemotePlaybackRecovery()
     idleRetirement?.cancel()
     idleRetirement = nil
-    guard transport.beginOpen(path: path, pauseWhenOpen: Preference.bool(for: .pauseWhenOpen)) else { return }
+    guard transport.beginOpen(path: path, pauseWhenOpen: link?.pause ?? Preference.bool(for: .pauseWhenOpen),
+                              fileOptions: link?.fileOptions ?? [:]) else { return }
     publishTransport()
     mpv.resetPlaybackObservation()
     info.folderSubtitles = nil
@@ -757,11 +770,11 @@ class PlayerCore: NSObject {
     if presentedPreparation == mediaPreparationGeneration {
       mainWindow.pendingShow = false
     } else {
-      requestedOpeningFullscreen = false
+      requestedOpeningFullscreen = link?.fullscreen == true
       presentOpeningWindow(url)
     }
     presentedPreparation = nil
-    initialWindow.close()
+    AppDelegate.shared.initialWindow?.close()
     mpv.whenRenderingReady { [weak self] ready in
       guard let self, self.transport.generation == generation else { return }
       guard ready, let ignorePath = self.ignorePathInWatchLaterConfig else {
@@ -886,6 +899,12 @@ class PlayerCore: NSObject {
 
     mpv.whenReady { [weak self] ready in
       guard ready, let self else { return }
+      if self.playerNumber == 0 {
+        MPVOptionDefaults.shared.getVersions { mpvVersion, libassVersion in
+          Logger.log(mpvVersion ?? "Unable to obtain mpv version number")
+          Logger.log("libass \(libassVersion ?? "Unable to obtain libass version number")")
+        }
+      }
       self.ignorePathInWatchLaterConfig = self.mpv.initialIgnorePathInWatchLaterConfig
       if self.ignorePathInWatchLaterConfig == true {
         self.log("Will use filename instead of path when calculating watch later MD5 sum")
@@ -1193,15 +1212,15 @@ class PlayerCore: NSObject {
   /// mpv consumes its watch-later file on open. The final close position
   /// remains available if another open happens before the next checkpoint.
   private func loadWithResumeFallback(_ path: String, generation: UInt64,
+                                      fileOptions: [String: String] = [:],
                                       completion: @escaping (Int32) -> Void) {
-    let load = ["loadfile", path]
     let renamed = renamedResume
     renamedResume = nil
     let position = renamed?.url == info.currentURL ? renamed?.position : nil
-    guard let url = info.currentURL, url.isFileURL,
+    guard fileOptions["start"] == nil, let url = info.currentURL, url.isFileURL,
           let position = position ?? PlaybackResume.lastPosition(for: url),
           position.isFinite, position > 0, let key = info.mpvMd5 else {
-      mpv.asyncClient.command(load, completion: completion)
+      mpv.asyncClient.loadFile(path, options: fileOptions, completion: completion)
       return
     }
 
@@ -1211,8 +1230,9 @@ class PlayerCore: NSObject {
         completion(MPV_ERROR_COMMAND.rawValue)
         return
       }
-      let arguments = PlaybackResume.loadArguments(load, options: options, key: key, seconds: position)
-      self.mpv.asyncClient.command(arguments, completion: completion)
+      var arguments = fileOptions
+      if PlaybackResume.shouldResume(options: options, key: key) { arguments["start"] = String(position) }
+      self.mpv.asyncClient.loadFile(path, options: arguments, completion: completion)
     }
   }
 
@@ -1235,7 +1255,8 @@ class PlayerCore: NSObject {
 #endif
       mpv.asyncClient.set(MPVOption.PlaybackControl.pause, .flag(paused), completion: complete)
     case .load(let path):
-      loadWithResumeFallback(path, generation: request.generation, completion: complete)
+      loadWithResumeFallback(path, generation: request.generation, fileOptions: transport.fileOptions,
+                             completion: complete)
     case .playlist(let arguments):
       mpv.asyncClient.command(arguments, completion: complete)
     case .seek(let arguments, _):
@@ -2611,10 +2632,10 @@ class PlayerCore: NSObject {
     mpv.setAsync(MPVOption.Subtitles.subScale, .double(scale.clamped(to: SubtitleScale.range)), coalescing: true)
   }
 
-  func setSubScale(_ scale: Double) {
+  func setSubScale(_ scale: Double, forPrimary: Bool = true) {
     let value = scale.clamped(to: SubtitleScale.range)
-    info.subScale = value
-    Preference.set(Float(value), for: .subScale)
+    if forPrimary { info.subScale = value } else { info.secondarySubScale = value }
+    Preference.set(Float(value), for: forPrimary ? .subScale : .secondarySubScale)
   }
 
   /// Applies a transient subtitle position preview to this player only.
@@ -2867,6 +2888,8 @@ class PlayerCore: NSObject {
     lastPairedAudioID = nil
     explicitlySelectedSubtitleID = nil
     pendingAutomaticSubtitleID = nil
+    externalSubtitleOrder.removeAll()
+    loadingExternalSubtitles = false
     finishSubtitleDissolve()
     log("File started")
 
@@ -2955,23 +2978,28 @@ class PlayerCore: NSObject {
   }
 
   private func applyAutoLoadedSubtitles(_ matched: [URL], downloaded: [URL], identity: PlaybackTransport.Media) {
-    var seen: Set<URL> = []
-    var actions = matched.filter { seen.insert($0).inserted }
-      .map { MPVAsyncClient.Action.command(["sub-add", $0.path]) }
-    if !matched.isEmpty { actions.append(.set(MPVOption.TrackSelection.sid, .integer(1))) }
-    actions.append(contentsOf: downloaded.filter { seen.insert($0).inserted }
-      .map { .command(["sub-add", $0.path]) })
-
-    // A bad sidecar must not prevent the next one from being tried.
-    func apply(_ pending: ArraySlice<MPVAsyncClient.Action>) {
-      guard transport.media == identity, let action = pending.first else { return }
-      mpv.performOrdered([action]) { [weak self] error in
-        guard self?.transport.media == identity else { return }
-        if error < 0 { self?.log("Auto-loading a subtitle failed (\(error))", level: .warning) }
+    guard transport.media == identity, !matched.isEmpty || !downloaded.isEmpty else { return }
+    // The last downloaded selection used to win over folder matches. Keep
+    // that order without switching tracks on each intermediate sub-add.
+    var seen = Set<String>()
+    let paths = (downloaded.reversed() + matched).map(\.mpvStr).filter { seen.insert($0).inserted }
+    let loaded = Set(info.subTracks.compactMap(\.externalFilename))
+    loadingExternalSubtitles = true
+    func apply(_ pending: ArraySlice<String>) {
+      guard transport.media == identity else { return }
+      guard let path = pending.first else {
+        externalSubtitleOrder = Dictionary(uniqueKeysWithValues: paths.enumerated().map { ($0.element, $0.offset) })
+        loadingExternalSubtitles = false
+        trackListChanged()
+        return
+      }
+      mpv.performOrdered([.command(["sub-add", path, "auto"])]) { [weak self] error in
+        guard let self, self.transport.media == identity else { return }
+        if error < 0 { self.log("Auto-loading a subtitle failed (\(error))", level: .warning) }
         apply(pending.dropFirst())
       }
     }
-    apply(actions[...])
+    apply(paths.filter { !loaded.contains($0) }[...])
   }
 
   /// A [MPV_EVENT_FILE_LOADED](https://mpv.io/manual/stable/#command-interface-mpv-event-file-loaded)
@@ -2982,7 +3010,7 @@ class PlayerCore: NSObject {
   ///         the player is no longer active.
   func fileLoaded(_ identity: PlaybackTransport.Media) {
     guard transport.media == identity, info.state == .starting else { return }
-    mpv.restoreGlobalSubtitlePreferences { [weak self] error in
+    mpv.restoreGlobalSubtitlePreferences(excluding: transport.fileOptions) { [weak self] error in
       guard let self, self.transport.media == identity, self.info.state == .starting else { return }
       if error < 0 { self.log("Unable to restore all subtitle preferences: \(error)", level: .warning) }
       self.mpv.getPropertiesAsync(Self.fileLoadedProperties, forMedia: identity) { [weak self] values in
@@ -3210,10 +3238,12 @@ class PlayerCore: NSObject {
     let changedAudio = lastPairedAudioID != info.aid
     if changedAudio { explicitlySelectedSubtitleID = nil }
     lastPairedAudioID = info.aid
-    guard explicitlySelectedSubtitleID == nil else { return }
+    guard explicitlySelectedSubtitleID == nil, !loadingExternalSubtitles,
+          transport.fileOptions[MPVOption.TrackSelection.sid, default: "auto"] == "auto" else { return }
     let candidates = info.subTracks.filter { $0.id != info.secondSid }.map {
       SubtitleLanguagePairing.Candidate(id: $0.id, language: $0.lang,
-                                        isDefault: $0.isDefault, isForced: $0.isForced)
+                                        isDefault: $0.isDefault, isForced: $0.isForced,
+                                        externalRank: $0.externalFilename.flatMap { externalSubtitleOrder[$0] })
     }
     let pairs = Preference.dictionary(for: .subtitleLanguagePairs) as? [String: String] ?? [:]
     guard let selection = SubtitleLanguagePairing.selection(audioLanguage: info.currentTrack(.audio)?.lang,
@@ -3476,9 +3506,9 @@ class PlayerCore: NSObject {
     }
   }
 
-  func subScaleChanged(_ scale: Double) {
+  func subScaleChanged(_ scale: Double, forPrimary: Bool) {
     guard scale.isFinite, scale > 0 else { return }
-    info.subScale = scale
+    if forPrimary { info.subScale = scale } else { info.secondarySubScale = scale }
     postNotification(.yinaSubScaleChanged)
   }
 
@@ -3511,6 +3541,9 @@ class PlayerCore: NSObject {
 
   func trackListChanged(completion: (() -> Void)? = nil) {
     guard info.state.loaded, let identity = transport.media else { return }
+    // Each sub-add publishes a partial list. The last reply requests a fresh
+    // snapshot of the complete set, including the IDs mpv actually assigned.
+    if loadingExternalSubtitles && completion == nil { return }
     mpv.getPropertiesAsync(Self.trackProperties, forMedia: identity) { [weak self] values in
       guard let self, self.transport.media == identity, !values.isEmpty else { return }
       self.applyTrackInfo(values)

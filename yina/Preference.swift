@@ -280,6 +280,7 @@ struct Preference {
     static let subVisibility = Key("subVisibility")
     static let secondarySubVisibility = Key("secondarySubVisibility")
     static let subScale = Key("subScale")
+    static let secondarySubScale = Key("secondarySubScale")
     static let subPos = Key("subPos")
     static let secondarySubPos = Key("secondarySubPos")
     static let subLang = Key("subLang")
@@ -1226,6 +1227,7 @@ struct Preference {
     .subVisibility: true,
     .secondarySubVisibility: false,
     .subScale: Float(1),
+    .secondarySubScale: Float(1),
     .subPos: Float(100),
     .secondarySubPos: Float(0),
     .subLang: "",
@@ -1585,6 +1587,7 @@ struct Preference {
            .subMarginX,
            .subMarginY,
            .subScale,
+           .secondarySubScale,
            .subPos,
            .secondarySubPos,
            .subShadowSize,
