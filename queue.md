@@ -12,6 +12,8 @@
 
 ## Queue
 - 2026-12-27 — Adjust the OSC chapter marker colors and draw the vertical lines behind the playback thumb.
+- 2026-12-27 — Install the approved rear-card blur in local yina 12 once yina is closed
+- 2026-12-27 — Publish yina 12 and verify the archive and both Sparkle feeds
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
