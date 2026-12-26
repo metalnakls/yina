@@ -1,16 +1,17 @@
 # yina
 
 ## Ideas
+- 2026-12-26 — Ignore blank bindings and count UTF-8 bytes in filter values (IINA #6665, #6666).
+- 2026-12-26 — Check HDR screenshot tags on SDR, cursor hiding after Command-scroll, saved HTTP account updates and the playlist save alert (IINA #6718, #6762, #6669, #6674).
+
+## Queue
+- 2026-12-26 — Loop the welcome cards in a 3D Metal carousel. Preview only, implementation on hold for approval. Shows only, face-on cards, soft reflections and a blurred lower arc. Compare momentum snap, one card and free scrolling.
 - 2026-12-26 — Select matched subtitles by actual track ID in stable order. Preserve explicit choices and language pairing (IINA #6750, #6723).
 - 2026-12-26 — Show MP4 track names and Forced or SDH labels. Size secondary subtitles independently (IINA #6454, #6384, #6631).
 - 2026-12-26 — Measure Welcome launch and first play with both mpv instances deferred. Let FFmpeg cancel stale card reads (IINA #6724, #6489).
 - 2026-12-26 — Align browser link registration and parsing. Handle repeated keys and scope safe options to one file (IINA #6676, #6354, #6763).
-- 2026-12-26 — Support Cyrillic shortcuts, ignore blank bindings and count UTF-8 bytes in filter values (IINA #6475, #6665, #6666).
-- 2026-12-26 — Check HDR screenshot tags on SDR, cursor hiding after Command-scroll, saved HTTP account updates and the playlist save alert (IINA #6718, #6762, #6669, #6674).
-- 2026-12-26 — Consider AppleScript playback controls for Raycast (IINA #6758).
-
-## Queue
-- 2026-12-26 — Loop the welcome cards in a 3D Metal carousel. Preview only, implementation on hold for approval. Shows only, face-on cards, soft reflections and a blurred lower arc. Compare momentum snap, one card and free scrolling.
+- 2026-12-26 — Support Cyrillic shortcuts in the recorder and player (IINA #6475).
+- 2026-12-26 — Add AppleScript playback controls for Raycast (IINA #6758).
 
 ## Completed
 - 2026-12-24 — Keep routine edits lightweight and record project work in one queue.
