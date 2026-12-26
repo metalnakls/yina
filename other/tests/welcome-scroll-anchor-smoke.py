@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Preserve the selected show across wrap, interruption and display rates."""
+"""Check window drag and carousel motion across interruptions and display rates."""
 from pathlib import Path
 import os
 import subprocess
@@ -8,8 +8,41 @@ import tempfile
 root = Path(__file__).resolve().parents[2]
 checks = r'''
 import Cocoa
+import simd
 @main struct AnchorSmoke {
   static func main() {
+    var lag = [Float]()
+    for fps in [60, 90, 120] {
+      let dt = 1.0 / Double(fps)
+      var drag = ShowCardDrag(at: .zero)
+      var held = ShowCardSpring(), near = ShowCardSpring(), far = ShowCardSpring()
+      var biggestStep: Float = 0
+      for frame in 1...(fps / 2) {
+        // Coalesced input on a fast display. AppKit's window frame can
+        // stay unchanged for this entire drag.
+        let tick = fps == 120 ? frame - frame % 2 : frame
+        let time = Double(tick) * dt
+        drag.sample(CGPoint(x: time * 420, y: time * 210), elapsed: dt)
+        let before = near.offset
+        held.advance(by: dt, dragVelocity: drag.velocity, index: 0, grabbed: true)
+        near.advance(by: dt, dragVelocity: drag.velocity, index: 1, grabbed: false)
+        far.advance(by: dt, dragVelocity: drag.velocity, index: 2, grabbed: false)
+        biggestStep = max(biggestStep, simd_distance(before, near.offset))
+      }
+      precondition(near.offset.x < -7 && near.offset.y > 3 && biggestStep < 6)
+      precondition(abs(held.offset.x) < abs(near.offset.x) * 0.6)
+      let separation = simd_distance(near.offset, far.offset)
+      precondition(separation > 1.5)
+      print("\(fps) Hz, independent lag \(separation) pt, largest step \(biggestStep) pt")
+      lag.append(near.offset.x)
+      var rebound: Float = 0
+      for _ in 0..<fps {
+        near.advance(by: dt, dragVelocity: .zero, index: 1, grabbed: false)
+        rebound = max(rebound, near.offset.x)
+      }
+      precondition(rebound > 0.5 && rebound < 4 && !near.moving)
+    }
+    precondition(lag.max()! - lag.min()! < 0.5)
     var swipe = ShowCarouselMotion()
     swipe.begin(at: 0)
     precondition(swipe.drag(by: 0.015, at: 0.01) == nil)
@@ -46,7 +79,7 @@ import Cocoa
       motion.advance(by: 0.01, count: count, reduced: true)
       precondition(motion.position == 0)
     }
-    print("PASS: momentum, detents, display rates, interruption and wrap")
+    print("PASS: independent drag springs, momentum, detents, display rates, interruption and wrap")
   }
 }
 '''

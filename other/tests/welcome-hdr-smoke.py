@@ -35,7 +35,8 @@ void YINAFFmpegLogError(const char *s) { fprintf(stderr, "%s\\n", s); }
     run("xcrun", "swiftc", "-parse-as-library", "-module-cache-path", cache, "-I", "yina",
         "-import-objc-header", out / "bridge.h", out / "services.swift",
         *["yina/" + f + ".swift" for f in ("AppEnvironment", "ThumbnailCache", "CacheManager", "ShowFolder",
-                                            "ShowCarousel", "ShowCarouselRenderer", "ShowFolderShelfView")],
+                                            "OSCExtendedDynamicRange", "ShowCarousel", "ShowCarouselRenderer",
+                                            "ShowFolderShelfView")],
         "other/tests/welcome-hdr-smoke.swift", out / "decoder.o",
         *["deps/lib/lib" + f + ".dylib" for f in ("avcodec.63", "avformat.63", "avutil.61", "swscale.10")],
         "-framework", "Accelerate", "-Xlinker", "-rpath", "-Xlinker", repo / "deps/lib", "-o", out / "probe")

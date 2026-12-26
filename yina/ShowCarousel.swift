@@ -125,30 +125,108 @@ struct ShowCarouselMotion {
   }
 }
 
-/// A small damped displacement in the moving window's coordinate system.
-/// The grab stays nearly pinned. Each of its neighbors has its own response.
+/// WindowServer moves the window independently of AppKit's frame notifications.
+/// Sample the pointer in screen space at display cadence, with y down in Metal.
+struct ShowCardDrag {
+  private var point: CGPoint
+  private(set) var velocity = SIMD2<Float>.zero
+
+  init(at point: CGPoint) { self.point = point }
+
+  mutating func sample(_ next: CGPoint, elapsed: Double) {
+    guard elapsed > 0 else { return }
+    let dt = Float(elapsed)
+    let delta = SIMD2(Float(next.x - point.x), Float(point.y - next.y))
+    point = next
+    let speed = delta / max(0.004, dt)
+    let bounded = speed * min(1, 2300 / max(1, simd_length(speed)))
+    velocity += (bounded - velocity) * (1 - exp(-dt / 0.022))
+    if delta == .zero && simd_length_squared(velocity) < 1 { velocity = .zero }
+  }
+}
+
+/// Follow a bounded lag target. The exact damped step preserves velocity
+/// through a reversal, even if the pointer moves a long way in one frame.
 struct ShowCardSpring {
   private(set) var offset = SIMD2<Float>.zero
   private var velocity = SIMD2<Float>.zero
   var moving: Bool { offset != .zero || velocity != .zero }
 
-  mutating func advance(by seconds: Double, travel: SIMD2<Float>, index: Int, grabbed: Bool) {
-    guard moving || travel != .zero else { return }
+  mutating func advance(by seconds: Double, dragVelocity: SIMD2<Float>, index: Int, grabbed: Bool) {
+    guard moving || dragVelocity != .zero else { return }
     let phase = Float(index) * 2.39996
-    let extent: Float = grabbed ? 2.2 : 11 + 3 * sin(phase)
-    let follow: Float = grabbed ? 0.085 : 0.39 + 0.11 * cos(phase)
-    let d = offset - travel * follow
-    let x = d * min(1, extent / max(0.001, simd_length(d)))
+    // A longer trail needs more travel at both slow and fast speeds.
+    // Otherwise the delay can cancel the range difference on a steady drag.
+    let weight = sin(phase + 0.65)
+    let extent: Float = grabbed ? 5 : 15 + 3 * weight
+    let delay: Float = grabbed ? 0.012 : 0.045 + 0.012 * weight
+    let pull = -dragVelocity * (delay / extent)
+    let target = pull * (extent / sqrt(1 + simd_length_squared(pull)))
+    let x = offset - target
     let dt = Float(min(0.064, max(0, seconds)))
-    let frequency: Float = grabbed ? 32 : 23 + 3.8 * sin(phase + 1.3)
-    let decay = frequency * 0.68
+    let frequency: Float = grabbed ? 41 : 27 + 4.5 * sin(phase + 1.3)
+    let decay = frequency * (grabbed ? 0.68 : 0.51)
     let omega = sqrt(frequency * frequency - decay * decay)
     let fade = exp(-decay * dt), c = cos(omega * dt), s = sin(omega * dt) / omega
-    offset = fade * (x * c + (velocity + x * decay) * s)
+    offset = target + fade * (x * c + (velocity + x * decay) * s)
     velocity = fade * (velocity * c - (velocity * decay + x * (frequency * frequency)) * s)
     if simd_length_squared(offset) < 0.0004 && simd_length_squared(velocity) < 0.16 {
       self = ShowCardSpring()
     }
+  }
+}
+
+/// Each show owns a light. Keep its rhythm through reordering, artwork loads
+/// and scrolling. No random numbers or new animations on display ticks.
+struct ShowCardLight {
+  private let phase: Double
+  private let rate: Double
+  private let spectrum: Float
+  private let period: Double
+  private var start: Double?
+  private var from: Float = 0
+  private var target: Float = 0
+  private var position: Float = 0
+
+  init(identity: String) {
+    let seed = UInt(bitPattern: identity.hashValue)
+    func unit(_ shift: Int) -> Double { Double((seed >> shift) & 0xffff) / 65535 }
+    phase = unit(0) * 2 * .pi
+    rate = 0.7 + 0.53 * unit(16)
+    spectrum = Float(0.39 + 0.37 * unit(32))
+    period = 4.7 + 3.3 * unit(48)
+  }
+
+  mutating func sample(_ fraction: Float, at time: Double, reduced: Bool)
+    -> (position: Float, light: SIMD4<Float>) {
+    if fraction <= 0 || reduced {
+      start = nil
+      target = fraction
+      position = fraction
+      return (position, [1, 0, spectrum, 0])
+    }
+    if fraction != target {
+      from = position
+      target = fraction
+      start = time
+    }
+    var reveal: Float = 1
+    if let start {
+      let duration = (0.42 + 0.57 * sqrt(Double(abs(target - from)))) / rate
+      let t = Float(min(1, max(0, (time - start) / duration)))
+      let eased = t * t * (3 - 2 * t)
+      position = t == 1 ? target : from + (target - from) * eased
+      if from == 0 { reveal = min(1, 4 * t) }
+      if t == 1 { self.start = nil }
+    }
+    // Only the reflections drift past the tip. Keep the displayed time
+    // stable once the progress sweep catches the actual resume position.
+    let a = time * rate + phase
+    let drift = 0.68 * sin(a * 0.83) + 0.32 * sin(a * 1.97 + phase)
+    let breath = 0.12 * cos(a * 1.21) + 0.06 * sin(a * 0.49)
+    let prism = spectrum + 0.12 * Float(sin(a * 1.08 - phase * 1.7))
+    let sweep = time / period + phase / (2 * .pi) + 0.028 * sin(a * 0.79)
+    return (position, [reveal * Float(1 + breath), Float(drift), prism, Float(sweep - floor(sweep))])
   }
 }
 
@@ -344,14 +422,21 @@ enum ShowCarouselLayout {
       let seconds = Float(time)
       let turn = sin(seconds * (0.31 + 0.04 * cos(seed)) + seed * 1.32)
       let nod = cos(seconds * (0.25 + 0.04 * sin(seed)) + seed * 0.77)
-      let roll = tilt * 0.105 * sin(seconds * (0.265 - 0.039 * cos(seed)) + seed) * .pi / 180
+      let sway = lag.x * (0.062 + 0.024 * sin(seed)) - lag.y * 0.035 * cos(seed)
+      let roll = (tilt * 0.105 * sin(seconds * (0.265 - 0.039 * cos(seed)) + seed) + sway) * .pi / 180
       let yaw = tilt * (max(-1.48, min(1.48, p.x * 2.15 - 0.98 * parallax.x - 0.24 * lean * front)) + 0.45 * turn) + lag.x * 0.22
       let pitch = tilt * (max(-0.83, min(0.83, 0.73 * parallax.y + 0.4 * (p.y - 0.35) + 0.11 * weight * cos(seed))) + 0.28 * nod) - lag.y * 0.22
       let sx = sin(pitch * .pi / 180), cx = cos(pitch * .pi / 180)
       let sy = sin(yaw * .pi / 180), cy = cos(yaw * .pi / 180)
       let sr = sin(roll), cr = cos(roll)
-      let xAxis = SIMD2(cr, sr) * cy
-      let yAxis = SIMD2(cr, sr) * (sy * sx) + SIMD2(-sr, cr) * cx
+      // Stretch slightly along the pull, compress across it. The same plane
+      // drives the glass, text, backdrop, hit testing and playback handoff.
+      let stretch = (lag.x * lag.x - lag.y * lag.y) * 0.000044
+      let shear = lag.x * lag.y * 0.000088
+      let horizontal = SIMD2(cr, sr) * cy
+      let vertical = SIMD2(cr, sr) * (sy * sx) + SIMD2(-sr, cr) * cx
+      let xAxis = horizontal * (1 + stretch) + vertical * shear
+      let yAxis = vertical * (1 - stretch) + horizontal * shear
       let w = SIMD2(sy, -cy * sx) / 600
       let projection = simd_float3x3(columns: (
         SIMD3(xAxis * scale + center * w.x, w.x),

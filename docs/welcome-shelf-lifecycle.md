@@ -8,7 +8,9 @@ Welcome displays one card per resumable show and up to three suggestions for uno
 
 Each card has a native button and a masked AppKit backdrop. The window server blurs the desktop under the front cards. Their masks fade out as the glass becomes opaque further back. Metal softens the returning cards past their outlines. It composites the pictures, native text masks, reflected light and short mirrors in a single transparent pass. The shader is bundled as a text resource and compiled once on the renderer queue. Unsupported devices retain native buttons. Reduce Transparency disables the desktop material. Reduce Motion and Disable Animations skip tilt, drift, spring travel and artwork fades.
 
-Drag any card or the space between cards to move the window. Once pointer travel exceeds three points, the window server owns the drag. Each card trails the motion by a few points on its own spring. The grabbed card stays closest to the pointer. A crop around the projected faces leaves a little space for shadows and reflections. The logical layout stays fixed as the window changes size.
+Drag any card or the space between cards to move the window. A card click becomes a native window drag after three points. During the drag, the display link samples the pointer in screen coordinates. Each card follows the filtered velocity on a separate damped spring. The grabbed card stays closest to the pointer. The spring also drives a slight tilt and stretch in the projected plane. The window keeps its crop until the springs settle. The logical layout stays fixed as the window changes size.
+
+Run `python3 other/tests/welcome-scroll-anchor-smoke.py` to check drag response, rebound and carousel snapping at 60, 90 and 120 Hz.
 
 Scroll with a mouse or trackpad, or use the arrow keys to change the selection. Finger travel controls position directly. The spring predicts one destination from release velocity and ignores the system momentum tail. The resting layout depends on the number of shows. Small rows keep their order, four shows share the front and back equally, and larger libraries follow a looping path. There are at most ten visible cards. Direction changes can interrupt a snap. The system haptic performer handles hover and the detents during direct manipulation.
 
@@ -32,13 +34,13 @@ The glass follows the aspect of its decoded frame. A 16:9 placeholder stands in 
 
 The shelf accepts timeline previews that cover the calculated shape at 2× scale. It retains dedicated 960-pixel frames even for unusually wide sources. Matching decodes survive history refreshes. The controller discards stale disk and decode results. A reused button clears its artwork when the episode changes. An updated frame for the same episode and shape crossfades over two seconds. Textures and mipmaps are prepared on content changes. There is no synchronous GPU readback on a display tick.
 
-The progress tip follows the lower glass edge. Keep `ShowFolderCardMetrics.progressTip`, `ShowCardPose.contains` and the shader’s cubic corner equation in sync. Animated light moves independently of the saved position. The renderer refracts the underlying picture near the curved sides and keeps text on a separate plane. An unopened [movie suggestion](welcome-movie-discovery.md) has no progress light or episode capsule.
+The progress tip follows the lower glass edge. Keep `ShowFolderCardMetrics.progressTip`, `ShowCardPose.contains` and the shader’s cubic corner equation in sync. `ShowCardLight` draws the taper up to the saved position, then holds the tip there. Each show has its own timing, brightness and dispersion. The reflection moves along the played portion and fades before repeating. Reduce Motion and Disable Animations set the final position immediately and freeze the reflections. An unopened [movie suggestion](welcome-movie-discovery.md) has no progress light or episode capsule.
 
 ## HDR frames and glass
 
 For a single saved-position frame, `FFmpegController` keeps PQ or HLG samples in a tagged 16-bit image. The dedicated card cache uses HEIC for HDR and JPEG for SDR. Version 5 marks a card processed by this path. A previous JPEG can appear immediately, then refresh when the video is available. The smaller timeline strip stays in its existing SDR format.
 
-`ShowCarouselRenderer` converts HDR artwork to extended linear sRGB in a half-float texture. The Metal shader rolls highlights into the screen's current range, lifts reflections and the progress tip, and keeps text at reference white. The surface uses premultiplied linear light. The HDR preference and the current display determine whether to request EDR. SDR highlight expansion also follows the tone mapping preference and Low Power Mode. See [Apple's Metal guidance](https://developer.apple.com/documentation/metal/performing-your-own-tone-mapping).
+`ShowCarouselRenderer` converts HDR artwork to extended linear sRGB in a half-float texture. The Metal shader uses the same display headroom as the playback controls for the title and play symbol. The episode stays dimmer. The shader raises frame highlights while protecting shadows and rolls bright colors into the available range. The surface uses premultiplied linear light. The HDR preference and the current display determine whether to request EDR. Extra frame brightness also follows the tone mapping preference and Low Power Mode. See [Apple's Metal guidance](https://developer.apple.com/documentation/metal/performing-your-own-tone-mapping).
 
 Run `python3 other/tests/welcome-hdr-smoke.py` with FFmpeg and the prepared local dependencies. It decodes generated PQ and HLG bars, compares fresh and cached cards at 4× headroom, checks the 1× fallback and draws a progress highlight over an SDR frame. It measures offscreen pixels. The actual display and desktop composition determine perceived brightness.
 
@@ -48,7 +50,7 @@ From the checkout root, use a disposable output directory already excluded from 
 
 ```sh
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$scratch/Modules" \
-  yina/AppEnvironment.swift yina/ShowFolder.swift yina/ShowCarousel.swift \
+  yina/AppEnvironment.swift yina/OSCExtendedDynamicRange.swift yina/ShowFolder.swift yina/ShowCarousel.swift \
   yina/ShowCarouselRenderer.swift yina/ShowFolderShelfView.swift \
   other/tests/welcome-carousel-smoke.swift -o "$scratch/carousel"
 "$scratch/carousel" --clean-start --hover --render "$scratch/carousel.png"

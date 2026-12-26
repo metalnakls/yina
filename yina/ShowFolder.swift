@@ -263,13 +263,17 @@ struct ShowFolderCardMetrics: Equatable {
 
   var halfSize: SIMD2<Float> { SIMD2(Float(size.width), Float(size.height)) / 2 }
 
-  /// Solve the lower cubic edge only on a progress or aspect change.
+  /// Solve the lower cubic during a sweep, then reuse the final point.
   /// Use the same travel coordinate as edgeTravel in ShowCarousel.metal.
   func progressTip(for show: ShowFolder) -> SIMD4<Float> {
     guard show.duration >= 60, show.position >= 20, show.progress > 0 else { return [-1, 0, 0, 1] }
+    return progressTip(at: Float(show.progress))
+  }
+
+  func progressTip(at value: Float) -> SIMD4<Float> {
     let r = radius - 1.5
     let flat = halfSize.x - radius
-    let t = (Float(show.progress) * 2 - 1) * (flat + 2 * r)
+    let t = (value * 2 - 1) * (flat + 2 * r)
     let bottom = Float(size.height) - 1.5
     if abs(t) <= flat { return [halfSize.x + t, bottom, 0, 1] }
     let side: Float = t < 0 ? -1 : 1

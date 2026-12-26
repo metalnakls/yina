@@ -30,6 +30,8 @@ final class ShowCarouselRenderer {
     let blend: Float
     let progress: SIMD4<Float>
     let play: Float
+    var light: SIMD4<Float> = [1, 0, 0.55, 0]
+    var sweeping = false
   }
 
   private struct Uniforms {
@@ -42,6 +44,7 @@ final class ShowCarouselRenderer {
     let tint: SIMD4<Float>
     let geometry: SIMD4<Float>
     let display: SIMD4<Float>
+    let light: SIMD4<Float>
   }
 
   let device: MTLDevice
@@ -241,7 +244,8 @@ final class ShowCarouselRenderer {
         tint: accent, geometry: p.metrics.dimensions,
         display: SIMD4(range, image.texture.pixelFormat == .rgba16Float ? 1 : 0,
                        previous.texture.pixelFormat == .rgba16Float ? 1 : 0,
-                       expandSDR && draw.image != nil ? 1 : 0))
+                       expandSDR && draw.image != nil ? 1 : 0),
+        light: draw.light)
       encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
       encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
       encoder.setFragmentTexture(image.texture, index: 0)

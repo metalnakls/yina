@@ -243,7 +243,8 @@ class InitialWindowController: NSWindowController {
   private func fitWelcomeWindow(around faces: CGRect) {
     guard let window, isShowingWelcome, !showFolderShelf.isHidden else { return }
     let canvas = showFolderShelf
-    var crop = faces.insetBy(dx: -22, dy: -18)
+    // Leave room for the trailing cards while the drag owns the window.
+    var crop = faces.insetBy(dx: -35, dy: -30)
     crop.size.height += 22  // soft reflection below the lowest face
     let visible = canvas.convert(mainView.bounds, from: mainView)
     // Let ambient motion breathe inside the padding. Avoid a synchronous
