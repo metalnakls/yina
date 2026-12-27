@@ -20,6 +20,7 @@
 - 2026-12-27 — Keep the play sphere and its triangle sharp throughout hover entry and exit. · owner: metalnakls
 - 2026-12-27 — Keep the Welcome surface steady when switching back to yina or reopening the window. · owner: metalnakls
 - 2026-12-27 — Layer white, pastel and saturated smoke in the glass and clear it with a slower circular reveal. · owner: metalnakls
+- 2026-12-27 — Calm shimmer on returning cards, especially fine credits and episode text, within the existing Metal passes. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
