@@ -12,7 +12,9 @@ Front cards draw directly to the window. For each returning card, `ShowCarouselR
 
 `ShowCarouselRenderer` draws one soft shadow beneath the whole group in the final pass. Its bounds follow the projected faces and shrink as outer cards fade away. Each card keeps a short contact shadow. The reflection below its lower edge samples progressively softer levels of the artwork texture and fades toward both corners.
 
-Drag any card or the space between cards to move the window. A card click becomes a native window drag after three points. During the drag, the display link samples the pointer in screen coordinates. Each card follows the filtered velocity on a separate damped spring. The grabbed card stays closest to the pointer. The spring also drives a slight tilt and stretch in the projected plane. The window keeps its crop until the springs settle. The logical layout stays fixed as the window changes size.
+Drag any card or the space between cards to move the window. A card click becomes a native window drag after three points. During the drag, the display link samples the pointer in screen coordinates. Each card follows the filtered velocity on a separate damped spring. The grabbed card stays closest to the pointer. The other cards trail farther and take longer to settle. The spring also drives a slight tilt and stretch in the projected plane. The window keeps its crop until the springs settle. The logical layout stays fixed as the window changes size.
+
+`ShowCardDrift` holds the ambient bob, tilt and moving reflections at their current phase throughout a drag. After release, the springs get 160 ms on their own. Drift speed then eases back over 560 ms. Another drag pauses the motion immediately. Artwork, the progress reveal and the play piece keep their own timing.
 
 Run `python3 other/tests/welcome-scroll-anchor-smoke.py` to check drag response, rebound and carousel snapping at 60, 90 and 120 Hz.
 
@@ -75,3 +77,5 @@ xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$scratch/Mod
 ```
 
 The default fixture uses synthetic shows. It does not open a window or play media. The PNG covers the Metal pass. Desktop blur, live input, hardware feedback and accessibility need a running window. The same source list with `welcome-shelf-dismiss-smoke.swift` as the last input covers the native button and menu paths.
+
+For standalone interactive previews such as Jelly Play, include `other/tests/welcome-preview-controls.swift` and call `installWelcomePreviewMenus(for:)` after setting the window title. Give the window close and minimize support. Leave modified keystrokes to AppKit so the standard app and window commands work even in a borderless preview.

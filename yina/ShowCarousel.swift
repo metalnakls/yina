@@ -188,27 +188,51 @@ struct ShowCardDrag {
   }
 }
 
+/// Freeze the current pose, then bring back its speed. Never catch up on
+/// time spent dragging or restart a card's idle path from a different phase.
+struct ShowCardDrift {
+  private(set) var time = 0.0
+  private var released = Double.infinity
+
+  mutating func advance(by dt: Double, dragging: Bool) {
+    if dragging { released = 0; return }
+    // Give the first rebound room before the ambient movement takes over.
+    let t = min(1, max(0, (released + 0.5 * dt - 0.16) / 0.56))
+    time += dt * t * t * (3 - 2 * t)
+    released += dt
+  }
+}
+
 /// Follow a bounded lag target. The exact damped step preserves velocity
 /// through a reversal, even if the pointer moves a long way in one frame.
 struct ShowCardSpring {
+  enum Role { case held, trailing, playPiece }
+
   private(set) var offset = SIMD2<Float>.zero
   private var velocity = SIMD2<Float>.zero
   var moving: Bool { offset != .zero || velocity != .zero }
 
-  mutating func advance(by seconds: Double, dragVelocity: SIMD2<Float>, index: Int, grabbed: Bool) {
+  mutating func advance(by seconds: Double, dragVelocity: SIMD2<Float>, index: Int, role: Role) {
     guard moving || dragVelocity != .zero else { return }
     let phase = Float(index) * 2.39996
     // A longer trail needs more travel at both slow and fast speeds.
     // Otherwise the delay can cancel the range difference on a steady drag.
     let weight = sin(phase + 0.65)
-    let extent: Float = grabbed ? 5 : 15 + 3 * weight
-    let delay: Float = grabbed ? 0.012 : 0.045 + 0.012 * weight
+    let variation = sin(phase + 1.3)
+    let extent, delay, frequency, damping: Float
+    switch role {
+    case .held:
+      (extent, delay, frequency, damping) = (7.5, 0.020, 28, 0.68)
+    case .trailing:
+      (extent, delay, frequency, damping) = (20 + 3 * weight, 0.068 + 0.019 * weight, 19 + 3 * variation, 0.57)
+    case .playPiece:
+      (extent, delay, frequency, damping) = (15 + 3 * weight, 0.045 + 0.012 * weight, 27 + 4.5 * variation, 0.51)
+    }
     let pull = -dragVelocity * (delay / extent)
     let target = pull * (extent / sqrt(1 + simd_length_squared(pull)))
     let x = offset - target
     let dt = Float(min(0.064, max(0, seconds)))
-    let frequency: Float = grabbed ? 41 : 27 + 4.5 * sin(phase + 1.3)
-    let decay = frequency * (grabbed ? 0.68 : 0.51)
+    let decay = frequency * damping
     let omega = sqrt(frequency * frequency - decay * decay)
     let fade = exp(-decay * dt), c = cos(omega * dt), s = sin(omega * dt) / omega
     offset = target + fade * (x * c + (velocity + x * decay) * s)
@@ -240,7 +264,7 @@ struct ShowCardLight {
     period = 4.7 + 3.3 * unit(48)
   }
 
-  mutating func sample(_ fraction: Float, at time: Double, reduced: Bool)
+  mutating func sample(_ fraction: Float, at time: Double, ambientTime: Double, reduced: Bool)
     -> (position: Float, light: SIMD4<Float>) {
     if fraction <= 0 || reduced {
       start = nil
@@ -264,11 +288,11 @@ struct ShowCardLight {
     }
     // Only the reflections drift past the tip. Keep the displayed time
     // stable once the progress sweep catches the actual resume position.
-    let a = time * rate + phase
+    let a = ambientTime * rate + phase
     let drift = 0.68 * sin(a * 0.83) + 0.32 * sin(a * 1.97 + phase)
     let breath = 0.12 * cos(a * 1.21) + 0.06 * sin(a * 0.49)
     let prism = spectrum + 0.12 * Float(sin(a * 1.08 - phase * 1.7))
-    let sweep = time / period + phase / (2 * .pi) + 0.028 * sin(a * 0.79)
+    let sweep = ambientTime / period + phase / (2 * .pi) + 0.028 * sin(a * 0.79)
     return (position, [reveal * Float(1 + breath), Float(drift), prism, Float(sweep - floor(sweep))])
   }
 }

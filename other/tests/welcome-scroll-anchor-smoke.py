@@ -15,6 +15,8 @@ import simd
     for fps in [60, 90, 120] {
       let dt = 1.0 / Double(fps)
       var drag = ShowCardDrag(at: .zero)
+      var drift = ShowCardDrift()
+      drift.advance(by: 1, dragging: false)
       var held = ShowCardSpring(), near = ShowCardSpring(), far = ShowCardSpring()
       var biggestStep: Float = 0
       for frame in 1...(fps / 2) {
@@ -24,23 +26,32 @@ import simd
         let time = Double(tick) * dt
         drag.sample(CGPoint(x: time * 420, y: time * 210), elapsed: dt)
         let before = near.offset
-        held.advance(by: dt, dragVelocity: drag.velocity, index: 0, grabbed: true)
-        near.advance(by: dt, dragVelocity: drag.velocity, index: 1, grabbed: false)
-        far.advance(by: dt, dragVelocity: drag.velocity, index: 2, grabbed: false)
+        drift.advance(by: dt, dragging: true)
+        held.advance(by: dt, dragVelocity: drag.velocity, index: 0, role: .held)
+        near.advance(by: dt, dragVelocity: drag.velocity, index: 1, role: .trailing)
+        far.advance(by: dt, dragVelocity: drag.velocity, index: 2, role: .trailing)
         biggestStep = max(biggestStep, simd_distance(before, near.offset))
       }
-      precondition(near.offset.x < -7 && near.offset.y > 3 && biggestStep < 6)
+      precondition(drift.time == 1 && near.offset.x < -13 && near.offset.y > 5 && biggestStep < 6)
       precondition(abs(held.offset.x) < abs(near.offset.x) * 0.6)
       let separation = simd_distance(near.offset, far.offset)
       precondition(separation > 1.5)
       print("\(fps) Hz, independent lag \(separation) pt, largest step \(biggestStep) pt")
       lag.append(near.offset.x)
       var rebound: Float = 0
-      for _ in 0..<fps {
-        near.advance(by: dt, dragVelocity: .zero, index: 1, grabbed: false)
+      for frame in 1...fps {
+        near.advance(by: dt, dragVelocity: .zero, index: 1, role: .trailing)
+        drift.advance(by: dt, dragging: false)
+        if frame == fps / 10 { precondition(drift.time == 1 && near.offset.x < -3) }
+        if frame == fps / 2 { precondition((1.05...1.21).contains(drift.time)) }
         rebound = max(rebound, near.offset.x)
       }
       precondition(rebound > 0.5 && rebound < 4 && !near.moving)
+      precondition(abs(drift.time - 1.56) < 0.001)
+      drift.advance(by: dt, dragging: true)
+      let paused = drift.time
+      drift.advance(by: dt, dragging: false)
+      precondition(drift.time == paused)
     }
     precondition(lag.max()! - lag.min()! < 0.5)
     var swipe = ShowCarouselMotion()

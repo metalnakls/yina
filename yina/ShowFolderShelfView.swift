@@ -160,11 +160,11 @@ final class ShowFolderCardView: NSButton {
     guard let previous = playCenter, elapsed > 0 else { return .zero }
     let velocity = (center - previous) / (Float(elapsed) * max(0.3, pose.scale))
     let movement = velocity * max(0, 1 - 8 / max(1, simd_length(velocity)))
-    playSpring.advance(by: elapsed, dragVelocity: movement, index: pose.index, grabbed: false)
+    playSpring.advance(by: elapsed, dragVelocity: movement, index: pose.index, role: .playPiece)
     return playSpring.offset * 0.006
   }
 
-  func draw(pose: ShowCardPose, time: Double, elapsed: Double, hovered: Bool,
+  func draw(pose: ShowCardPose, time: Double, ambientTime: Double, elapsed: Double, hovered: Bool,
             reduced: Bool) -> ShowCarouselRenderer.Draw? {
     guard let labels else { return nil }
     let pressed = shelf?.pressedButton === self
@@ -192,7 +192,7 @@ final class ShowFolderCardView: NSButton {
     let t = reduced || fadeDuration == 0 ? 1 : Float(min(1, max(0, (time - fadeStart) / fadeDuration)))
     if t == 1 { previous = nil; fadeDuration = 0 }
     let saved = progress.x < 0 ? 0 : Float(show.progress)
-    let sample = light.sample(saved, at: time, reduced: reduced)
+    let sample = light.sample(saved, at: time, ambientTime: ambientTime, reduced: reduced)
     let sweeping = sample.position != saved
     let tip = sweeping ? metrics.progressTip(at: sample.position) : progress
     let reveal: Float = frameImage == nil ? 0 : previous == nil ? t : 1
@@ -242,7 +242,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   private var attention: Float = 0
   private var inside = false
   private var lastTick = 0.0
-  private let epoch = CACurrentMediaTime()
+  private var drift = ShowCardDrift()
   private var hapticTime = -Double.infinity
   private weak var feltHover: ShowFolderCardView?
   private var touch: (button: ShowFolderCardView, down: NSEvent)?
@@ -513,11 +513,13 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       }
     }
     let dragVelocity = windowDrag?.velocity ?? .zero
+    if !instantaneous { drift.advance(by: dt, dragging: windowDrag != nil) }
     for (index, card) in cards.enumerated() {
       if instantaneous {
         card.spring = ShowCardSpring()
       } else {
-        card.spring.advance(by: dt, dragVelocity: dragVelocity, index: index, grabbed: card === grabbed)
+        card.spring.advance(by: dt, dragVelocity: dragVelocity, index: index,
+                            role: card === grabbed ? .held : .trailing)
       }
     }
     let settling = windowDrag != nil || cards.contains { $0.spring.moving }
@@ -530,7 +532,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     attention += ((inside ? 1 : 0) - attention) * response
     poses = ShowCarouselLayout.poses(count: cards.count, size: bounds.size, motion: motion,
                                     pointer: pointer, attention: attention,
-                                    time: time - epoch, reduced: instantaneous,
+                                    time: drift.time, reduced: instantaneous,
                                     displacement: { cards[$0].spring.offset }, play: { cards[$0].play },
                                     metrics: { cards[$0].metrics })
     var extent = CGRect.null
@@ -584,7 +586,8 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
         let opacity = CGFloat(materialAlpha)
         if card.backdrop.alphaValue != opacity { card.backdrop.alphaValue = opacity }
       }
-      return card.draw(pose: pose, time: time, elapsed: dt, hovered: card === hover, reduced: instantaneous)
+      return card.draw(pose: pose, time: time, ambientTime: drift.time, elapsed: dt,
+                       hovered: card === hover, reduced: instantaneous)
     }
     var visible: UInt32 = 0
     var draws = poses.compactMap { pose -> ShowCarouselRenderer.Draw? in
