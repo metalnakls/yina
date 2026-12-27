@@ -26,7 +26,9 @@ Hovering turns the card slightly left and brings a glass sphere from behind the 
 
 The shelf targets 120 fps for all visible animation, including the ambient drift. The display's maximum refresh rate caps the request. In Low Power Mode the shelf requests 15 Hz at rest and up to 60 Hz during interaction. To measure actual presentation, count positive `MTLDrawable.presentedTime` samples during a visible swipe. A display-link callback alone does not establish that a frame reached the screen.
 
-The shader traces rays through water and glass to the movie image. Keep the image beyond the focal plane so detail survives in the center. The rounded opal play piece sits just behind the sphere's equator. A faint reflection of the piece bends along the lower wall. The front window reflection moves across the piece independently as the viewing angle changes. The shader traces the solid only near the center of a visible sphere.
+The shader traces rays through water and glass to the movie image. Keep the image beyond the focal plane so detail survives in the center. The soft play triangle sits just behind the sphere's equator. Light passes through milky layers at different depths. A faint reflection bends along the lower wall and the front window reflection moves independently across the triangle.
+
+`ShowFolderCardView` drives a separate `ShowCardSpring` from the projected sphere's velocity. `playBend` moves the tip and its inner reflection together. The base stays anchored and the sphere keeps its shape and hit area. Slow ambient drift falls below the spring threshold. Reduce Motion holds the triangle still.
 
 Click anywhere on a visible card or its sphere to resume the episode or start the movie. Return opens the selected target, including during a snap. The projected rounded silhouette determines the hit area. A click stays with its original card through small hover movements. The **remove** item hides a show until its next play or dismisses a suggested movie and lowers the source’s ranking. Keep the card identity on both the button and menu item. Removing a card leaves media and playback history intact.
 

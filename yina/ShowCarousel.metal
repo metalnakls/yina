@@ -5,7 +5,7 @@
 #include <metal_stdlib>
 using namespace metal;
 
-// Keep the 16-byte lanes in sync with ShowCarouselRenderer.Uniforms.
+// Keep the layout in sync with ShowCarouselRenderer.Uniforms.
 struct Card {
   float3x3 projection;
   float4 viewport;       // width, height, opacity, blur in card points
@@ -21,6 +21,7 @@ struct Card {
   float4 rightGlass;
   float4 playLens;       // orbit center in card coordinates, radius, phase
   float4 developing;     // time, phase offset, image reveal, waiting for a frame
+  float2 playBend;       // displacement of the soft tip inside the rigid sphere
 };
 
 struct Vertex {
@@ -206,7 +207,16 @@ static float3 playProfile(float2 point) {
   return float3(normal.x, point.y < 0 ? -normal.y : normal.y, sign * distance);
 }
 
-static float4 playSolid(float3 p) {
+// Invert the tip's motion in object space. The root stays anchored and the
+// cross section narrows as the tip stretches, preserving the volume.
+static float3 playRestPoint(float3 p, float2 bend) {
+  p.xy -= bend * smoothstep(-0.27f, 0.41f, p.x);
+  p.yz *= 1.f + 0.72f * bend.x;
+  return p;
+}
+
+static float4 playSolid(float3 point, float2 bend) {
+  float3 p = playRestPoint(point, bend);
   float radial = dot(p.xy, p.xy);
   float bow = 1.f + 0.38f * radial;
   float3 core = playProfile(p.xy * bow);
@@ -214,31 +224,39 @@ static float4 playSolid(float3 p) {
   float taper = 0.88f + 1.95f * radial;
   float2 q = float2(max(core.z, 0.f), p.z * taper);
   float3 gradient = float3(slope * q.x + 3.9f * p.z * p.xy * q.y, taper * q.y);
+  // Transform the surface normal with the same deformation as the shape.
+  float t = saturate((point.x + 0.27f) / 0.68f);
+  gradient.yz *= 1.f + 0.72f * bend.x;
+  gradient.x -= dot(gradient.xy,bend) * (6.f * t * (1 - t) / 0.68f);
   return float4(gradient, (length(q) - 0.176f) * 0.78f);
 }
 
 // Intersect only rays crossing the small region occupied by the suspended
 // piece. The glass, the water and the piece each have their own normal.
-static float4 playGem(float3 water, float3 innerPoint, float2 view, float phase, float3 transmitted,
-                      float footprint, thread float &shadow, thread float &white) {
+static float4 playJelly(float3 water, float3 innerPoint, float2 view, float phase, float3 transmitted,
+                        float2 bend, float seed, float footprint, thread float &shadow, thread float &white) {
   float3 front = normalize(float3(-0.15f + view.x * 0.36f - (1 - phase) * 0.56f,
                                  -0.11f + 0.28f * view.y, 1.f));
   float3 u = normalize(float3(front.z, 0, -front.x));
   float3 v = cross(front, u);
-  // Hold the pearl behind the equator. Its position inside the ball is
-  // fixed. Moving the eye shifts it through the curved glass and water.
+  // The base rests behind the equator. Moving the eye shifts it through
+  // the curved glass and water.
   float3 start = innerPoint - float3(-0.029f, -0.019f, -0.12f);
   float3 origin = float3(dot(start,u), dot(start,v), dot(start,front)) / 0.79f;
   float3 ray = float3(dot(water,u), dot(water,v), dot(water,front));
   float slope = max(0.12f, -ray.z);
   float3 plane = origin + ray * (origin.z / slope);
-  float contact = playProfile(plane.xy - float2(0.066f,0.13f) + view * 0.074f).z - 0.176f;
+  float contact = playProfile(playRestPoint(plane,bend).xy - float2(0.066f,0.13f) + view * 0.074f).z - 0.176f;
   shadow = 0.34f * (1 - smoothstep(-0.12f, 0.18f, contact));
   float3 p = origin + ray * max(0.f, (origin.z - 0.21f) / slope);
   float4 nearest = float4(0, 0, 1, 1);
+  float3 surface = p;
   for (int j = 0; j < 12; ++j) {
-    float4 hit = playSolid(p);
-    if (hit.w < nearest.w) nearest = hit;
+    float4 hit = playSolid(p, bend);
+    if (hit.w < nearest.w) {
+      nearest = hit;
+      surface = p;
+    }
     if (hit.w < 0.001f || hit.w > 0.48f || p.z < -0.21f - footprint) break;
     p += ray * hit.w;
   }
@@ -248,22 +266,34 @@ static float4 playGem(float3 water, float3 innerPoint, float2 view, float phase,
   float3 key = normalize(float3(-0.52f, -0.68f, 0.56f) + float3(view * 0.19f, 0));
   float3 reflection = reflect(water, normal);
   float facing = saturate(-dot(water, normal));
-  float flank = 1 - facing * facing;
-  float diffuse = saturate(0.45f + 0.55f * dot(key, normal));
-  float highlight = powr(saturate(dot(reflection, key)), 12.f);
-  float bounce = powr(saturate(dot(reflection, normalize(float3(0.42f,0.88f,0.23f)))), 10.f) *
-                 gauss(plane.x + 0.078f, 0.166f);
-  // Milk glass scatters the window light through its volume. Only a small
-  // amount of film color survives through the thick center.
-  float3 opal = mix(float3(0.39f,0.34f,0.33f), float3(0.98f,0.917f,0.866f), diffuse);
-  float3 core = mix(float3(0.53f,0.59f,0.68f), opal, 0.34f);
-  float3 solid = mix(core, opal, 0.84f * smoothstep(0.f,0.88f,flank));
-  solid *= 0.71f + 0.29f * smoothstep(0.f,0.51f,facing);
-  solid = mix(solid, transmitted, 0.105f * facing * facing);
-  // Broad upper shoulder and a narrower transmitted, amber glint below.
-  solid += 0.20f * highlight + float3(0.57f,0.31f,0.065f) * bounce;
-  solid += float3(0.09f,0.10f,0.13f) * gauss(reflection.y + 0.56f,0.17f) * saturate(reflection.x);
-  white = 0.25f * highlight * highlight + 0.10f * bounce;
+  // Look a little way into the gel along the refracted ray. The milk at
+  // the front and the blue pocket behind it shift relative to one another.
+  float3 inside = refract(ray, normalize(nearest.xyz), 1.333f / 1.43f);
+  float3 near = playRestPoint(surface + inside * (0.065f * facing), bend);
+  float3 far = playRestPoint(surface + inside * (0.23f * facing), bend);
+  float2 cloud = far.xy + 0.4f * bend;
+  float ripple = sin(11.f * cloud.x + 5.f * cloud.y + seed);
+  cloud.y += 0.022f * ripple + 0.013f * cos(16.f * cloud.y + 0.7f * seed);
+  cloud.x += 0.037f * sin(21.f * cloud.y - 0.67f * seed);
+  float blue = spot(cloud - float2(0.17f,0.002f), float2(0.285f,0.158f));
+  float warm = spot(cloud - float2(-0.035f,0.334f), float2(0.34f,0.109f));
+  float fold = near.y + 0.56f * near.x + 0.039f * sin(13.f * near.x - seed);
+  float plume = gauss(fold - 0.018f,0.053f) * gauss(near.x + 0.14f,0.172f);
+  float density = smoothstep(0.38f,0.965f,facing);
+  float3 milk = mix(float3(0.91f,0.893f,0.866f), float3(0.40f,0.766f,0.99f), blue);
+  milk = mix(milk, float3(1.f,0.76f,0.44f), warm * 0.91f);
+  milk = mix(milk, float3(1.f,0.989f,0.964f), plume * 0.74f);
+
+  // A wet, translucent meniscus around the dense center. Keep the key
+  // broad so the color stays soft as the shape flexes in front of it.
+  float diffuse = saturate(0.46f + 0.54f * dot(key,normal));
+  float glimmer = powr(saturate(dot(reflection,key)), 4.f);
+  float3 edge = mix(transmitted, milk, 0.53f + 0.22f * diffuse);
+  float3 solid = mix(edge, milk * (0.88f + 0.12f * diffuse), density);
+  float skim = gauss(facing - 0.47f,0.092f) * (0.28f + 0.72f * diffuse);
+  solid += 0.188f * glimmer + 0.55f * powr(1 - facing, 3.f) + 0.14f * skim;
+  solid += float3(0.33f,0.14f,0.027f) * warm;
+  white = 0.045f * density * (1 - 0.65f * blue) + 0.095f * glimmer + 0.043f * plume;
   return float4(solid, coverage);
 }
 
@@ -652,7 +682,7 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
         float glint = edge * (0.13f + 0.78f * top + 0.76f * bottom);
         float rim = filament(border + 1.05f, 0.21f, sphereAA) * (top + bottom);
         // The far wall returns a compressed image of the bright card lip.
-        // It bends around the pearl, which occludes it at the next layer.
+        // It bends around the play piece, which occludes it at the next layer.
         float2 returnPoint = card.playLens.xy - (hit * 0.73f + float2(0.31f,0.02f)) * r;
         float lip = cardDistance(returnPoint - size * 0.5f, size * 0.5f, radius);
         float lipAA = max(footprint * 0.54f, 0.15f);
@@ -667,20 +697,22 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
         body = mix(body, silver, saturate(glint + fresnel * (0.13f + 0.24f * top)));
         float visible = smoothstep(0.14f,0.58f,phase);
         // The lower inner wall reflects a foreshortened, inverted image of
-        // the pearl. Its light sinks into the caustic as the ball turns.
+        // the gel. Its light sinks into the caustic as the ball turns.
         if (horizon > 0.5f && abs(q.x) < 0.5f) {
           float2 ghost = float2(q.x - 0.033f, 0.752f - horizon) / float2(0.62f,0.205f);
-          float soft = 1 - smoothstep(-0.12f,0.37f,playProfile(ghost).z);
+          float2 reflected = playRestPoint(float3(ghost,0), card.playBend).xy;
+          float soft = 1 - smoothstep(-0.12f,0.37f,playProfile(reflected).z);
           body += sunlight * (0.18f * visible * soft * gauss(ghost.x,0.41f));
         }
         float mask = 0, gain = 0;
         if (dist < 0.78f * r && phase > 0.14f) {
           float cast = 0;
-          float4 gem = playGem(water, innerPoint, parallax - tilt, phase, body, pixel / r, cast, gain);
-          mask = gem.a * visible;
-          body = mix(body * (1 - cast * visible), gem.rgb, mask);
+          float4 gel = playJelly(water, innerPoint, parallax - tilt, phase, body,
+                                 card.playBend, card.developing.y, pixel / r, cast, gain);
+          mask = gel.a * visible;
+          body = mix(body * (1 - cast * visible), gel.rgb, mask);
         }
-        // Carry the soft edge of the window across the front of the pearl.
+        // Carry the soft edge of the window across the front of the gel.
         // Project in reflected directions on the sphere, independent of the
         // transmitted ray that found the solid. The two slide past each other.
         float2 sky = reflection.xy - 0.82f * drift - 0.15f * sweep;

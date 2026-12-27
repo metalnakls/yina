@@ -44,6 +44,7 @@ final class ShowCarouselRenderer {
     var sweeping = false
     var compression: Float = 0
     var developing = SIMD4<Float>(0, 0, 1, 0)
+    var playBend = SIMD2<Float>.zero
   }
 
   private struct Uniforms {
@@ -61,6 +62,7 @@ final class ShowCarouselRenderer {
     let rightGlass: SIMD4<Float>
     let playLens: SIMD4<Float>
     let developing: SIMD4<Float>
+    let playBend: SIMD2<Float>
   }
 
   let device: MTLDevice
@@ -436,7 +438,7 @@ final class ShowCarouselRenderer {
         leftGlass: previous.glass.left + (image.glass.left - previous.glass.left) * draw.blend,
         rightGlass: previous.glass.right + (image.glass.right - previous.glass.right) * draw.blend,
         playLens: sphere,
-        developing: draw.developing)
+        developing: draw.developing, playBend: draw.playBend)
       encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
       encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
       encoder.setFragmentTexture(image.texture, index: 0)

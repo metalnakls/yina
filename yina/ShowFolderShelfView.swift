@@ -43,8 +43,12 @@ final class ShowFolderCardView: NSButton {
   fileprivate var stoppedDeveloping: Double?
   fileprivate private(set) var play: Float = 0
   private var playVelocity: Float = 0
+  private var playCenter: SIMD2<Float>?
+  private var playSpring = ShowCardSpring()
   private var press: Float = 0
-  fileprivate var playMoving: Bool { !isHidden && (playVelocity != 0 || (press > 0 && press < 1)) }
+  fileprivate var playMoving: Bool {
+    !isHidden && (playVelocity != 0 || playSpring.moving || (press > 0 && press < 1))
+  }
   private var shelf: ShowFolderShelfView? { superview as? ShowFolderShelfView }
 
   init(show: ShowFolder, target: AnyObject, openAction: Selector, dismissAction: Selector) {
@@ -141,6 +145,25 @@ final class ShowFolderCardView: NSButton {
     }
   }
 
+  /// The play piece follows the sphere's actual path, including reversals.
+  /// Ignore the slow ambient orbit so the triangle can settle completely.
+  private func playBend(for pose: ShowCardPose, elapsed: Double, reduced: Bool) -> SIMD2<Float> {
+    guard play > 0, !reduced else {
+      playCenter = nil
+      playSpring = ShowCardSpring()
+      return .zero
+    }
+    let lens = pose.playLens(play)
+    let point = pose.project(SIMD2(lens.x, lens.y) - pose.metrics.halfSize)
+    let center = SIMD2(Float(point.x), Float(point.y))
+    defer { playCenter = center }
+    guard let previous = playCenter, elapsed > 0 else { return .zero }
+    let velocity = (center - previous) / (Float(elapsed) * max(0.3, pose.scale))
+    let movement = velocity * max(0, 1 - 8 / max(1, simd_length(velocity)))
+    playSpring.advance(by: elapsed, dragVelocity: movement, index: pose.index, grabbed: false)
+    return playSpring.offset * 0.006
+  }
+
   func draw(pose: ShowCardPose, time: Double, elapsed: Double, hovered: Bool,
             reduced: Bool) -> ShowCarouselRenderer.Draw? {
     guard let labels else { return nil }
@@ -177,7 +200,8 @@ final class ShowFolderCardView: NSButton {
     return ShowCarouselRenderer.Draw(pose: pose, labels: labels, image: frameImage,
       previous: previous, blend: t * t * (3 - 2 * t), progress: tip, play: play,
       light: sample.light, sweeping: sweeping, compression: press,
-      developing: SIMD4(flow, phase, reveal, stoppedDeveloping == nil ? 1 : 0))
+      developing: SIMD4(flow, phase, reveal, stoppedDeveloping == nil ? 1 : 0),
+      playBend: playBend(for: pose, elapsed: elapsed, reduced: reduced))
   }
 
   override var mouseDownCanMoveWindow: Bool { false }
