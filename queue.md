@@ -6,7 +6,6 @@
 
 ## Queue
 - 2026-12-27 — Trace launch to the first presented video frame
-- 2026-12-27 — Restore clear play glass and shorten its exit
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -52,3 +51,4 @@
 - 2026-12-27 — Install the approved Welcome and player changes once yina is closed.
 - 2026-12-27 — Skip unused launch diagnostics and remeasure the signed local build.
 - 2026-12-27 — Open the four-card preview with replayable artwork loading.
+- 2026-12-27 — Restore clear play glass and shorten its exit

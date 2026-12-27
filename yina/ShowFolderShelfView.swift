@@ -155,7 +155,7 @@ final class ShowFolderCardView: NSButton {
     } else if play != target || playVelocity != 0 {
       // Integrate the spring analytically to preserve velocity if the pointer reverses.
       let duration = (hovered ? shelf?.appearDuration : shelf?.disappearDuration) ?? 0.25
-      let dt = Float(elapsed), damping = Float((hovered ? 2.65 : 4.9) / duration)
+      let dt = Float(elapsed), damping = Float((hovered ? 2.65 : 5.9) / duration)
       let omega = damping * (hovered ? 0.88 : 0.68)
       let x = play - target, falloff = exp(-damping * dt)
       let c = cos(omega * dt), s = sin(omega * dt) / omega
