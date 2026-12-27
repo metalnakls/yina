@@ -1,14 +1,12 @@
 # yina
 
 ## Ideas
+- 2026-12-27 — Check whether quitting during playback outside the launch test reaches the termination timeout. Quitting from Welcome completed in 211 ms. · owner: metalnakls
 
 
 ## Queue
-- 2026-12-27 — Make the fullscreen player title bar transparent if possible or black, keeping the filename and window controls. · owner: metalnakls
 - 2026-12-27 — Fix the card fading to black and back during fullscreen entry. Keep the picture visible through the handoff. · owner: metalnakls
 - 2026-12-27 — Profile time to the first presented Welcome card separately from window sizing and cache writes.
-- 2026-12-27 — Blur all visible Welcome cards together when quitting from the intro. Bring them into focus together when the intro appears. · owner: metalnakls
-- 2026-12-27 — Measure the delay before Swift main on the first launch after signing. Separate macOS validation and library loading from player startup. · owner: metalnakls
 - 2026-12-27 — Investigate occasional missed presentations at 120 Hz with the desktop backdrop and projected cards. · owner: metalnakls
 
 ## Completed
@@ -120,4 +118,7 @@
 - 2026-12-27 — Place text above reflections with a fine contact shadow and a broader shadow on bright surfaces. · owner: metalnakls
 - 2026-12-27 — Add frost, aurora, ink, silk, projector light and a prism as moving loading scenes with individual reveals. · owner: metalnakls
 - 2026-12-27 — Shuffle the loading scenes across all visible cards without repeating a scene while they load. · owner: metalnakls
-- 2026-12-27 — Install the local signed yina 12 build with the new card shaders, type and playback handoff after the live checks. · owner: metalnakls
+- 2026-12-27 — Install the local signed yina 12 build with the new card shaders, type and playback handoff. Verify the signature, playback preflight and backup. · owner: metalnakls
+- 2026-12-27 — Make the fullscreen player title bar transparent if possible or black, keeping the filename and window controls. · owner: metalnakls
+- 2026-12-27 — Blur all visible Welcome cards together when quitting from the intro. Bring them into focus together when the intro appears. · owner: metalnakls
+- 2026-12-27 — Measure the delay before Swift main on the first launch after signing. Separate macOS validation and library loading from player startup. · owner: metalnakls
