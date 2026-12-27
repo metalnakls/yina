@@ -1,10 +1,10 @@
 # yina
 
 ## Ideas
-- 2026-12-27 — Check quit during playback outside a main-queue test callback. Only the in-process quit reached the timeout. A separate quit request after close completed normally. · owner: metalnakls
 
 
 ## Queue
+- 2026-12-27 — Check quit during playback outside a main-queue test callback. Only the in-process quit reached the timeout. A separate quit request after close completed normally. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
