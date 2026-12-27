@@ -11,6 +11,7 @@
 
 ## Queue
 - 2026-12-27 — Keep the play sphere intact on exit and loosen short, quick Welcome drags. · owner: metalnakls
+- 2026-12-27 — Compare type for the show and episode titles on actual Welcome cards. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
