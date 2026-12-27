@@ -1,0 +1,91 @@
+{
+  "features": [
+    "refractivity"
+  ],
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.98039,0.95294,0.91765,1.00000",
+      "srgb:0.90196,0.83922,0.79608,1.00000"
+    ]
+  },
+  "groups": [
+    {
+      "name": "Turn",
+      "layers": [
+        {
+          "name": "Turn",
+          "image-name": "Turn.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.85,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.48
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.28
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.6
+      }
+    },
+    {
+      "name": "Spine",
+      "layers": [
+        {
+          "name": "Spine",
+          "image-name": "Spine.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.86,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.49
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.33
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.6
+      }
+    },
+    {
+      "name": "Return",
+      "layers": [
+        {
+          "name": "Return",
+          "image-name": "Return.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.96,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.35
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.32
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.35
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

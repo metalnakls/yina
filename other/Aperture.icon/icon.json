@@ -1,0 +1,166 @@
+{
+  "features": [
+    "refractivity"
+  ],
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.07059,0.09412,0.19216,1.00000",
+      "srgb:0.03137,0.03529,0.10196,1.00000"
+    ]
+  },
+  "groups": [
+    {
+      "name": "Blade 6",
+      "layers": [
+        {
+          "name": "Blade 6",
+          "image-name": "Blade 6.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.91,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.24
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.2
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.46
+      }
+    },
+    {
+      "name": "Blade 5",
+      "layers": [
+        {
+          "name": "Blade 5",
+          "image-name": "Blade 5.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.91,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.24
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.2
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.46
+      }
+    },
+    {
+      "name": "Blade 4",
+      "layers": [
+        {
+          "name": "Blade 4",
+          "image-name": "Blade 4.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.91,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.24
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.2
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.46
+      }
+    },
+    {
+      "name": "Blade 3",
+      "layers": [
+        {
+          "name": "Blade 3",
+          "image-name": "Blade 3.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.91,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.24
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.2
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.46
+      }
+    },
+    {
+      "name": "Blade 2",
+      "layers": [
+        {
+          "name": "Blade 2",
+          "image-name": "Blade 2.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.91,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.24
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.2
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.46
+      }
+    },
+    {
+      "name": "Blade 1",
+      "layers": [
+        {
+          "name": "Blade 1",
+          "image-name": "Blade 1.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.91,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.24
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.2
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.46
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

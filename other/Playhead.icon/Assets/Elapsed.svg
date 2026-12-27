@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tint" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0.0000" stop-color="#0c76ff"/>
+      <stop offset="0.5000" stop-color="#00dafa"/>
+      <stop offset="1.0000" stop-color="#b5ffef"/>
+    </linearGradient>
+  </defs>
+  <g fill="url(#tint)">    <rect x="-80" y="477" width="742" height="70" rx="35"/></g>
+</svg>

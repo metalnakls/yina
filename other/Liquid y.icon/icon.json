@@ -1,0 +1,91 @@
+{
+  "features": [
+    "refractivity"
+  ],
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.98824,0.97255,0.96078,1.00000",
+      "srgb:0.87059,0.86667,0.95686,1.00000"
+    ]
+  },
+  "groups": [
+    {
+      "name": "Right",
+      "layers": [
+        {
+          "name": "Right",
+          "image-name": "Right.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.92,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.22
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.25
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.58
+      }
+    },
+    {
+      "name": "Left",
+      "layers": [
+        {
+          "name": "Left",
+          "image-name": "Left.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.88,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.65
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.26
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.58
+      }
+    },
+    {
+      "name": "Tail",
+      "layers": [
+        {
+          "name": "Tail",
+          "image-name": "Tail.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.94,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.63
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.32
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.56
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

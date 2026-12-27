@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tint" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0.0000" stop-color="#28c88d"/>
+      <stop offset="1.0000" stop-color="#9ff7bd"/>
+    </linearGradient>
+  </defs>
+  <g fill="url(#tint)">    <g transform="rotate(240 512 512)"><path d="M396 311 L396 518 L242 876 A453 453 0 0 1 64 445Z"/></g></g>
+</svg>

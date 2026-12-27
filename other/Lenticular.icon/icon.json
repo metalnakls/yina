@@ -1,0 +1,291 @@
+{
+  "features": [
+    "refractivity"
+  ],
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.93333,0.95686,0.99608,1.00000",
+      "srgb:0.68627,0.74510,0.86275,1.00000"
+    ]
+  },
+  "groups": [
+    {
+      "name": "Flute 10",
+      "layers": [
+        {
+          "name": "Flute 10",
+          "image-name": "Flute 10.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.36,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.53
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.09
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.78
+      }
+    },
+    {
+      "name": "Flute 9",
+      "layers": [
+        {
+          "name": "Flute 9",
+          "image-name": "Flute 9.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.36,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.53
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.09
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.78
+      }
+    },
+    {
+      "name": "Flute 8",
+      "layers": [
+        {
+          "name": "Flute 8",
+          "image-name": "Flute 8.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.36,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.53
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.09
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.78
+      }
+    },
+    {
+      "name": "Flute 7",
+      "layers": [
+        {
+          "name": "Flute 7",
+          "image-name": "Flute 7.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.36,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.53
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.09
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.78
+      }
+    },
+    {
+      "name": "Flute 6",
+      "layers": [
+        {
+          "name": "Flute 6",
+          "image-name": "Flute 6.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.36,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.53
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.09
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.78
+      }
+    },
+    {
+      "name": "Flute 5",
+      "layers": [
+        {
+          "name": "Flute 5",
+          "image-name": "Flute 5.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.36,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.53
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.09
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.78
+      }
+    },
+    {
+      "name": "Flute 4",
+      "layers": [
+        {
+          "name": "Flute 4",
+          "image-name": "Flute 4.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.36,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.53
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.09
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.78
+      }
+    },
+    {
+      "name": "Flute 3",
+      "layers": [
+        {
+          "name": "Flute 3",
+          "image-name": "Flute 3.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.36,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.53
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.09
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.78
+      }
+    },
+    {
+      "name": "Flute 2",
+      "layers": [
+        {
+          "name": "Flute 2",
+          "image-name": "Flute 2.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.36,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.53
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.09
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.78
+      }
+    },
+    {
+      "name": "Flute 1",
+      "layers": [
+        {
+          "name": "Flute 1",
+          "image-name": "Flute 1.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.36,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.53
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.09
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.78
+      }
+    },
+    {
+      "name": "Spectrum",
+      "layers": [
+        {
+          "name": "Spectrum",
+          "image-name": "Spectrum.svg",
+          "glass": false
+        }
+      ],
+      "opacity": 1,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": false,
+        "depth": 0.52,
+        "strength": 0
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.42
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

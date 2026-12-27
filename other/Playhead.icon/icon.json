@@ -1,0 +1,166 @@
+{
+  "features": [
+    "refractivity"
+  ],
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.09412,0.14118,0.18824,1.00000",
+      "srgb:0.02745,0.05098,0.09804,1.00000"
+    ]
+  },
+  "groups": [
+    {
+      "name": "Window",
+      "layers": [
+        {
+          "name": "Window",
+          "image-name": "Window.svg",
+          "glass": false
+        }
+      ],
+      "opacity": 0.65,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": false,
+        "depth": 0.52,
+        "strength": 0
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    },
+    {
+      "name": "Bounce",
+      "layers": [
+        {
+          "name": "Bounce",
+          "image-name": "Bounce.svg",
+          "glass": false
+        }
+      ],
+      "opacity": 0.72,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": false,
+        "depth": 0.52,
+        "strength": 0
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.22
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    },
+    {
+      "name": "Sphere",
+      "layers": [
+        {
+          "name": "Sphere",
+          "image-name": "Sphere.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.84,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.97
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.43
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.83
+      }
+    },
+    {
+      "name": "Elapsed",
+      "layers": [
+        {
+          "name": "Elapsed",
+          "image-name": "Elapsed.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 1,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.35
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.98
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.25
+      }
+    },
+    {
+      "name": "Rail",
+      "layers": [
+        {
+          "name": "Rail",
+          "image-name": "Rail.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.95,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.18
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.06
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.3
+      }
+    },
+    {
+      "name": "Recess",
+      "layers": [
+        {
+          "name": "Recess",
+          "image-name": "Recess.svg",
+          "glass": false
+        }
+      ],
+      "opacity": 1,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": false,
+        "depth": 0.52,
+        "strength": 0
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.01
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

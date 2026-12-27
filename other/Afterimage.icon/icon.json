@@ -1,0 +1,141 @@
+{
+  "features": [
+    "refractivity"
+  ],
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.08235,0.06667,0.15686,1.00000",
+      "srgb:0.12941,0.07843,0.25882,1.00000"
+    ]
+  },
+  "groups": [
+    {
+      "name": "Exposure 5",
+      "layers": [
+        {
+          "name": "Exposure 5",
+          "image-name": "Exposure 5.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.98,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.32
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.32
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.48
+      }
+    },
+    {
+      "name": "Exposure 4",
+      "layers": [
+        {
+          "name": "Exposure 4",
+          "image-name": "Exposure 4.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.905,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.32
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.32
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.48
+      }
+    },
+    {
+      "name": "Exposure 3",
+      "layers": [
+        {
+          "name": "Exposure 3",
+          "image-name": "Exposure 3.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.8300000000000001,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.32
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.32
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.48
+      }
+    },
+    {
+      "name": "Exposure 2",
+      "layers": [
+        {
+          "name": "Exposure 2",
+          "image-name": "Exposure 2.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.755,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.32
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.32
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.48
+      }
+    },
+    {
+      "name": "Exposure 1",
+      "layers": [
+        {
+          "name": "Exposure 1",
+          "image-name": "Exposure 1.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.68,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.52,
+        "strength": 0.32
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.32
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.48
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}
