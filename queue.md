@@ -127,3 +127,4 @@
 - 2026-12-27 — Verify quit during offscreen playback. The menu and macOS quit saved progress and exited in under 230 ms. Moving the test callback to the run loop cleared its ten-second timeout. · owner: metalnakls
 - 2026-12-27 — Explore twelve icon studies spanning welcome cards, background treatments and playback symbols · owner: metalnakls
 - 2026-12-27 — Compare four icon directions outside the glass card design · owner: metalnakls
+- 2026-12-27 — Explore twelve more yina icon concepts around motion, cinema and playback · owner: metalnakls
