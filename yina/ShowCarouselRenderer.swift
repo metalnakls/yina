@@ -66,6 +66,7 @@ final class ShowCarouselRenderer {
   let device: MTLDevice
   private let queue: MTLCommandQueue
   private let pipeline: MTLRenderPipelineState
+  private let shadowPipeline: MTLRenderPipelineState
   private let blurPipeline: MTLRenderPipelineState
   private let placeholder: Artwork
 
@@ -85,6 +86,9 @@ final class ShowCarouselRenderer {
     self.device = device
     self.queue = queue
     pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+    descriptor.vertexFunction = library.makeFunction(name: "groupShadowVertex")
+    descriptor.fragmentFunction = library.makeFunction(name: "groupShadowFragment")
+    shadowPipeline = try device.makeRenderPipelineState(descriptor: descriptor)
     descriptor.vertexFunction = library.makeFunction(name: "blurVertex")
     descriptor.fragmentFunction = library.makeFunction(name: "blurFragment")
     blurPipeline = try device.makeRenderPipelineState(descriptor: descriptor)
@@ -349,6 +353,39 @@ final class ShowCarouselRenderer {
     encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
   }
 
+  /// Cast one continuous shadow into the gaps. Fade a departing card's
+  /// contribution toward the group center before it leaves the draw list.
+  private func shadow(_ draws: [Draw], size: CGSize, in encoder: MTLRenderCommandEncoder) {
+    var center = SIMD2<Float>.zero
+    var weight: Float = 0, opacity: Float = 0
+    for draw in draws {
+      let p = draw.pose, c = p.projection.columns.2
+      center += SIMD2(c.x, c.y) * (p.alpha / c.z)
+      weight += p.alpha
+      opacity = max(opacity, p.alpha)
+    }
+    guard weight > 0, opacity > 0 else { return }
+    center /= weight
+    var low = center, high = center
+    for draw in draws {
+      let frame = draw.pose.frame
+      let amount = draw.pose.alpha / opacity
+      let a = SIMD2(Float(frame.minX), Float(frame.minY))
+      let b = SIMD2(Float(frame.maxX), Float(frame.maxY))
+      low = simd_min(low, center + (a - center) * amount)
+      high = simd_max(high, center + (b - center) * amount)
+    }
+    // Leave the soft perimeter inside the existing transparent window padding.
+    let view = SIMD2(Float(size.width), Float(size.height))
+    low = simd_max(.zero, low - SIMD2(26, 18))
+    high = simd_min(view, high + SIMD2(26, 42))
+    var bounds = SIMD4(low.x / view.x, low.y / view.y, high.x / view.x, high.y / view.y)
+    encoder.setRenderPipelineState(shadowPipeline)
+    encoder.setVertexBytes(&bounds, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+    encoder.setFragmentBytes(&opacity, length: MemoryLayout<Float>.size, index: 0)
+    encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+  }
+
   /// The caller presents the drawable only after every visible card has been
   /// encoded. No readback or GPU waits on the window's display link.
   func encode(_ draws: [Draw], size: CGSize, into target: MTLTexture,
@@ -432,6 +469,7 @@ final class ShowCarouselRenderer {
 
     // Fold the vertical blur into the normal back-to-front compositing pass.
     guard let final = encoder(buffer, target: target) else { return nil }
+    shadow(draws, size: size, in: final)
     for (index, draw) in draws.enumerated() {
       if let tile = tiles[index], let softened {
         blur(tile, source: softened, vertical: true, in: final)

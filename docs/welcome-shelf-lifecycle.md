@@ -10,6 +10,8 @@ Each card has a native button and a masked AppKit backdrop. The window server bl
 
 Front cards draw directly to the window. For each returning card, `ShowCarouselRenderer` draws the picture, labels, glass and reflections together into a separate region at display resolution. `ShowCarousel.metal` applies a horizontal Gaussian blur there and a vertical blur during back-to-front compositing. The radius follows depth. Transparent margins let the image soften past the rounded outline without mixing in a neighbor. The renderer reuses the two intermediate textures until the shelf hides or empties.
 
+`ShowCarouselRenderer` draws one soft shadow beneath the whole group in the final pass. Its bounds follow the projected faces and shrink as outer cards fade away. Each card keeps a short contact shadow. The reflection below its lower edge samples progressively softer levels of the artwork texture and fades toward both corners.
+
 Drag any card or the space between cards to move the window. A card click becomes a native window drag after three points. During the drag, the display link samples the pointer in screen coordinates. Each card follows the filtered velocity on a separate damped spring. The grabbed card stays closest to the pointer. The spring also drives a slight tilt and stretch in the projected plane. The window keeps its crop until the springs settle. The logical layout stays fixed as the window changes size.
 
 Run `python3 other/tests/welcome-scroll-anchor-smoke.py` to check drag response, rebound and carousel snapping at 60, 90 and 120 Hz.
@@ -20,7 +22,7 @@ When a card arrives or leaves, keep the last presented pose of each surviving id
 
 Hovering turns the card slightly left and brings a glass sphere from behind the lower corner. `ShowCardPose.playLens` supplies the center, radius and phase to both input and Metal. The sphere uses the playback controls’ fade preferences, with a quicker return spring on pointer exit. Hover and scroll velocity move short highlights around the rim. In Low Power Mode the shelf requests 15 Hz at rest and up to 60 Hz during interaction.
 
-The shader traces rays through water and glass to the movie image. Keep the image beyond the focal plane so detail survives in the center. The play triangle has a curved face and a rounded bevel. Only narrow reflections get an HDR boost. The shader skips this work outside the sphere.
+The shader traces rays through water and glass to the movie image. Keep the image beyond the focal plane so detail survives in the center. The play shape is a single rounded solid with a clear center and pearly shoulders. A curved window reflection crosses the outer sphere independently of the shape inside. The shader traces the solid only near the center of a visible sphere.
 
 Click anywhere on a visible card or its sphere to resume the episode or start the movie. Return opens the selected target, including during a snap. The projected rounded silhouette determines the hit area. A click stays with its original card through small hover movements. The **remove** item hides a show until its next play or dismisses a suggested movie and lowers the source’s ranking. Keep the card identity on both the button and menu item. Removing a card leaves media and playback history intact.
 
