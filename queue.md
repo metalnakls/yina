@@ -10,6 +10,7 @@
 - 2026-12-27 — Investigate occasional missed presentations at 120 Hz with the desktop backdrop and projected cards. · owner: metalnakls
 - 2026-12-27 — Revisit Welcome show and episode typography later. Keep the current fonts for now. The rounded and New York previews were declined. · owner: metalnakls
 - 2026-12-27 — Soften the constant hazy rim on Welcome cards. Let long edges fade, keep corner depth and preserve the moving highlight and progress light. · owner: metalnakls
+- 2026-12-27 — After the rim pass, preview parallax variants on the same cards. Compare current tilt, the early front-facing motion with separate picture and text, and a gentler blend. · owner: metalnakls
 
 ## Queue
 - 2026-12-27 — Install local yina 12 with quick-drag response and a full sphere fade on pointer exit. · owner: metalnakls
