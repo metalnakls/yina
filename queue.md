@@ -60,3 +60,4 @@
 - 2026-12-27 — Reuse compiled Metal shaders for the first video draw and compare cached launches. · owner: metalnakls
 - 2026-12-27 — Investigate lost video presentations during the initial animated window resize. · owner: metalnakls
 - 2026-12-27 — Show image concepts for the play control inside the glass sphere after startup work · owner: metalnakls
+- 2026-12-27 — Preview the play sphere with stronger refraction around a solid, rounded triangle that fades from pearl at the edges to clear glass in the center. · owner: metalnakls
