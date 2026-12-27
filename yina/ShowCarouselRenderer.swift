@@ -12,12 +12,45 @@ import simd
 /// Label masks and mipmaps are made on content changes, never on display ticks.
 final class ShowCarouselRenderer {
   static let surfaceFormat = MTLPixelFormat.rgba16Float
-  /// Colors on the two sides of a frame, in perceptual space. The fourth
-  /// component carries the strength of the reflected light in dark scenes.
+  /// Nine local swatches in texture order. The fourth component is the
+  /// amount of colored light that can reach this part of the glass.
   struct Glass {
-    var left = SIMD4<Float>(0.55, 0.72, 0.86, 0.7)
-    var right = SIMD4<Float>(0.73, 0.72, 0.88, 0.7)
-    var hasColor = false
+    var top = simd_float3x4()
+    var middle = simd_float3x4()
+    var bottom = simd_float3x4()
+
+    func toward(_ next: Glass, by t: Float) -> Glass {
+      if t >= 1 { return next }
+      return Glass(top: top + (next.top - top) * t,
+                   middle: middle + (next.middle - middle) * t,
+                   bottom: bottom + (next.bottom - bottom) * t)
+    }
+  }
+
+  private struct Swatch {
+    var light = SIMD3<Float>.zero
+    var weight: Float = 0
+    var luma: Float = 0
+    var count: Float = 0
+
+    mutating func sample(_ rgb: SIMD3<Float>, chroma: Float) {
+      let value = simd_dot(rgb, SIMD3(0.213, 0.715, 0.072))
+      let w = max(0, chroma - 0.024) * min(1, value * 10) * max(0, 1 - value * value)
+      light += rgb * (w * w / max(0.03, rgb.max()))
+      weight += w * w
+      luma += value
+      count += 1
+    }
+
+    var color: SIMD4<Float> {
+      guard weight > 0 else { return .zero }
+      let normalized = light / max(0.0001, light.max())
+      let chroma = 1 - normalized.min()
+      let darkness = 1 - min(1, max(0, (luma / count - 0.08) / 0.42))
+      let confidence = min(1, weight / count * 2400) * min(1, chroma * 3)
+      let hue = 1 - (1 - normalized) * (0.76 / max(0.25, chroma))
+      return SIMD4(hue, confidence * (0.17 + 0.83 * darkness * darkness))
+    }
   }
 
   struct Artwork {
@@ -32,6 +65,11 @@ final class ShowCarouselRenderer {
     let subtitleTop: Float
   }
 
+  // Raw values match the four exposures in developingFrame.
+  enum Exposure: UInt32, CaseIterable {
+    case filmEnd, projection, canopy, cobalt
+  }
+
   struct Draw {
     let pose: ShowCardPose
     let labels: Labels
@@ -44,8 +82,8 @@ final class ShowCarouselRenderer {
     var sweeping = false
     var compression: Float = 0
     var developing = SIMD4<Float>(0, 0, 1, 0)
+    var exposure: Exposure = .filmEnd
     var playBend = SIMD2<Float>.zero
-    var playPeak: Float = 0
   }
 
   private struct Uniforms {
@@ -59,12 +97,11 @@ final class ShowCarouselRenderer {
     let geometry: SIMD4<Float>
     let display: SIMD4<Float>
     let light: SIMD4<Float>
-    let leftGlass: SIMD4<Float>
-    let rightGlass: SIMD4<Float>
+    let glass: Glass
     let playLens: SIMD4<Float>
     let developing: SIMD4<Float>
     let playBend: SIMD2<Float>
-    let playPeak: Float
+    let exposure: UInt32
   }
 
   let device: MTLDevice
@@ -73,6 +110,7 @@ final class ShowCarouselRenderer {
   private let shadowPipeline: MTLRenderPipelineState
   private let blurPipeline: MTLRenderPipelineState
   private let placeholder: Artwork
+  private let grain: MTLTexture
 
   init?(source: URL, pixelFormat: MTLPixelFormat = ShowCarouselRenderer.surfaceFormat) throws {
     guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
@@ -96,15 +134,26 @@ final class ShowCarouselRenderer {
     descriptor.vertexFunction = library.makeFunction(name: "blurVertex")
     descriptor.fragmentFunction = library.makeFunction(name: "blurFragment")
     blurPipeline = try device.makeRenderPipelineState(descriptor: descriptor)
-    guard let image = Self.bitmap(width: 120, height: 64) else { return nil }
-    let colors = [CGColor(red: 0.58, green: 0.67, blue: 0.78, alpha: 1),
-                  CGColor(red: 0.28, green: 0.31, blue: 0.38, alpha: 1)]
-    if let gradient = CGGradient(colorsSpace: image.colorSpace, colors: colors as CFArray, locations: nil) {
-      image.drawRadialGradient(gradient, startCenter: CGPoint(x: 75, y: 40), startRadius: 0,
-                               endCenter: CGPoint(x: 75, y: 40), endRadius: 68, options: .drawsAfterEndLocation)
+    // A single 32 KiB texture supplies two independent fields to all
+    // developing cards. No per-frame allocation or extra rendering pass.
+    let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg8Unorm, width: 128, height: 128, mipmapped: false)
+    desc.storageMode = .shared
+    desc.usage = .shaderRead
+    guard let grain = device.makeTexture(descriptor: desc) else { return nil }
+    let row = desc.width * 2
+    var bytes = [UInt8](repeating: 0, count: row * desc.height)
+    bytes.withUnsafeMutableBytes { data in
+      guard let address = data.baseAddress else { return }
+      arc4random_buf(address, data.count)
+      grain.replace(region: MTLRegionMake2D(0, 0, desc.width, desc.height), mipmapLevel: 0,
+                    withBytes: address, bytesPerRow: row)
     }
+    self.grain = grain
+    guard let image = Self.bitmap(width: 1, height: 1) else { return nil }
+    image.setFillColor(gray: 0.52, alpha: 1)
+    image.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
     guard let fallback = Self.upload(image, queue: queue) else { return nil }
-    placeholder = Artwork(texture: fallback, accent: [0.58, 0.8, 1, 1])
+    placeholder = Artwork(texture: fallback, accent: [1, 0.96, 0.91, 1])
   }
 
   private static func bitmap(width: Int, height: Int, hdr: Bool = false) -> CGContext? {
@@ -125,13 +174,16 @@ final class ShowCarouselRenderer {
       (context.bitsPerComponent == 16 ? .rgba16Float : .rgba8Unorm)
     let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format,
       width: context.width, height: context.height, mipmapped: true)
-    desc.usage = .shaderRead
+    desc.usage = format == .rgba8Unorm ? [.shaderRead, .pixelFormatView] : .shaderRead
     desc.storageMode = .shared
     guard let bytes = context.data, let texture = queue.device.makeTexture(descriptor: desc),
           let buffer = queue.makeCommandBuffer(), let blit = buffer.makeBlitCommandEncoder() else { return nil }
     texture.replace(region: MTLRegionMake2D(0, 0, context.width, context.height), mipmapLevel: 0,
                     withBytes: bytes, bytesPerRow: context.bytesPerRow)
-    blit.generateMipmaps(for: texture)
+    // Average SDR light in linear space. Sampling the original view keeps
+    // the shader's perceptual RGB contract without a second image allocation.
+    let mip = format == .rgba8Unorm ? texture.makeTextureView(pixelFormat: .rgba8Unorm_srgb) : nil
+    blit.generateMipmaps(for: mip ?? texture)
     blit.endEncoding()
     buffer.commit()
     return texture
@@ -153,10 +205,15 @@ final class ShowCarouselRenderer {
 
     // Favor the colored midtones over black mattes and white highlights.
     var tint = SIMD3<Float>(repeating: 0.01)
-    var left = SIMD3<Float>.zero, right = SIMD3<Float>.zero
-    var count: Float = 0, luma: Float = 0, colorWeight: Float = 0
-    for y in stride(from: 10, to: bitmap.height, by: 20) {
-      for x in stride(from: 10, to: bitmap.width, by: 20) {
+    var grid = [Swatch](repeating: Swatch(), count: 9)
+    // Keep the outer fifth on each side independent of the center. Work
+    // from the bitmap we're uploading, including HDR and picture controls.
+    func region(_ i: Int, _ span: Int) -> Int {
+      i * 5 < span ? 0 : (i * 5 >= 4 * span ? 2 : 1)
+    }
+    for y in stride(from: 4, to: bitmap.height, by: 10) {
+      let base = 3 * region(y, bitmap.height)
+      for x in stride(from: 4, to: bitmap.width, by: 10) {
         let row = data.advanced(by: y * bitmap.bytesPerRow)
         let rgb: SIMD3<Float>
         if hdr {
@@ -169,34 +226,16 @@ final class ShowCarouselRenderer {
         }
         let chroma = rgb.max() - rgb.min()
         tint += rgb * (chroma * chroma + 0.002)
-        let value = simd_dot(rgb, SIMD3(0.213, 0.715, 0.072))
-        luma += value
-        count += 1
-        // Ignore mattes, clipped whites and compression noise. Give a
-        // small vivid light a voice even in an almost-black frame.
-        let weight = max(0, chroma - 0.024) * min(1, value * 10) * max(0, 1 - value * value)
-        let u = Float(x) / Float(bitmap.width)
-        let sample = (rgb / max(0.03, rgb.max())) * (weight * weight)
-        left += sample * (0.06 + (1 - u) * (1 - u))
-        right += sample * (0.06 + u * u)
-        colorWeight += weight * weight
+        grid[base + region(x, bitmap.width)].sample(rgb, chroma: chroma)
       }
     }
     tint /= tint.max()
     let contrast = max(0.45, 1 - tint.min())
     tint = 1 - (1 - tint) * (0.65 / contrast)
-    let darkness = 1 - min(1, max(0, (luma / max(1, count) - 0.08) / 0.42))
-    let strength = 0.18 + 0.82 * darkness * darkness
-    let confidence = min(1, colorWeight / max(1, count) * 3200)
-    func glass(_ side: SIMD3<Float>, fallback: SIMD3<Float>) -> SIMD4<Float> {
-      let color = side / max(0.0001, side.max())
-      let chroma = 1 - color.min()
-      let saturation = min(1, chroma * 3.5) * confidence
-      let hue = 1 - (1 - color) * (0.82 / max(0.25, chroma))
-      return SIMD4(fallback + (hue - fallback) * saturation, strength)
+    func row(_ i: Int) -> simd_float3x4 {
+      simd_float3x4(grid[i].color, grid[i + 1].color, grid[i + 2].color)
     }
-    let edges = Glass(left: glass(left, fallback: [0.53, 0.70, 0.90]),
-                      right: glass(right, fallback: [0.73, 0.72, 0.88]), hasColor: confidence > 0.15)
+    let edges = Glass(top: row(0), middle: row(3), bottom: row(6))
     return Artwork(texture: texture, accent: SIMD4(tint, 1), glass: edges)
   }
 
@@ -266,13 +305,13 @@ final class ShowCarouselRenderer {
                     withAttributes: [.font: subtitleFont, .foregroundColor: NSColor.white, .paragraphStyle: style])
     }
     let episode = caption.number as NSString
-    let episodeFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+    let episodeFont = NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .regular)
     var episodeWidth: CGFloat = 0
     if episode.length > 0 {
-      episodeWidth = min(contentWidth, ceil(episode.size(withAttributes: [.font: episodeFont]).width) + 16)
+      episodeWidth = min(contentWidth, ceil(episode.size(withAttributes: [.font: episodeFont]).width) + 12)
       style.alignment = .center
-      episode.draw(in: CGRect(x: size.width - min(15, inset) - episodeWidth + 7, y: size.height - 32,
-                              width: episodeWidth - 14, height: 14),
+      episode.draw(in: CGRect(x: size.width - min(16, inset) - episodeWidth + 5, y: size.height - 29.5,
+                              width: episodeWidth - 10, height: 12),
                    withAttributes: [.font: episodeFont, .foregroundColor: NSColor.white, .paragraphStyle: style])
     }
     guard let texture = Self.upload(bitmap, queue: queue) else { return nil }
@@ -423,7 +462,8 @@ final class ShowCarouselRenderer {
       let previous = draw.previous ?? placeholder
       var accent = previous.accent + (image.accent - previous.accent) * draw.blend
       accent.w = backdrop ? 1 : 0
-      var sphere = draw.play > 0 ? p.playLens(draw.play) : SIMD4<Float>.zero
+      let play = draw.play * p.playVisibility
+      var sphere = play > 0 ? p.playLens(play) : SIMD4<Float>.zero
       sphere.z *= 1 - 0.115 * draw.compression
       var uniforms = Uniforms(
         projection: p.projection,
@@ -437,15 +477,15 @@ final class ShowCarouselRenderer {
                        previous.texture.pixelFormat == .rgba16Float ? 1 : 0,
                        expandSDR && draw.image != nil ? 1 : 0),
         light: draw.light,
-        leftGlass: previous.glass.left + (image.glass.left - previous.glass.left) * draw.blend,
-        rightGlass: previous.glass.right + (image.glass.right - previous.glass.right) * draw.blend,
-        playLens: sphere,
-        developing: draw.developing, playBend: draw.playBend, playPeak: draw.playPeak)
+        glass: previous.glass.toward(image.glass, by: draw.blend),
+        playLens: sphere, developing: draw.developing, playBend: draw.playBend,
+        exposure: draw.exposure.rawValue)
       encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
       encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
       encoder.setFragmentTexture(image.texture, index: 0)
       encoder.setFragmentTexture(previous.texture, index: 1)
       encoder.setFragmentTexture(draw.labels.texture, index: 2)
+      encoder.setFragmentTexture(grain, index: 3)
       encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 

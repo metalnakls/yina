@@ -379,6 +379,13 @@ struct ShowCardPose {
                         orbit: origin.orbit * s + orbit * t)
   }
 
+  /// Both near cards in a quartet are in focus. Pull the lens behind
+  /// the face before the card enters the blur pass, even mid-hover.
+  var playVisibility: Float {
+    let t = min(1, max(0, (blur - 0.08) / 0.08))
+    return 1 - t * t * (3 - 2 * t)
+  }
+
   /// Follow the actual cubic corner from the underside to the right edge.
   /// The sphere gains depth, then settles partly in front of the picture.
   func playLens(_ amount: Float) -> SIMD4<Float> {
@@ -387,17 +394,18 @@ struct ShowCardPose {
     let angle = 1.54 - 1.07 * t + 0.23 * parallax.y - 0.14 * parallax.x + 0.16 * (light.x - 0.5)
     let radial = SIMD2(cos(angle), sin(angle))
     let distance = radius / pow(simd_dot(radial * radial, radial), Float(1) / 3)
-    // The back half of the orbit is hidden by the face. It rounds the
-    // silhouette at maximum separation, then comes forward over the film.
-    let arc = -17 + 10 * t + 28 * sin(.pi * t)
+    // The card's silhouette hides the sphere at rest. It rounds the edge
+    // at maximum separation, then settles in front of the picture.
+    let arc = -23 + 16 * t + 37 * sin(.pi * t)
     // Its own slow orbit continues after the spring settles.
     let center = metrics.halfSize * 2 - radius + radial * (distance + arc) + orbit * t
-    let r = min(26, metrics.halfSize.min() * 0.46) * (0.46 + t * 0.54)
+    let r = min(26, metrics.halfSize.min() * 0.46) * (0.76 + 0.24 * t)
     return SIMD4(center.x, center.y, r, t)
   }
 
   func containsPlay(_ point: CGPoint, amount: Float) -> Bool {
-    guard amount > 0.12, alpha > 0.2, blur < 4 else { return false }
+    let amount = amount * playVisibility
+    guard amount > 0.12, alpha > 0.2 else { return false }
     let lens = playLens(amount)
     let p = projection.inverse * SIMD3(Float(point.x), Float(point.y), 1)
     let delta = SIMD2(p.x, p.y) / p.z + metrics.halfSize - SIMD2(lens.x, lens.y)
