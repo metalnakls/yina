@@ -340,9 +340,19 @@ class InitialWindowController: NSWindowController {
 
       if !cachedCards.isEmpty {
         let early = ShowFolder.restoredCards(cachedCards, history: items(false), dismissals: dismissals)
+        // One-time migration for saved cards. The old episode may still
+        // supply a useful shape when history already points to a new one.
+        let hints = cachedCards.compactMap { show -> (String, ShowCardFraming)? in
+          let key = show.framingID
+          guard ShowCardFraming.saved[key] == nil,
+                let size = ThumbnailCache.cardDimensions(forName: WelcomeArtworkRequest.cacheName(for: show))
+            else { return nil }
+          return (key, ShowCardFraming(width: size.width, height: size.height))
+        }
         let entries = Dictionary(history.map { ($0.url, $0.detachedCopy()) }, uniquingKeysWith: { first, _ in first })
         DispatchQueue.main.async { [weak self] in
           guard let self, self.coordinator.isCurrent(generation) else { return }
+          for (key, frame) in hints where ShowCardFraming.saved[key] == nil { ShowCardFraming.saved[key] = frame }
           self.episodeHistory = entries
           self.publishShelf(early, generation: generation, validated: false)
         }
@@ -408,9 +418,7 @@ class InitialWindowController: NSWindowController {
     if combined.isEmpty { updateEmptyState() }
     guard needsArtwork else { return }
 
-    // Publish the stable shelf before doing any thumbnail I/O or image
-    // processing. The serial utility queue then fills these existing
-    // cards; it never changes their count or geometry.
+    // Publish before decoding any images or checking video metadata.
     let cachedArtwork = self.showFolderArtworkCache
     self.artworkQueue.async { [weak self] in
       self?.loadShowFolderArtwork(for: cards, generation: generation, cachedArtwork: cachedArtwork)
@@ -420,21 +428,22 @@ class InitialWindowController: NSWindowController {
   private func loadShowFolderArtwork(for cards: [ShowFolder], generation: Int,
                                      cachedArtwork: [URL: CachedShowArtwork]) {
     for show in cards {
-      if let position = cachedArtwork[show.resumeURL]?.position, abs(position - show.position) <= 1 {
+      if WelcomeArtworkRequest.isCurrent(cachedArtwork[show.resumeURL]?.position, for: show) {
         continue
       }
+      let known = ShowCardFraming.saved[show.framingID]
       let cacheKey = WelcomeArtworkRequest.cacheName(for: show)
       ThumbnailCache.importLegacyPreview(forName: cacheKey, forVideo: show.resumeURL)
       ThumbnailCache.importLegacyPreview(forName: show.thumbnailCacheName, forVideo: show.resumeURL)
 
       let savedFrame = ThumbnailCache.fileIsCached(forName: cacheKey, forVideo: show.resumeURL, allowUnavailableVideo: true)
         ? ThumbnailCache.readOneFrame(forName: cacheKey, nearest: show.position) : nil
-      let savedArtwork = savedFrame.flatMap { ShowFolderCardArtwork.make(from: $0.image) }
+      let savedArtwork = savedFrame.flatMap { ShowFolderCardArtwork.make(from: $0.image, known: known) }
         .flatMap { $0.isSuitableCachedArtwork ? $0 : nil }
       let fallback = savedArtwork == nil && cachedArtwork[show.resumeURL] == nil &&
         ThumbnailCache.fileIsCached(forName: show.thumbnailCacheName, forVideo: show.resumeURL, allowUnavailableVideo: true)
         ? ThumbnailCache.readOne(forName: show.thumbnailCacheName, nearest: show.position) : nil
-      let fallbackArtwork = fallback.flatMap(ShowFolderCardArtwork.make)
+      let fallbackArtwork = fallback.flatMap { ShowFolderCardArtwork.make(from: $0, known: known) }
         .flatMap { $0.isSuitableCachedArtwork ? $0 : nil }
       let artwork = savedArtwork ?? fallbackArtwork
       // A legacy SDR JPEG is still a useful first paint. Refresh it once
@@ -450,12 +459,13 @@ class InitialWindowController: NSWindowController {
         let diskDistance = savedPosition.map { abs($0 - show.position) }
         let currentDistance = currentPosition.map { abs($0 - show.position) }
         let diskIsCloser = current == nil || (diskDistance ?? .infinity) < (currentDistance ?? .infinity)
-        if current === captured, diskIsCloser, let artwork {
+        if current === captured, diskIsCloser, let artwork,
+           !artwork.isDark || self.showFolderArtworkCache[show.resumeURL]?.artwork.isDark != false {
           self.showFolderArtworkCache[show.resumeURL] = (savedPosition, artwork)
           self.showFolderShelf.setThumbnail(artwork, for: show)
         }
         let position = self.showFolderArtworkCache[show.resumeURL]?.position
-        if position.map({ abs($0 - show.position) <= 1 }) != true {
+        if !WelcomeArtworkRequest.isCurrent(position, for: show) {
           self.requestArtwork(for: show)
         }
       }
@@ -491,6 +501,12 @@ class InitialWindowController: NSWindowController {
       }) else { return }
       guard let artwork else {
         self.showFolderShelf.artworkUnavailable(for: show)
+        return
+      }
+      // Don't replace a usable picture of this exact episode with a fade
+      // to black. The resume position and progress light are independent.
+      if artwork.isDark, let prior = self.showFolderArtworkCache[show.resumeURL]?.artwork, !prior.isDark {
+        self.showFolderArtworkCache[show.resumeURL] = (show.position, prior)
         return
       }
       self.showFolderArtworkCache[show.resumeURL] = (show.position, artwork)
@@ -581,6 +597,7 @@ class InitialWindowController: NSWindowController {
   @objc private func dismissShowFolderCard(_ sender: NSMenuItem) {
     guard let identifier = sender.representedObject as? String,
           let show = showFolders.first(where: { $0.identityPath == identifier }) else { return }
+    ShowCardFraming.saved[show.framingID] = nil
     if show.isMovie {
       movieDiscovery.remove(show, visible: showFolders)
       displayShowFolders(showFolders.filter { !$0.isMovie || movieDiscovery.permits($0) })
@@ -714,6 +731,7 @@ private final class WelcomeFolderClassificationCache {
 /// saved-position card frame. It owns its controller until the delegate gives a
 /// terminal result; no thumbnail work occurs on the main actor.
 private final class WelcomeArtworkRequest: NSObject, FFmpegControllerDelegate {
+  private let known: ShowCardFraming?
   let id: UUID
   private let show: ShowFolder
   var isMovie: Bool { show.isMovie }
@@ -724,6 +742,7 @@ private final class WelcomeArtworkRequest: NSObject, FFmpegControllerDelegate {
   init(id: UUID, show: ShowFolder, completion: @escaping (ShowFolderCardArtwork?, FFThumbnail?) -> Void) {
     self.id = id
     self.show = show
+    known = ShowCardFraming.saved[show.framingID]
     self.completion = completion
     super.init()
     controller.delegate = self
@@ -732,6 +751,11 @@ private final class WelcomeArtworkRequest: NSObject, FFmpegControllerDelegate {
 
   static func cacheName(for show: ShowFolder) -> String {
     "welcome-artwork-960-\(show.thumbnailCacheName)"
+  }
+
+  static func isCurrent(_ position: Double?, for show: ShowFolder) -> Bool {
+    guard let position else { return false }
+    return abs(position - show.position) <= 1.0 / 24
   }
 
   func matches(_ show: ShowFolder) -> Bool {
@@ -755,7 +779,7 @@ private final class WelcomeArtworkRequest: NSObject, FFmpegControllerDelegate {
   func didGenerate(_ thumbnails: [FFThumbnail], forFile filename: String, succeeded: Bool) {
     let thumbnail = succeeded ? thumbnails.first : nil
     // Finish image preparation before handing immutable pixels to AppKit.
-    let artwork = thumbnail?.image.flatMap { ShowFolderCardArtwork.make(from: $0) }
+    let artwork = thumbnail?.image.flatMap { ShowFolderCardArtwork.make(from: $0, known: known) }
     DispatchQueue.main.async { [completion] in
       completion(artwork, thumbnail)
     }

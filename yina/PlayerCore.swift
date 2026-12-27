@@ -2765,6 +2765,7 @@ class PlayerCore: NSObject {
     let sharedPosition = info.videoPosition?.second
     let sharedDuration = info.videoDuration?.second
     if let url = sharedMedia, info.state.loaded, !info.justStartedFile, !transport.eof {
+      info.rememberCardPicture()
       WelcomeMovieDiscovery.recordPlayback(url: url, position: sharedPosition, duration: sharedDuration, completed: false)
     }
     // A stalled mpv read can outlive the application's termination timeout.
@@ -2810,13 +2811,14 @@ class PlayerCore: NSObject {
     mpv.asyncClient.flushLatest { [weak self] error in
       guard let self else { completion(); return }
       if error < 0 { self.log("Unable to flush playback settings (\(error))", level: .warning) }
-      self.mpv.getPropertiesAsync([MPVProperty.path, MPVProperty.timePos, MPVProperty.duration],
+      self.mpv.getPropertiesAsync([MPVProperty.path, MPVProperty.timePos, MPVProperty.duration] + ShowCardPicture.properties,
                                   forMedia: identity) { [weak self] values in
         guard let self, self.playbackCheckpoint.generation == checkpointGeneration,
               self.info.currentURL == sharedMedia, values[MPVProperty.path] != nil else {
           completion()
           return
         }
+        self.info.rememberCardPicture(values)
         let position = (values[MPVProperty.timePos] as? Double).flatMap {
           $0.isFinite && $0 >= 0 ? $0 : nil
         }

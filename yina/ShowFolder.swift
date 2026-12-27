@@ -4,6 +4,9 @@
 //
 
 import Cocoa
+import CoreImage
+import CryptoKit
+import simd
 
 struct ShowFolderHistoryItem {
   let url: URL
@@ -308,13 +311,226 @@ struct ShowFolderCardMetrics: Equatable {
   }
 }
 
+/// Only compact values and opaque IDs, never paths or picture data. Keep
+/// roughly one shelf's worth, independently of the timeline image cache.
+final class ShowCardMemory<Value: Codable & Equatable> {
+  private struct Entry: Codable {
+    let id: String
+    let value: Value
+  }
+
+  private let key: String
+  private let lock = NSLock()
+  private var entries: [Entry]
+
+  init(_ key: String) {
+    self.key = key
+    entries = AppEnvironment.defaults.data(forKey: key).flatMap {
+      try? PropertyListDecoder().decode([Entry].self, from: $0)
+    } ?? []
+  }
+
+  subscript(id: String) -> Value? {
+    get { lock.withLock { entries.first { $0.id == id }?.value } }
+    set {
+      lock.withLock {
+        guard entries.first(where: { $0.id == id })?.value != newValue else { return }
+        entries.removeAll { $0.id == id }
+        if let newValue { entries.insert(Entry(id: id, value: newValue), at: 0) }
+        if entries.count > 32 { entries.removeLast(entries.count - 32) }
+        AppEnvironment.defaults.set(try? PropertyListEncoder().encode(entries), forKey: key)
+      }
+    }
+  }
+
+  func clear() {
+    lock.withLock {
+      entries.removeAll()
+      AppEnvironment.defaults.removeObject(forKey: key)
+    }
+  }
+}
+
+extension ShowFolder {
+  var framingID: String {
+    movieIdentity ?? Data(SHA256.hash(data: Data(identityPath.utf8))).base64EncodedString()
+  }
+}
+
+/// Record the five mpv controls per episode. Keep cached pixels unadjusted
+/// so changing a control never compounds it.
+struct ShowCardPicture: Codable, Equatable {
+  static let saved = ShowCardMemory<Self>("YINAWelcomePictureV1")
+  static let properties = ["brightness", "contrast", "saturation", "gamma", "hue"]
+  var brightness = 0
+  var contrast = 0
+  var saturation = 0
+  var gamma = 0
+  var hue = 0
+
+  /// Older episodes and unopened movies have no playback snapshot yet.
+  static var configured: Self {
+    let defaults = AppEnvironment.defaults
+    guard defaults.bool(forKey: "enableAdvancedSettings"),
+          let options = defaults.array(forKey: "userOptions") as? [[String]] else { return Self() }
+    var controls: [String: Int] = [:]
+    for item in options where item.count == 2 && properties.contains(item[0]) {
+      guard let number = Double(item[1]), (-100...100).contains(number) else { continue }
+      controls[item[0]] = Int(number.rounded())
+    }
+    return Self(brightness: controls["brightness"] ?? 0, contrast: controls["contrast"] ?? 0,
+                saturation: controls["saturation"] ?? 0, gamma: controls["gamma"] ?? 0, hue: controls["hue"] ?? 0)
+  }
+
+  // Match gpu-next's signal-space correction before ColorSync decodes
+  // PQ/HLG. This context is created only for a non-neutral picture.
+  private static let context = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
+
+  func applying(to source: CGImage) -> CGImage {
+    guard self != Self(), let space = source.colorSpace, space.model == .rgb else { return source }
+    let hdr = space.isHDR() || source.contentHeadroom > 1 || source.bitmapInfo.contains(.floatComponents)
+    let rgb = CIImage(cgImage: source, options: [.colorSpace: NSNull()])
+    // Rotate normalized Cb/Cr as in mpv's equalizer. Reconstruct the
+    // original primaries before applying contrast, black lift and gamma.
+    let kr: Float = hdr ? 0.2627 : 0.2126, kb: Float = hdr ? 0.0593 : 0.0722
+    let kg = 1 - kr - kb
+    let luma = SIMD3(kr, kg, kb)
+    let cb = (SIMD3<Float>(0, 0, 1) - luma) / (2 * (1 - kb))
+    let cr = (SIMD3<Float>(1, 0, 0) - luma) / (2 * (1 - kr))
+    let angle = Float(hue) * .pi / 100
+    let c = cos(angle) * (1 + Float(saturation) / 100)
+    let s = sin(angle) * (1 + Float(saturation) / 100)
+    let r = luma + (cr * c - cb * s) * (2 * (1 - kr))
+    let b = luma + (cb * c + cr * s) * (2 * (1 - kb))
+    let g = (luma - r * kr - b * kb) / kg
+    func row(_ value: SIMD3<Float>) -> CIVector {
+      let v = value * (1 + Float(contrast) / 100)
+      return CIVector(x: CGFloat(v.x), y: CGFloat(v.y), z: CGFloat(v.z), w: 0)
+    }
+    let lift = CGFloat(brightness) / 100
+    var adjusted = rgb.applyingFilter("CIColorMatrix", parameters: [
+      "inputRVector": row(r), "inputGVector": row(g), "inputBVector": row(b),
+      "inputBiasVector": CIVector(x: lift, y: lift, z: lift, w: 0)
+    ])
+    if gamma != 0 {
+      adjusted = adjusted.applyingFilter("CIGammaAdjust", parameters: ["inputPower": pow(8, -Double(gamma) / 100)])
+    }
+    guard let result = Self.context.createCGImage(adjusted, from: rgb.extent,
+                                                  format: hdr ? .RGBAh : .RGBA8, colorSpace: space) else { return source }
+    if source.contentHeadroom > 1 {
+      return CGImageCreateCopyWithContentHeadroom(source.contentHeadroom, result) ?? result
+    }
+    return result
+  }
+}
+
+/// Insets are always measured on the original frame. A cropped image is
+/// never written back to the thumbnail cache or used to infer a second crop.
+struct ShowCardFraming: Codable, Equatable {
+  static let saved = ShowCardMemory<Self>("YINAWelcomeFramingV1")
+  let width: Int
+  let height: Int
+  var x = 0
+  var y = 0
+
+  var aspect: CGFloat { CGFloat(width - 2 * x) / CGFloat(height - 2 * y) }
+
+  /// Measure a bounded luminance plane once on the artwork worker. Look for
+  /// two matching black strips with a sustained, broad step into the picture.
+  /// A black sky, end credits or a single bright subtitle aren't enough.
+  static func measure(_ source: CGImage, known: Self?) -> (framing: Self, dark: Bool) {
+    var frame = Self(width: source.width, height: source.height)
+    let w = min(960, source.width), h = min(1024, source.height)
+    guard min(w, h) >= 48,
+          let plane = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue),
+          let bytes = plane.data?.assumingMemoryBound(to: UInt8.self) else { return (frame, false) }
+    defer { withExtendedLifetime(plane) {} }
+    plane.draw(source, in: CGRect(x: 0, y: 0, width: w, height: h))
+    let pitch = plane.bytesPerRow
+    var samples = 0, lit = 0, visible = 0
+    for row in stride(from: 1, to: h, by: max(1, h / 54)) {
+      for col in stride(from: 1, to: w, by: max(1, w / 96)) {
+        let luma = bytes[row * pitch + col]
+        samples += 1
+        if luma > 26 { lit += 1 }
+        if luma > 12 { visible += 1 }
+      }
+    }
+    let dark = lit * 100 < samples && visible * 20 < samples
+
+    func inset(length: Int, across: Int, step: Int, strideAcross: Int, previous: Int) -> Int {
+      let n = min(80, across - 2)
+      func line(_ i: Int) -> (black: Bool, picture: Bool) {
+        let start = bytes.advanced(by: i * step)
+        var sum = 0, bright = 0, detail = 0
+        for j in 0..<n {
+          let value = Int(start[((2 * j + 1) * across / (2 * n)) * strideAcross])
+          sum += value
+          if value > 18 { detail += 1 }
+          if value > 28 { bright += 1 }
+        }
+        return (sum <= 10 * n && detail <= n / 32, bright * 5 >= n * 2 && sum >= 24 * n)
+      }
+
+      func edge(reversed: Bool) -> Int {
+        func probe(_ i: Int) -> (black: Bool, picture: Bool) {
+          line(reversed ? length - 1 - i : i)
+        }
+        let limit = length / 3
+        var i = 0
+        while i < limit && probe(i).black { i += 1 }
+        // Only reuse a learned matte if the old area is still black. One
+        // row of tolerance accommodates scaling and compression at the seam.
+        if dark { return previous > 0 && i >= previous - 1 ? previous : 0 }
+        guard i >= max(3, length / 50), i < limit else { return 0 }
+        var strong = 0
+        for row in i..<(i + 5) where probe(row).picture { strong += 1 }
+        return strong >= 4 ? i : 0
+      }
+
+      if dark && previous == 0 { return 0 }
+      let a = edge(reversed: false)
+      guard a > 0 else { return 0 }
+      let b = edge(reversed: true)
+      guard b > 0, abs(a - b) <= max(1, length / 250) else { return 0 }
+      return min(a, b)
+    }
+
+    var oldX = 0, oldY = 0
+    if let old = known, old.width > 0, old.height > 0,
+       abs((Double(old.width) / Double(old.height)) / Double(frame.aspect) - 1) < 0.005 {
+      oldX = Int((Double(w) * Double(old.x) / Double(old.width)).rounded())
+      oldY = Int((Double(h) * Double(old.y) / Double(old.height)).rounded())
+    }
+    let x = inset(length: w, across: h, step: 1, strideAcross: pitch, previous: oldX)
+    let y = inset(length: h, across: w, step: pitch, strideAcross: 1, previous: oldY)
+    frame.x = (x * source.width + w / 2) / w
+    frame.y = (y * source.height + h / 2) / h
+    if !(0.42...2.8).contains(frame.aspect) {
+      frame.x = 0
+      frame.y = 0
+    }
+    return (frame, dark)
+  }
+}
+
 struct ShowFolderCardArtwork {
   let image: CGImage
+  let framing: ShowCardFraming
+  let isDark: Bool
 
-  static func make(from image: NSImage) -> ShowFolderCardArtwork? {
+  static func make(from image: NSImage, known: ShowCardFraming? = nil) -> ShowFolderCardArtwork? {
     var proposedRect = NSRect(origin: .zero, size: image.size)
     guard let source = image.cgImage(forProposedRect: &proposedRect, context: nil, hints: nil) else { return nil }
-    return ShowFolderCardArtwork(image: source)
+    let (frame, dark) = ShowCardFraming.measure(source, known: known)
+    var picture = source
+    if frame.x > 0 || frame.y > 0 {
+      let rect = CGRect(x: frame.x, y: frame.y, width: frame.width - 2 * frame.x, height: frame.height - 2 * frame.y)
+      guard let cropped = source.cropping(to: rect) else { return nil }
+      picture = cropped
+    }
+    return ShowFolderCardArtwork(image: picture, framing: frame, isDark: dark)
   }
 
   // Timeline previews must cover the card at Retina resolution. Dedicated
@@ -322,6 +538,6 @@ struct ShowFolderCardArtwork {
   // when an unusually wide aspect ratio leaves it shorter than the card.
   var isSuitableCachedArtwork: Bool {
     let size = ShowFolderCardMetrics(image: image).size
-    return image.width >= 960 || (image.width >= Int(size.width * 2) && image.height >= Int(size.height * 2))
+    return framing.width >= 960 || (image.width >= Int(size.width * 2) && image.height >= Int(size.height * 2))
   }
 }

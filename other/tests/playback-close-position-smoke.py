@@ -15,6 +15,7 @@ import Foundation
 enum WelcomeMovieDiscovery {
   static func recordPlayback(url: URL, position: Double?, duration: Double?, completed: Bool) {}
 }
+enum ShowCardPicture { static let properties = ["brightness", "contrast", "saturation", "gamma", "hue"] }
 struct VideoTime { var second: Double; init(second: Double) { self.second = second }; init(_ value: Double) { second = value } }
 struct Media: Equatable { let serial: Int }
 struct Checkpoint { var generation: UInt64 = 0 }
@@ -34,6 +35,8 @@ final class Info {
   var videoPosition: VideoTime? = VideoTime(second: 6), videoDuration: VideoTime? = VideoTime(second: 30)
   var justStartedFile = false
   var mpvMd5: String?
+  var picture: [String: Any] = [:]
+  func rememberCardPicture(_ values: [String: Any] = [:]) { picture = values }
   var cached: Double?
   func setCachedVideoDurationAndProgress(_ path: String, _ value: (duration: Double?, progress: Double?)) { cached = value.progress }
 }
@@ -73,10 +76,12 @@ test = r'''
   static func main() {
     let core = Core()
     var done = false
+    core.mpv.properties["contrast"] = 12
     core.savePlaybackPosition { done = true }
     core.transport.media = nil // stop invalidates UI transport before the engine replies
     core.mpv.asyncClient.flush?(0)
     core.mpv.reply()
+    precondition(core.info.picture["contrast"] as? Int == 12)
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
     precondition(done, "Final save must finish after its engine barrier")
     precondition(Preference.savedPosition == 18 && core.info.cached == 18,

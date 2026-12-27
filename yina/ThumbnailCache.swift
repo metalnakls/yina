@@ -167,7 +167,8 @@ class ThumbnailCache {
         CGImageDestinationAddImage(destination, cgImage, properties as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { return }
         imageData = data as Data
-      } else if let data = NSBitmapImageRep(cgImage: cgImage).representation(using: .jpeg, properties: imageProperties) {
+      } else if let data = NSBitmapImageRep(cgImage: cgImage).representation(
+        using: .jpeg, properties: cardArtwork ? [.compressionFactor: 0.93] : imageProperties) {
         imageData = data
       } else {
         log("Cannot encode thumbnail image.", level: .error)
@@ -188,6 +189,25 @@ class ThumbnailCache {
     } catch {
       log("Cannot write thumbnail cache: \(error.localizedDescription)", level: .error)
     }
+  }
+
+  /// Bootstrap an older shelf that predates saved framing. Read just the
+  /// local image header without decoding pixels or touching the movie URL.
+  static func cardDimensions(forName name: String) -> (width: Int, height: Int)? {
+    guard !name.contains("/"), let file = try? FileHandle(forReadingFrom: urlFor(name)) else { return nil }
+    defer { file.closeFile() }
+    let eof = file.seekToEndOfFile()
+    file.seek(toFileOffset: 0)
+    guard eof > UInt64(sizeofMetadata),
+          let v = file.read(type: CacheVersion.self), [2, version, cardVersion].contains(v) else { return nil }
+    file.seek(toFileOffset: UInt64(sizeofMetadata))
+    guard let header = readFrameHeader(from: file, version: v, eof: eof) else { return nil }
+    let data = file.readData(ofLength: min(header.dataLength, 64 * 1024))
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+          let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+          let width = properties[kCGImagePropertyPixelWidth] as? Int, width > 0,
+          let height = properties[kCGImagePropertyPixelHeight] as? Int, height > 0 else { return nil }
+    return (width, height)
   }
 
   /// Read a single preview from the cache without keeping the whole catalog.

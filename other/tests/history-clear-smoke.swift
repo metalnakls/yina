@@ -17,6 +17,8 @@ enum Utility {
 }
 final class PlaybackHistory: NSObject {
   let mpvMd5: String
+  var url: URL { URL(fileURLWithPath: mpvMd5) }
+  var originalURL: URL { url }
   init(url: URL, duration: Double, title: String?, mpvMd5: String) { self.mpvMd5 = mpvMd5 }
   func detachedCopy() -> PlaybackHistory { PlaybackHistory(url: URL(fileURLWithPath: mpvMd5), duration: 0, title: nil, mpvMd5: mpvMd5) }
   static func encodeArchive(_ entries: [PlaybackHistory]) throws -> Data {
@@ -27,6 +29,16 @@ final class PlaybackHistory: NSObject {
     return names.map { PlaybackHistory(url: URL(fileURLWithPath: $0), duration: 0, title: nil, mpvMd5: $0) }
   }
 }
+enum WelcomeMovieDiscovery {
+  static func forgetPlayback(_ urls: [URL]? = nil) {}
+}
+final class CardMemory {
+  var cleared = false
+  subscript(id: String) -> String? { get { nil } set {} }
+  func clear() { cleared = true }
+}
+enum ShowCardFraming { static let saved = CardMemory() }
+enum ShowCardPicture { static let saved = CardMemory() }
 enum Logger {
   enum Sub {}
   enum Level { case debug, error, verbose }
@@ -51,6 +63,7 @@ extension Notification.Name {
     controller.add(URL(fileURLWithPath: "/fixture/queued.mp4"), duration: 1, title: nil, false)
     precondition(Utility.entered.wait(timeout: .now() + 30) == .success)
     controller.removeAll()
+    precondition(ShowCardFraming.saved.cleared && ShowCardPicture.saved.cleared)
     precondition(controller.history.isEmpty, "clear updates in-memory history")
     Utility.proceed.signal()
     func drain() {

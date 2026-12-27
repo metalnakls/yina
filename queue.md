@@ -97,3 +97,4 @@
 - 2026-12-27 — Compare distinct per-card loading materials whose motion reveals the picture from within the texture. · owner: metalnakls
 - 2026-12-27 — Preview colored glass drops opening into the movie shape alongside the full-size loading card. · owner: metalnakls
 - 2026-12-27 — Layer white, pastel and saturated smoke in the glass and clear it with a slower circular reveal. · owner: metalnakls
+- 2026-12-27 — Keep the last usable Welcome frame through a fade to black, save its picture settings and learn the active picture bounds. · owner: metalnakls

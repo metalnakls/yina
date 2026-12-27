@@ -260,9 +260,10 @@ return -1;\
 
     // Create a sws context for converting color space and resizing
     CHECK(pCodecCtx->pix_fmt != AV_PIX_FMT_NONE, @"Pixel format is none")
+    const int scaling = isfinite(requestedTime) ? SWS_LANCZOS | SWS_ACCURATE_RND : SWS_BILINEAR;
     sws_ctx = sws_getContext(pCodecCtx->width, pCodecCtx->height, pCodecCtx->pix_fmt,
                                                 pFrameRGB->width, pFrameRGB->height, pFrameRGB->format,
-                                                SWS_BILINEAR,
+                                                scaling,
                                                 NULL, NULL, NULL);
     CHECK_NOTNULL(sws_ctx, @"Cannot create thumbnail scaler")
 
@@ -367,7 +368,7 @@ return -1;\
             pFrameRGB->color_trc = transfer;
             pFrameRGB->color_primaries = pFrame->color_primaries != AVCOL_PRI_UNSPECIFIED ? pFrame->color_primaries : pCodecCtx->color_primaries;
             sws_ctx = sws_getCachedContext(sws_ctx, pFrame->width, pFrame->height, pFrame->format,
-                                          thumbWidth, thumbHeight, outputFormat, SWS_BILINEAR, NULL, NULL, NULL);
+                                          thumbWidth, thumbHeight, outputFormat, scaling, NULL, NULL, NULL);
             CHECK_NOTNULL(sws_ctx, @"Cannot create thumbnail scaler")
             // swscale preserves the transfer function; select the source YUV matrix and
             // range explicitly so BT.2020 video does not use the default BT.601 matrix.
@@ -392,7 +393,8 @@ return -1;\
                           width:pFrameRGB->width
                          height:pFrameRGB->height
                           index:i
-                       realTime:((pFrame->best_effort_timestamp - streamStart) * timebaseDouble)
+                       realTime:(pFrame->best_effort_timestamp == AV_NOPTS_VALUE ? (hasRequestedTime ? targetTime : 0)
+                                 : (pFrame->best_effort_timestamp - streamStart) * timebaseDouble)
                         forFile:file
                     preserveHDR:hasRequestedTime];
             break;

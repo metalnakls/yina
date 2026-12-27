@@ -148,6 +148,7 @@ class HistoryController: NSObject {
       let identifiers = Set(entries.map(\.mpvMd5))
       history.removeAll { identifiers.contains($0.mpvMd5) }
     }
+    for entry in entries { ShowCardPicture.saved[entry.mpvMd5] = nil }
     WelcomeMovieDiscovery.forgetPlayback(entries.flatMap { [$0.url, $0.originalURL] })
     NotificationCenter.default.post(Notification(name: .yinaHistoryUpdated))
     requestSave()
@@ -159,6 +160,8 @@ class HistoryController: NSObject {
       historyGeneration += 1
       history = []
     }
+    ShowCardPicture.saved.clear()
+    ShowCardFraming.saved.clear()
     WelcomeMovieDiscovery.forgetPlayback()
     NotificationCenter.default.post(Notification(name: .yinaHistoryUpdated))
     requestSave()

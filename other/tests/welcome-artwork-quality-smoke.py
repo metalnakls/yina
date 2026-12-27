@@ -21,8 +21,41 @@ func makeImage(_ width: Int, _ height: Int) -> NSImage {
   }
   return NSImage(cgImage: context.makeImage()!, size: .zero)
 }
+func framed(_ rect: CGRect, width: Int = 960, height: Int = 540,
+            known: ShowCardFraming? = nil) -> ShowFolderCardArtwork {
+  let c = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+  c.setFillColor(red: 0, green: 0, blue: 0, alpha: 1)
+  c.fill(CGRect(x: 0, y: 0, width: width, height: height))
+  c.setFillColor(red: 0.70, green: 0.28, blue: 0.10, alpha: 1)
+  c.fill(rect)
+  let image = NSImage(cgImage: c.makeImage()!, size: .zero)
+  return ShowFolderCardArtwork.make(from: image, known: known)!
+}
+
+func checkCardFraming() {
+  let scope = framed(CGRect(x: 0, y: 70, width: 960, height: 400))
+  precondition(scope.image.height == 400 && scope.framing.y == 70 && !scope.isDark)
+  let pillar = framed(CGRect(x: 120, y: 0, width: 720, height: 540))
+  precondition(pillar.image.width == 720 && pillar.framing.x == 120)
+  let dark = framed(.zero)
+  precondition(dark.isDark && dark.image.height == 540)
+  precondition(framed(.zero, known: scope.framing).image.height == 400)
+  precondition(framed(.zero, width: 480, height: 270, known: scope.framing).image.height == 200)
+  precondition(framed(.zero, width: 540, height: 960, known: scope.framing).image.height == 960)
+  precondition(framed(CGRect(x: 0, y: 0, width: 960, height: 540), known: scope.framing).image.height == 540)
+  precondition(framed(CGRect(x: 0, y: 70, width: 960, height: 470)).image.height == 540)
+  precondition(framed(CGRect(x: 370, y: 70, width: 220, height: 400)).image.height == 540)
+  let unchanged = ShowCardPicture().applying(to: scope.image)
+  precondition(unchanged === scope.image)
+  let mono = ShowCardPicture(saturation: -100).applying(to: scope.image)
+  let values = mono.dataProvider!.data! as Data
+  precondition(abs(Int(values[0]) - Int(values[1])) < 2 && abs(Int(values[1]) - Int(values[2])) < 2)
+}
 @main struct Test {
   static func main() {
+    checkCardFraming()
     precondition(!ShowFolderCardArtwork.make(from: makeImage(240, 128))!.isSuitableCachedArtwork)
     precondition(!ShowFolderCardArtwork.make(from: makeImage(479, 255))!.isSuitableCachedArtwork)
     precondition(ShowFolderCardArtwork.make(from: makeImage(270, 480))!.isSuitableCachedArtwork)

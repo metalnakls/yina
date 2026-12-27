@@ -150,6 +150,19 @@ class PlaybackInfo {
   var gamma: Int = 0
   var hue: Int = 0
 
+  func rememberCardPicture(_ values: [String: Any] = [:]) {
+    guard currentURL?.isFileURL == true, let key = mpvMd5,
+          Preference.bool(for: .recordPlaybackHistory) else { return }
+    func value(_ name: String, _ observed: Int) -> Int {
+      min(100, max(-100, (values[name] as? NSNumber)?.intValue ?? observed))
+    }
+    let picture = ShowCardPicture(brightness: value("brightness", brightness),
+                                  contrast: value("contrast", contrast),
+                                  saturation: value("saturation", saturation),
+                                  gamma: value("gamma", gamma), hue: value("hue", hue))
+    ShowCardPicture.saved[key] = picture == ShowCardPicture() && picture == .configured ? nil : picture
+  }
+
   var volume: Double = 50
 
   var isMuted: Bool = false
