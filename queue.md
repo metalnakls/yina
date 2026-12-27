@@ -12,6 +12,8 @@
 - 2026-12-27 — After the rim pass, preview parallax variants on the same cards. Compare current tilt, the early front-facing motion with separate picture and text, and a gentler blend. · owner: metalnakls
 - 2026-12-27 — Revisit very rounded corners or a drop opening into the movie shape after the loading colors are settled. · owner: metalnakls
 - 2026-12-27 — Revisit text shadows with the Welcome typography pass. · owner: metalnakls
+- 2026-12-27 — Propose more elemental and non-elemental loading scenes for shelves with more than four cards. · owner: metalnakls
+- 2026-12-27 — Shuffle the loading scenes across all visible cards without repeating a scene while they load. · owner: metalnakls
 
 ## Queue
 - 2026-12-27 — Make the fullscreen player title bar transparent if possible or black, keeping the filename and window controls. · owner: metalnakls
@@ -104,3 +106,4 @@
 - 2026-12-27 — Soften the constant hazy rim on Welcome cards. Let long edges fade, keep corner depth and preserve the moving highlight and progress light. · owner: metalnakls
 - 2026-12-27 — Ease the loading light through irregular slow motion per card, with much slower rear exposures. · owner: metalnakls
 - 2026-12-27 — Give the film burn, projector, canopy and cobalt separate frame reveals under full cover. · owner: metalnakls
+- 2026-12-27 — Stagger ready Welcome pictures by 550 ms. Keep their moving shadows and material textures under clear glass. · owner: metalnakls

@@ -61,8 +61,8 @@ final class ShowFolderCardView: NSButton {
   private var previous: ShowCarouselRenderer.Artwork?
   private var picture = ShowCardPicture()
   private var uploading = false
-  private var fadeStart = 0.0
-  private var fadeDuration = 0.0
+  private var revealStart: Double?
+  private var refreshStart = 0.0
   fileprivate let exposure: ShowCarouselRenderer.Exposure
   private let phase = Float.random(in: 0..<(2 * .pi))
   private var exposureAge = 0.0
@@ -126,7 +126,7 @@ final class ShowFolderCardView: NSButton {
       frameImage = nil
       uploading = false
       previous = nil
-      fadeDuration = 0
+      revealStart = nil
     }
     if labels == nil || next.primaryTitle != show.primaryTitle || next.secondaryTitle != show.secondaryTitle {
       labels = renderer?.labels(for: next, metrics: metrics)
@@ -155,7 +155,7 @@ final class ShowFolderCardView: NSButton {
       update(show, renderer: renderer)
       frameImage = nil
       previous = nil
-      fadeDuration = 0
+      revealStart = nil
     }
     guard let renderer else { return }
     uploading = true
@@ -169,27 +169,31 @@ final class ShowFolderCardView: NSButton {
           shelf.requestFrame()
           return
         }
-        self.previous = self.frameImage
+        // A fresh decode can replace a cached frame before or during
+        // its reveal. Keep the reveal on its original display clock.
+        self.previous = self.revealStart == nil ? nil : self.frameImage
+        self.refreshStart = CACurrentMediaTime()
         self.frameImage = prepared
-        self.fadeDuration = self.previous == nil ? self.exposure.revealDuration : 2
-        self.fadeStart = self.previous == nil ? shelf.nextReveal() : CACurrentMediaTime()
         shelf.requestFrame()
       }
     }
   }
 
+  // Uploads may finish before the first drawable or while the shelf is covered.
+  fileprivate func beginReveal(at time: Double) -> Bool {
+    guard frameImage != nil, revealStart == nil else { return false }
+    revealStart = time
+    return true
+  }
+
   /// Integrate the speed, preserving the phase even when a swipe reverses.
-  /// The far side moves at 5% of the foreground rate. A second, slower
-  /// oscillation varies the timing of each long pause and short drift.
+  /// The far side moves at 5% of the foreground rate.
   private func advanceExposure(by elapsed: Double, depth: Float) {
     let d = min(1, max(0, (Double(depth) - 0.05) / 0.43))
     let near = 1 - d * d * (3 - 2 * d)
     let step = elapsed * (0.05 + 0.95 * near * near)
     exposureAge += step
-    let offset = Double(phase)
-    let rhythm = exposureAge * (0.73 + 0.17 * sin(offset)) + offset * 2.4
-    let wave = 0.5 + 0.5 * sin(rhythm + 0.77 * sin(0.47 * exposureAge - offset))
-    exposureTime += step * exposure.pace * (0.33 + 1.53 * wave * wave)
+    exposureTime += step * exposure.pace(at: exposureAge, phase: Double(phase))
   }
 
   /// The play piece follows the sphere's actual path, including reversals.
@@ -236,13 +240,15 @@ final class ShowFolderCardView: NSButton {
         playVelocity = 0
       }
     }
-    let t = reduced || fadeDuration == 0 ? 1 : Float(min(1, max(0, (time - fadeStart) / fadeDuration)))
-    if t == 1 { previous = nil; fadeDuration = 0 }
+    if reduced, frameImage != nil { revealStart = time - exposure.revealDuration }
+    let age = max(0, time - (revealStart ?? time))
+    let reveal = Float(min(1, age / exposure.revealDuration))
+    let t = reduced || previous == nil ? 1 : Float(min(1, max(0, (time - refreshStart) / 2)))
+    if t == 1 { previous = nil }
     let saved = progress.x < 0 ? 0 : Float(show.progress)
     let sample = light.sample(saved, at: time, ambientTime: ambientTime, reduced: reduced)
     let sweeping = sample.position != saved
     let tip = sweeping ? metrics.progressTip(at: sample.position) : progress
-    let reveal: Float = frameImage == nil ? 0 : previous == nil ? t : 1
     if reveal < 1, !reduced, !exposureStopped {
       advanceExposure(by: elapsed, depth: pose.depth)
     }
@@ -576,7 +582,8 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       let active = interacting || abs(attention - (inside ? 1 : 0)) > 0.001 ||
         simd_distance_squared(pointer, aim) > 0.000001 ||
         cards.contains { $0.playMoving } || draws.contains {
-          $0.sweeping || $0.blend < 1 || (!reduced && $0.developing.z < 1 && $0.developing.w > 0 && $0.developing.x < 2)
+          $0.sweeping || $0.blend < 1 ||
+            (!reduced && $0.developing.z < 1 && $0.developing.w > 0 && ($0.image != nil || $0.developing.x < 2))
         }
       refreshRate(active: active)
       link.isPaused = reduced && !active
@@ -636,6 +643,17 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       repositioning = true
     }
     if repositioning { poses.sort { $0.scale < $1.scale } }
+    // Draw order is back to front. Give the largest ready pane the next
+    // beat, even if all the cache hits arrived in one callback.
+    if !instantaneous, time >= revealTime {
+      for pose in poses.reversed() where pose.alpha > 0.05 {
+        let card = cards[pose.index]
+        if card.beginReveal(at: time) {
+          revealTime = time + 0.55
+          break
+        }
+      }
+    }
     if let playback {
       let t = Float(min(1, max(0, (time - playback.start) / 0.16)))
       poses.removeAll { $0.index == playback.from.index }
@@ -668,7 +686,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       // The transparent areas need the full behind-window blur, even
       // when the Metal image itself is far out of focus. Only retire
       // a rear material under full color, before its picture is visible.
-      let covered = min(1, max(0, ((draw?.developing.z ?? 1) - 0.33) / 0.07))
+      let covered = min(1, max(0, ((draw?.developing.z ?? 1) - 0.19) / 0.05))
       let distant = min(1, max(0, (pose.blur - 1.2) / 1.5))
       let materialAlpha = pose.alpha * (1 - covered * distant)
       let blur = backdropEnabled && renderer != nil && materialAlpha > 0.01
@@ -796,14 +814,6 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       motion.reset(to: selectedPath.flatMap { paths.firstIndex(of: $0) } ?? min(index, max(0, cards.count - 1)))
     }
     setPresented(presented)
-  }
-
-  fileprivate func nextReveal() -> Double {
-    let now = CACurrentMediaTime()
-    guard !reduced else { return now }
-    // Space a burst of cache hits without holding back a slow network frame.
-    revealTime = min(now + 0.26, max(now, revealTime + 0.075))
-    return revealTime
   }
 
   func setThumbnail(_ artwork: ShowFolderCardArtwork, for show: ShowFolder) {

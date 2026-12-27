@@ -65,25 +65,33 @@ final class ShowCarouselRenderer {
     let subtitleTop: Float
   }
 
-  // Raw values match the four exposures in developingFrame.
+  // Raw values match the four exposures in developingLight.
   enum Exposure: UInt32, CaseIterable {
     case filmEnd, projection, canopy, cobalt
 
-    var pace: Double {
+    // Speed is integrated by the card so a change of depth or tempo
+    // never skips ahead in the motion.
+    func pace(at age: Double, phase: Double) -> Double {
       switch self {
-      case .filmEnd: return 0.24
-      case .projection: return 0.16
-      case .canopy: return 0.19
-      case .cobalt: return 0.34
+      case .filmEnd:
+        let pulse = 0.5 + 0.5 * sin(1.14 * age + phase + 0.72 * sin(0.63 * age - phase))
+        return 0.42 + 1.12 * pulse * pulse
+      case .projection:
+        return 0.75 + 0.26 * cos(0.79 * age + phase) + 0.11 * sin(1.56 * age - phase)
+      case .canopy:
+        let gust = 0.5 + 0.5 * sin(1.82 * age + phase + 0.69 * cos(0.91 * age))
+        return 0.59 + 0.74 * gust * gust
+      case .cobalt:
+        return 1.04 + 0.28 * sin(0.98 * age + phase) + 0.14 * cos(1.39 * age + phase)
       }
     }
 
     var revealDuration: Double {
       switch self {
-      case .filmEnd: return 1.14
-      case .projection: return 1.22
-      case .canopy: return 1.48
-      case .cobalt: return 1.34
+      case .filmEnd: return 1.51
+      case .projection: return 1.59
+      case .canopy: return 1.76
+      case .cobalt: return 1.66
       }
     }
   }
@@ -128,7 +136,9 @@ final class ShowCarouselRenderer {
   private let shadowPipeline: MTLRenderPipelineState
   private let blurPipeline: MTLRenderPipelineState
   private let placeholder: Artwork
-  private let grain: MTLTexture
+  private let flow: MTLTexture
+  private let foliagePipeline: MTLRenderPipelineState
+  private var foliage: [MTLTexture] = []
 
   init?(source: URL, pixelFormat: MTLPixelFormat = ShowCarouselRenderer.surfaceFormat) throws {
     guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
@@ -152,21 +162,25 @@ final class ShowCarouselRenderer {
     descriptor.vertexFunction = library.makeFunction(name: "blurVertex")
     descriptor.fragmentFunction = library.makeFunction(name: "blurFragment")
     blurPipeline = try device.makeRenderPipelineState(descriptor: descriptor)
-    // A single 32 KiB texture supplies two independent fields to all
-    // developing cards. No per-frame allocation or extra rendering pass.
+    descriptor.vertexFunction = library.makeFunction(name: "leafVertex")
+    descriptor.fragmentFunction = library.makeFunction(name: "leafShadow")
+    color.pixelFormat = .rg8Unorm
+    color.destinationRGBBlendFactor = .oneMinusSourceColor
+    foliagePipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+    // Two low-frequency displacement fields for the passing light.
     let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg8Unorm, width: 128, height: 128, mipmapped: false)
     desc.storageMode = .shared
     desc.usage = .shaderRead
-    guard let grain = device.makeTexture(descriptor: desc) else { return nil }
+    guard let flow = device.makeTexture(descriptor: desc) else { return nil }
     let row = desc.width * 2
     var bytes = [UInt8](repeating: 0, count: row * desc.height)
     bytes.withUnsafeMutableBytes { data in
       guard let address = data.baseAddress else { return }
       arc4random_buf(address, data.count)
-      grain.replace(region: MTLRegionMake2D(0, 0, desc.width, desc.height), mipmapLevel: 0,
+      flow.replace(region: MTLRegionMake2D(0, 0, desc.width, desc.height), mipmapLevel: 0,
                     withBytes: address, bytesPerRow: row)
     }
-    self.grain = grain
+    self.flow = flow
     guard let image = Self.bitmap(width: 1, height: 1) else { return nil }
     image.setFillColor(gray: 0.52, alpha: 1)
     image.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
@@ -375,7 +389,10 @@ final class ShowCarouselRenderer {
   // Reuse both surfaces on the same ordered queue. Grow in blocks so
   // the cards can tilt without reallocating on each display tick.
   private var scratch: (raw: MTLTexture, horizontal: MTLTexture)?
-  func releaseBlurSurfaces() { scratch = nil }
+  func releaseBlurSurfaces() {
+    scratch = nil
+    foliage.removeAll()
+  }
 
   private func surfaces(width: Int, height: Int, format: MTLPixelFormat) -> (MTLTexture, MTLTexture)? {
     if let scratch, scratch.raw.width >= width, scratch.raw.height >= height { return scratch }
@@ -398,6 +415,30 @@ final class ShowCarouselRenderer {
     pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0)
     pass.colorAttachments[0].storeAction = .store
     return buffer.makeRenderCommandEncoder(descriptor: pass)
+  }
+
+  // Project branches and leaves at two depths only while a canopy is
+  // visible. Reuse each shadow map on the same queue as the card pass.
+  private func leafShadows(_ draw: Draw, slot: Int, buffer: MTLCommandBuffer) -> MTLTexture? {
+    if slot == foliage.count {
+      let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg8Unorm,
+        width: 384, height: 240, mipmapped: false)
+      desc.storageMode = .private
+      desc.usage = [.renderTarget, .shaderRead]
+      guard let map = device.makeTexture(descriptor: desc) else { return nil }
+      foliage.append(map)
+    }
+    let map = foliage[slot]
+    guard let pass = encoder(buffer, target: map) else { return nil }
+    var light = draw.developing
+    let size = draw.pose.metrics.dimensions
+    light.w = size.x / size.y
+    pass.setRenderPipelineState(foliagePipeline)
+    pass.setVertexBytes(&light, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+    // Eight boughs, six twigs per bough, two stems and eight leaves per twig.
+    pass.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: 8 * 6 * 10)
+    pass.endEncoding()
+    return map
   }
 
   private func blur(_ tile: Tile, source: MTLTexture, vertical: Bool, in encoder: MTLRenderCommandEncoder) {
@@ -473,7 +514,13 @@ final class ShowCarouselRenderer {
     let viewport = MTLViewport(originX: 0, originY: 0, width: Double(target.width),
                                height: Double(target.height), znear: 0, zfar: 1)
     let range: Float = target.pixelFormat == .rgba16Float ? max(1, headroom) : 0
-    func paint(_ draw: Draw, in encoder: MTLRenderCommandEncoder) {
+    var branches: [Int: MTLTexture] = [:]
+    for (index, draw) in draws.enumerated() where draw.exposure == .canopy && draw.developing.z < 1 {
+      guard let map = leafShadows(draw, slot: branches.count, buffer: buffer) else { return nil }
+      branches[index] = map
+    }
+    func paint(_ index: Int, in encoder: MTLRenderCommandEncoder) {
+      let draw = draws[index]
       encoder.setRenderPipelineState(pipeline)
       let p = draw.pose
       let image = draw.image ?? placeholder
@@ -503,7 +550,8 @@ final class ShowCarouselRenderer {
       encoder.setFragmentTexture(image.texture, index: 0)
       encoder.setFragmentTexture(previous.texture, index: 1)
       encoder.setFragmentTexture(draw.labels.texture, index: 2)
-      encoder.setFragmentTexture(grain, index: 3)
+      encoder.setFragmentTexture(flow, index: 3)
+      encoder.setFragmentTexture(branches[index] ?? flow, index: 4)
       encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 
@@ -520,7 +568,7 @@ final class ShowCarouselRenderer {
         shifted.originY = Double(rect.y) - Double(tile.y)
         first.setViewport(shifted)
         first.setScissorRect(MTLScissorRect(x: 0, y: Int(rect.y), width: Int(rect.z), height: Int(rect.w)))
-        paint(draws[index], in: first)
+        paint(index, in: first)
       }
       first.endEncoding()
       guard let second = encoder(buffer, target: horizontal) else { return nil }
@@ -532,12 +580,12 @@ final class ShowCarouselRenderer {
     // Fold the vertical blur into the normal back-to-front compositing pass.
     guard let final = encoder(buffer, target: target) else { return nil }
     shadow(draws, size: size, in: final)
-    for (index, draw) in draws.enumerated() {
+    for index in draws.indices {
       if let tile = tiles[index], let softened {
         blur(tile, source: softened, vertical: true, in: final)
       } else {
         final.setViewport(viewport)
-        paint(draw, in: final)
+        paint(index, in: final)
       }
     }
     final.endEncoding()
