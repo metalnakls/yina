@@ -13,6 +13,7 @@
 - 2026-12-27 — Revisit text shadows with the Welcome typography pass. · owner: metalnakls
 - 2026-12-27 — Propose more elemental and non-elemental loading scenes for shelves with more than four cards. · owner: metalnakls
 - 2026-12-27 — Shuffle the loading scenes across all visible cards without repeating a scene while they load. · owner: metalnakls
+- 2026-12-27 — Extend native blur to the loading card outline. The ten-point inset lets sharp background text show through the rim and corners. · owner: metalnakls
 
 ## Queue
 - 2026-12-27 — Make the fullscreen player title bar transparent if possible or black, keeping the filename and window controls. · owner: metalnakls
