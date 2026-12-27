@@ -13,6 +13,8 @@
 - 2026-12-27 — After the rim pass, preview parallax variants on the same cards. Compare current tilt, the early front-facing motion with separate picture and text, and a gentler blend. · owner: metalnakls
 
 ## Queue
+- 2026-12-27 — Preview softer per-card loading colors and stagger simultaneous Welcome arrivals. · owner: metalnakls
+- 2026-12-27 — Restore known card aspect ratios before thumbnails load and animate only real size changes. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
