@@ -11,35 +11,39 @@ import simd
 /// One native control and menu per show. Metal composites their moving faces
 /// together. The buttons keep AppKit's target/action and accessibility path.
 final class ShowFolderCardView: NSButton {
-  // The native glass is visible only underneath the projected face.
-  private static func backdropMask(_ metrics: ShowFolderCardMetrics) -> NSImage {
-    NSImage(size: metrics.size, flipped: false) { rect in
-      for inset in 1...10 {
-        let d = CGFloat(inset), radius = CGFloat(metrics.radius) * 0.69 - d
-        NSColor.black.withAlphaComponent(1 / (11 - d)).setFill()
-        NSBezierPath(roundedRect: rect.insetBy(dx: d, dy: d), xRadius: radius, yRadius: radius).fill()
-      }
-      return true
-    }
-  }
   let backdrop = NSView()
   private let material = NSGlassEffectView()
-  private let silhouette = CALayer()
+  private let silhouette = CAShapeLayer()
 
-  // Let the system control the glass. Feather its boundary inside the
-  // projected Metal outline so the two materials share one visible rim.
+  // Match cardDistance in ShowCarousel.metal all the way to the rim.
+  // The mask clips the blur. The glass itself supplies the translucency.
   private func updateSilhouette() {
-    silhouette.contents = Self.backdropMask(metrics).cgImage(forProposedRect: nil, context: nil, hints: nil)
+    let half = metrics.halfSize, flat = half - metrics.radius
+    let corners = [flat, SIMD2(-flat.x, flat.y), -flat, SIMD2(flat.x, -flat.y)]
+    let path = CGMutablePath()
+    for (index, corner) in corners.enumerated() {
+      // Sample x³ + y³ = radius³ once per size, then project the same path.
+      for step in 0...32 {
+        let angle = (Float(index) + Float(step) / 32) * (.pi / 2)
+        let ray = SIMD2(cos(angle), sin(angle))
+        let distance = metrics.radius / cbrt(simd_dot(ray * ray, simd_abs(ray)))
+        let p = half + corner + ray * distance
+        let point = CGPoint(x: CGFloat(p.x), y: CGFloat(p.y))
+        if path.isEmpty { path.move(to: point) } else { path.addLine(to: point) }
+      }
+    }
+    path.closeSubpath()
+    silhouette.bounds = CGRect(origin: .zero, size: metrics.size)
+    silhouette.path = path
   }
 
-  // The native glass extends past the edges. Project just its soft mask
-  // with Metal's local plane. The shelf is flipped, the backing view is not.
+  // Keep the system glass's own curved edge outside the mask. The shelf
+  // is flipped, the backing view is not.
   fileprivate func placeBackdrop(_ pose: ShowCardPose, in bounds: CGRect) {
-    let frame = bounds.insetBy(dx: -9, dy: -9)
+    let frame = bounds.insetBy(dx: -material.cornerRadius, dy: -material.cornerRadius)
     if backdrop.frame != frame { backdrop.frame = frame }
     let (a, b, c) = pose.projection.columns
     let x = a - c * a.z, y = b - c * b.z
-    silhouette.bounds = CGRect(origin: .zero, size: pose.metrics.size)
     silhouette.position = CGPoint(x: CGFloat(c.x) - frame.minX, y: frame.maxY - CGFloat(c.y))
     silhouette.transform = CATransform3D(
       m11: CGFloat(x.x), m12: -CGFloat(x.y), m13: 0, m14: CGFloat(a.z),
@@ -94,7 +98,8 @@ final class ShowFolderCardView: NSButton {
     material.frame = backdrop.bounds
     material.autoresizingMask = [.width, .height]
     backdrop.addSubview(material)
-    silhouette.actions = ["bounds": NSNull(), "position": NSNull(), "contents": NSNull(), "transform": NSNull()]
+    silhouette.contentsScale = 3
+    silhouette.actions = ["bounds": NSNull(), "position": NSNull(), "path": NSNull(), "transform": NSNull()]
     backdrop.layer?.mask = silhouette
     updateSilhouette()
     backdrop.isHidden = true

@@ -13,7 +13,6 @@
 - 2026-12-27 — Revisit text shadows with the Welcome typography pass. · owner: metalnakls
 - 2026-12-27 — Propose more elemental and non-elemental loading scenes for shelves with more than four cards. · owner: metalnakls
 - 2026-12-27 — Shuffle the loading scenes across all visible cards without repeating a scene while they load. · owner: metalnakls
-- 2026-12-27 — Extend native blur to the loading card outline. The ten-point inset lets sharp background text show through the rim and corners. · owner: metalnakls
 
 ## Queue
 - 2026-12-27 — Make the fullscreen player title bar transparent if possible or black, keeping the filename and window controls. · owner: metalnakls
@@ -113,3 +112,4 @@
 - 2026-12-27 — Restore translucent Welcome glass, soften its shadows and brighten the jelly play piece · owner: metalnakls
 - 2026-12-27 — Use 0 for empty Welcome glass and 1 through 9 for card counts in the motion preview. Keep loaded pictures opaque to the rim. · owner: metalnakls
 - 2026-12-27 — Feather the edge of the refracted card inside the play sphere. Keep the sphere and jelly silhouette sharp. · owner: metalnakls
+- 2026-12-27 — Extend native blur to the loading card outline. The ten-point inset lets sharp background text show through the rim and corners. · owner: metalnakls

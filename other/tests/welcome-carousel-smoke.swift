@@ -1,6 +1,7 @@
 // Run from the checkout root. No window, media open or changes to saved history.
 import Cocoa
 import Metal
+import simd
 
 @main struct WelcomeCarouselSmoke {
   @MainActor static func main() throws {
@@ -52,6 +53,29 @@ import Metal
       precondition(frame.status == .completed, "\(String(describing: frame.error))")
     }
     func checkReveals(_ front: ShowCarouselRenderer.Draw) {
+      // The Metal surface can be fully clear here. Check the actual native
+      // blur mask separately, including the curved parts of all four sides.
+      let button = ShowFolderCardView(show: shows[front.pose.index], exposure: .canopy,
+                                      target: NSApplication.shared, openAction: #selector(NSApplication.hide(_:)),
+                                      dismissAction: #selector(NSApplication.hide(_:)))
+      let mask = button.backdrop.layer!.mask!
+      let shape = button.metrics
+      let coverage = CGContext(data: nil, width: Int(shape.size.width * 2), height: Int(shape.size.height * 2),
+                               bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+      coverage.scaleBy(x: 2, y: 2)
+      mask.render(in: coverage)
+      let maskPixels = coverage.data!.assumingMemoryBound(to: UInt8.self)
+      for y in 0..<coverage.height {
+        for x in 0..<coverage.width {
+          let p = (SIMD2(Float(x), Float(y)) + 0.5) / 2 - shape.halfSize
+          let q = simd_max(simd_abs(p) - shape.halfSize + shape.radius, .zero)
+          let edge = cbrt(simd_dot(q * q, q)) - shape.radius
+          if abs(edge) < 0.5 { continue }
+          let alpha = maskPixels[y * coverage.bytesPerRow + 4 * x + 3]
+          precondition(alpha == (edge < 0 ? 255 : 0), "Blur mask diverged from rim at \(x), \(y)")
+        }
+      }
       // Keep the pose, text and glints fixed. Only the material can move.
       let bounds = front.pose.frame
       let area = MTLRegionMake2D(Int(bounds.midX * 2 - bounds.width * 0.7),
