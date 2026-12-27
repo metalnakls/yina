@@ -116,8 +116,18 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
   private let snapshotQueue = DispatchQueue(label: "tsmc.yina.mpvmetal.snapshot", qos: .userInitiated)
   private let snapshotLock = Lock()
   private var pendingSnapshot: SnapshotRequest?
-  @Atomic var onNextWelcomeFrame: (() -> Void)? = nil
-  @Atomic private var renderingWelcomeVideo = false
+  // One observation per card open. A late callback from a previous open
+  // must never arm a new one, even when the same layer is reused.
+  private final class WelcomeFrame {
+    let presented: () -> Void
+    @Atomic var hasVideo = false
+    init(_ presented: @escaping () -> Void) { self.presented = presented }
+  }
+  @Atomic private var welcomeFrame: WelcomeFrame? = nil
+
+  func observeWelcomeFrame(_ callback: (() -> Void)?) {
+    welcomeFrame = callback.map(WelcomeFrame.init)
+  }
   private lazy var imageContext = CIContext(mtlDevice: metalDevice)
 
   private var metalDevice: MTLDevice {
@@ -253,12 +263,12 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
       failPendingSnapshot()
       return nil
     }
-    if renderingWelcomeVideo, let firstFrame = onNextWelcomeFrame {
+    if let frame = welcomeFrame, frame.hasVideo {
       drawable.addPresentedHandler { item in
         // A drawable returned to the pool without reaching the screen
         // must not displace the picture still showing on the card.
         guard item.presentedTime > 0 else { return }
-        DispatchQueue.main.async { firstFrame() }
+        DispatchQueue.main.async { frame.presented() }
       }
     }
     if let pending, !pending.isFinished {
@@ -322,8 +332,7 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
         let canPresent = eligibility.visible || (snapshotRequest != nil && eligibility.hasTarget)
         // force-window and forced redraws can both present black before
         // mpv has submitted a decoded frame. Only arm the swap for video.
-        let watching = canPresent && self.onNextWelcomeFrame != nil
-        if watching {
+        if let frame = self.welcomeFrame, !frame.hasVideo {
           var info = mpv_render_frame_info()
           withUnsafeMutablePointer(to: &info) { ptr in
             _ = mpv_render_context_get_info(context, mpv_render_param(type: MPV_RENDER_PARAM_NEXT_FRAME_INFO,
@@ -331,9 +340,11 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
           }
           let present = UInt64(MPV_RENDER_FRAME_INFO_PRESENT.rawValue)
           let reused = UInt64(MPV_RENDER_FRAME_INFO_REDRAW.rawValue | MPV_RENDER_FRAME_INFO_REPEAT.rawValue)
-          self.renderingWelcomeVideo = info.flags & (present | reused) == present
+          // mpv can consume a decoded frame while the window is hidden, or
+          // Metal can drop it. For paused video the redraw may be the only
+          // drawable that makes it to the screen.
+          if info.flags & (present | reused) == present { frame.hasVideo = true }
         }
-        defer { if watching { self.renderingWelcomeVideo = false } }
         var value: CInt = canPresent ? 0 : 1
         // Only frames going to a presentation target need to wait for their display time.
         var blockForTargetTime: CInt = canPresent ? 1 : 0

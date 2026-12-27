@@ -1913,7 +1913,7 @@ class MainWindowController: PlayerWindowController {
     guard let source = welcomePlayback, let window else { return }
     welcomePlayback = nil
 #if IINA_ENABLE_METAL_RENDERER
-    videoView.videoLayer.onNextWelcomeFrame = nil
+    videoView.videoLayer.observeWelcomeFrame(nil)
 #endif
     source.finish(window, video: videoViewContainer, restore: fsState == .windowed)
     playerOverlayView.alphaValue = 1

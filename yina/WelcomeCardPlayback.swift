@@ -54,24 +54,33 @@ import QuartzCore
   // only frame before the main thread receives the size notification.
   func observeVideo(in controller: MainWindowController) {
 #if IINA_ENABLE_METAL_RENDERER
-    controller.videoView.videoLayer.onNextWelcomeFrame = { [weak self, weak controller] in
-      guard let self, let controller, controller.welcomePlayback === self else { return }
-      controller.videoView.videoLayer.onNextWelcomeFrame = nil
+    controller.videoView.videoLayer.observeWelcomeFrame { [weak self, weak controller] in
+      guard let self, !self.presentedVideo, let controller, controller.welcomePlayback === self else { return }
+      controller.videoView.videoLayer.observeWelcomeFrame(nil)
       self.presentedVideo = true
       self.reveal(in: controller)
     }
+#else
+    presentedVideo = true
 #endif
   }
 
   func awaitVideo(in controller: MainWindowController) {
     outputReady = true
+    if controller.player.info.isAudio == .isAudio { presentedVideo = true }
     reveal(in: controller)
     guard !revealed else { return }
-    // Audio-only files, an occluded drawable or a stalled decode must never
-    // strand the player at the card size with its controls hidden.
+    // A slow initial render can still be in flight. Request a redraw on
+    // the same queue, keeping the card visible until it reaches the screen.
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self, weak controller] in
       guard let self, !self.revealed, let controller, controller.welcomePlayback === self else { return }
-      self.beginExpansion(in: controller)
+      controller.videoView.videoLayer.update(force: true)
+    }
+    // A failed video surface must not strand the user with hidden controls
+    // or start a fullscreen animation with an unconfirmed black frame.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self, weak controller] in
+      guard let self, !self.revealed, let controller, controller.welcomePlayback === self else { return }
+      controller.finishWelcomePlayback()
     }
   }
 

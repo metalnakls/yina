@@ -6,8 +6,8 @@
 
 ## Queue
 - 2026-12-27 — Fix the card fading to black and back during fullscreen entry. Keep the picture visible through the handoff. · owner: metalnakls
-- 2026-12-27 — Profile time to the first presented Welcome card separately from window sizing and cache writes.
 - 2026-12-27 — Investigate occasional missed presentations at 120 Hz with the desktop backdrop and projected cards. · owner: metalnakls
+- 2026-12-27 — Verify a delayed video presentation in a window and install the handoff update after playback ends. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -122,3 +122,4 @@
 - 2026-12-27 — Make the fullscreen player title bar transparent if possible or black, keeping the filename and window controls. · owner: metalnakls
 - 2026-12-27 — Blur all visible Welcome cards together when quitting from the intro. Bring them into focus together when the intro appears. · owner: metalnakls
 - 2026-12-27 — Measure the delay before Swift main on the first launch after signing. Separate macOS validation and library loading from player startup. · owner: metalnakls
+- 2026-12-27 — Profile time to the first presented Welcome card separately from window sizing and cache writes.
