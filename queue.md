@@ -9,6 +9,7 @@
 - 2026-12-27 — Measure the delay before Swift main on the first launch after signing. Separate macOS validation and library loading from player startup. · owner: metalnakls
 
 ## Queue
+- 2026-12-27 — Preview the approved solid play shape with a clear center, rounder glass, softer reflections and one soft shadow for the Welcome cards. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
