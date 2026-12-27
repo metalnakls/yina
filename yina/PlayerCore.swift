@@ -308,6 +308,24 @@ class PlayerCore: NSObject {
   private var keepCurrentFileWindowed = false
   private var presentedPreparation: UInt64?
   private var requestedOpeningFullscreen = false
+  @Atomic private var sizingMedia: PlaybackTransport.Media?
+
+  private func addInitialWindowSizeHook() {
+    // mpv has opened the container here. Its normal file-loaded property
+    // replies can arrive after Metal has acquired the first drawable.
+    mpv.addHook(.onPreLoaded, hook: MPVHookValue(withBlock: { [weak self] next in
+      defer { next() }
+      guard let self, let identity = self.sizingMedia,
+            let tracks = self.mpv.getNode(MPVProperty.trackList) as? [[String: Any]],
+            let size = MPVTrack.initialVideoSize(in: tracks) else { return }
+      // Release the hook without waiting for AppKit. A subsequent file open
+      // or a close must not resize the replacement window.
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.transport.media == identity, self.info.state == .starting else { return }
+        self.mainWindow.prepareInitialVideoSize(size)
+      }
+    }))
+  }
 
   private func presentOpeningWindow(_ url: URL) {
     guard !mainWindow.hasPendingPiPEntry, mainWindow.pipStatus == .notInPIP else { return }
@@ -926,6 +944,7 @@ class PlayerCore: NSObject {
       if self.ignorePathInWatchLaterConfig == true {
         self.log("Will use filename instead of path when calculating watch later MD5 sum")
       }
+      self.addInitialWindowSizeHook()
       self.addRemotePlaybackRecoveryHooks()
       self.events.emit(.mpvInitialized)
       self.refreshAudioDeviceSnapshot(reconcile: true)
@@ -2920,6 +2939,7 @@ class PlayerCore: NSObject {
 
     MemoryUsage.shared.logUsage("after file started")
     info.justStartedFile = true
+    sizingMedia = mainWindow.shouldApplyInitialWindowSize && !requestedOpeningFullscreen ? identity : nil
     info.disableOSDForFileLoading = true
 
     info.currentURL = url

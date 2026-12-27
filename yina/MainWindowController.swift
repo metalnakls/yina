@@ -2665,14 +2665,19 @@ class MainWindowController: PlayerWindowController {
     handleVideoSizeChange(keepWindowSize: false)
   }
 
+  /// Fit the window while the decoder starts. Only the later, authoritative
+  /// output geometry can release the startup hold or finish the initial resize.
+  func prepareInitialVideoSize(_ size: NSSize) {
+    guard shouldApplyInitialWindowSize, loaded, let window, window.isVisible,
+          case .windowed = fsState, welcomePlayback == nil, !hasPendingPiPEntry,
+          pipStatus == .notInPIP, rotation == 0, player.info.rotation == 0 else { return }
+    let frame = videoWindowFrame(window, size: size, keepWindowSize: false)
+    if window.frame != frame { window.setFrame(frame, display: true, animate: false) }
+  }
+
   /** Set window size when info available, or video size changed. */
   func handleVideoSizeChange(keepWindowSize: Bool) {
     guard loaded, let window else { return }
-
-    // When starting to play the file try and find the screen the window was previously on.
-    let screen = player.info.justStartedFile ? determineScreenToUse(window) : window.selectDefaultScreen()
-    let screenRect = screen.visibleFrame
-    let screenSize = screenRect.size
 
     let (width, height) = player.videoSizeForDisplay
     displayedVideoSize = NSSize(width: width, height: height)
@@ -2683,12 +2688,55 @@ class MainWindowController: PlayerWindowController {
     setWindowAspectRatio(originalVideoSize)
     pip.aspectRatio = originalVideoSize
 
+    let rect = videoWindowFrame(window, size: originalVideoSize, keepWindowSize: keepWindowSize)
+    let initialSize = shouldApplyInitialWindowSize
+    shouldApplyInitialWindowSize = false
+
+    if let welcomePlayback, case .windowed = fsState {
+      welcomePlayback.restoreFrame = rect
+    } else if fsState.isFullscreen {
+      log("In full screen mode, setting prior window frame")
+      fsState.priorWindowedFrame = rect
+    } else {
+      log("Setting window frame to: \(rect)")
+      if initialSize || player.disableWindowAnimation || Preference.bool(for: .disableAnimations) || !window.isVisible {
+        if window.frame != rect { window.setFrame(rect, display: true, animate: false) }
+      } else {
+        // animated `setFrame` can be inaccurate!
+        window.setFrame(rect, display: true, animate: true)
+        window.setFrame(rect, display: true)
+      }
+      updateWindowParametersForMPV(withFrame: rect)
+    }
+
+    // generate thumbnails after video loaded if it's the first time
+    if !isVideoLoaded {
+      player.generateThumbnails()
+      isVideoLoaded = true
+    }
+
+    // UI and slider
+    updatePlayTime(withDuration: true, andProgressBar: true)
+    if oscPosition == .floating {
+      // The new image aspect can change without a window resize. Wait for
+      // AppKit's pending geometry update before positioning the floating OSC.
+      DispatchQueue.main.async { [weak self] in self?.oscFloatingView.updatePosition() }
+    }
+    player.events.emit(.windowSizeAdjusted, data: rect)
+  }
+
+  private func videoWindowFrame(_ window: NSWindow, size originalVideoSize: NSSize, keepWindowSize: Bool) -> NSRect {
+    // The playback-restart event can arrive before the geometry reply.
+    let isStarting = shouldApplyInitialWindowSize || player.info.justStartedFile
+    let screen = isStarting ? determineScreenToUse(window) : window.selectDefaultScreen()
+    let screenRect = screen.visibleFrame
+    let screenSize = screenRect.size
     var rect: NSRect
     let needResizeWindow: Bool
 
     let frame = fsState.priorWindowedFrame ?? welcomePlayback?.restoreFrame ?? window.frame
 
-    if player.info.justStartedFile {
+    if isStarting {
       // Many settings can require the window to be resized/repositioned:
       // - Initial window size
       // - Initial window position
@@ -2715,7 +2763,7 @@ class MainWindowController: PlayerWindowController {
       var videoSize = originalVideoSize
       if Preference.bool(for: .usePhysicalResolution) {
         videoSize = window.convertFromBacking(
-          NSMakeRect(window.frame.origin.x, window.frame.origin.y, CGFloat(width), CGFloat(height))).size
+          NSMakeRect(window.frame.origin.x, window.frame.origin.y, originalVideoSize.width, originalVideoSize.height)).size
         if videoSize != originalVideoSize {
           log("""
             Adjusted size from \(originalVideoSize) to \(videoSize) based on physical \
@@ -2724,7 +2772,7 @@ class MainWindowController: PlayerWindowController {
         }
       }
       let resizePreference = Preference.enum(for: .resizeWindowOption) as Preference.ResizeWindowOption
-      if player.info.justStartedFile {
+      if isStarting {
         let sizeBefore = videoSize
         if resizePreference == .fitScreen {
           videoSize = videoSize.shrink(toSize: screenSize)
@@ -2753,7 +2801,7 @@ class MainWindowController: PlayerWindowController {
           rect = videoSize.centeredRect(in: screenRect)
           log("Centered window in screen: \(rect)")
         }
-      } else if player.info.justStartedFile, resizePreference == .fitScreen {
+      } else if isStarting, resizePreference == .fitScreen {
         rect = screenRect.centeredResize(to: videoSize)
         log("Centered window in screen and resized: \(rect)")
       } else {
@@ -2765,11 +2813,9 @@ class MainWindowController: PlayerWindowController {
       log("Centered original sized window in screen: \(rect)")
     } else {
       // user is navigating in playlist. remain same window area.
-      rect = frame.areaPreservingResized(newWidth: CGFloat(width), height: CGFloat(height))
+      rect = frame.areaPreservingResized(newWidth: originalVideoSize.width, height: originalVideoSize.height)
       log("Adjusted height of window preserving area: \(rect)")
     }
-
-    shouldApplyInitialWindowSize = false
 
     let rectBefore = rect
     rect = rect.constrain(in: screenRect)
@@ -2779,38 +2825,7 @@ class MainWindowController: PlayerWindowController {
 
     // Geometry options, saved sizes and screen constraints must not distort video.
     rect = rect.centeredResize(to: originalVideoSize.shrink(toSize: rect.size))
-
-    if let welcomePlayback, case .windowed = fsState {
-      welcomePlayback.restoreFrame = rect
-    } else if fsState.isFullscreen {
-      log("In full screen mode, setting prior window frame")
-      fsState.priorWindowedFrame = rect
-    } else {
-      log("Setting window frame to: \(rect)")
-      if player.disableWindowAnimation || Preference.bool(for: .disableAnimations) || !window.isVisible {
-        window.setFrame(rect, display: true, animate: false)
-      } else {
-        // animated `setFrame` can be inaccurate!
-        window.setFrame(rect, display: true, animate: true)
-        window.setFrame(rect, display: true)
-      }
-      updateWindowParametersForMPV(withFrame: rect)
-    }
-
-    // generate thumbnails after video loaded if it's the first time
-    if !isVideoLoaded {
-      player.generateThumbnails()
-      isVideoLoaded = true
-    }
-
-    // UI and slider
-    updatePlayTime(withDuration: true, andProgressBar: true)
-    if oscPosition == .floating {
-      // The new image aspect can change without a window resize. Wait for
-      // AppKit's pending geometry update before positioning the floating OSC.
-      DispatchQueue.main.async { [weak self] in self?.oscFloatingView.updatePosition() }
-    }
-    player.events.emit(.windowSizeAdjusted, data: rect)
+    return rect
   }
 
   func updateWindowParametersForMPV(withFrame frame: NSRect? = nil) {

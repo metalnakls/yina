@@ -19,6 +19,40 @@ import os.log
 /// scheduling, display detection, tone-mapping policy, and paused-frame capture.
 class ViewLayer: CAMetalLayer, @unchecked Sendable {
 
+  /// The Metal backend asks once when it creates the swapchain. A read-only
+  /// cache or an older renderer simply leaves shader translation uncached.
+  @objc var plMetalShaderCacheDirectory: URL? { Self.shaderDirectory }
+
+  private static let shaderDirectory: URL? = {
+    let directory = Utility.cacheURL.appendingPathComponent("MetalShaders", isDirectory: true)
+    let files = FileManager.default
+    do {
+      try files.createDirectory(at: directory, withIntermediateDirectories: true)
+    } catch {
+      return nil
+    }
+    // Trim translations and compiled pipelines off the render queue.
+    DispatchQueue.global(qos: .utility).async {
+      let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
+      guard let urls = try? files.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys)) else { return }
+      let shaders = urls.compactMap { url -> (URL, Date, Int)? in
+        let name = url.pathExtension == "metallib" ? url.deletingPathExtension().lastPathComponent : url.lastPathComponent
+        guard name.count == 16, name.allSatisfy(\.isHexDigit),
+              let entry = try? url.resourceValues(forKeys: keys), entry.isRegularFile == true else { return nil }
+        return (url, entry.contentModificationDate ?? .distantPast, entry.fileSize ?? 0)
+      }
+      var remaining = 8 * 1024 * 1024
+      for (index, shader) in shaders.sorted(by: { $0.1 > $1.1 }).enumerated() {
+        if index < 128, shader.2 <= remaining {
+          remaining -= shader.2
+        } else {
+          try? files.removeItem(at: shader.0)
+        }
+      }
+    }
+    return directory
+  }()
+
   private final class SnapshotRequest: @unchecked Sendable {
     private let lock = NSLock()
     private var continuation: CheckedContinuation<NSImage?, Never>?

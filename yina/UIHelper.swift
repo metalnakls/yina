@@ -109,14 +109,18 @@ class UIHelper {
     return btn
   }
 
-  func colorWell(bindTo key: Preference.Key) -> NSColorWell {
+  func colorWell(bindTo key: Preference.Key? = nil) -> NSColorWell {
     let colorWell = NSColorWell()
     colorWell.translatesAutoresizingMaskIntoConstraints = false
     colorWell.colorWellStyle = .expanded
+    // Let AppKit create the shared panel when the user opens a color well.
+    colorWell.supportsAlpha = true
     colorWell.size(height: 24)
-    colorWell.bind(.value, to: AppEnvironment.defaults,
-                   withKeyPath: key.rawValue,
-                   options: [.valueTransformer: MPVColorStringTransformer()])
+    if let key {
+      colorWell.bind(.value, to: AppEnvironment.defaults,
+                     withKeyPath: key.rawValue,
+                     options: [.valueTransformer: MPVColorStringTransformer()])
+    }
     return colorWell
   }
 

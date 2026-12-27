@@ -384,9 +384,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     // Start after profile migration and feed cleanup, using Sparkle’s programmatic lifecycle.
     updaterController.startUpdater()
 
-    // show alpha in color panels
-    NSColorPanel.shared.showsAlpha = true
-
     // other initializations at App level
     NSWindow.allowsAutomaticWindowTabbing = false
 

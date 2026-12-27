@@ -155,6 +155,21 @@ class MPVTrack: NSObject {
 
   var decoderDesc: String?
 
+  /// Before track selection, a single uncropped video stream can tell AppKit
+  /// the window size. Leave ambiguous or transformed geometry to the decoder.
+  static func initialVideoSize(in tracks: [[String: Any]]) -> NSSize? {
+    let videos = tracks.filter { $0["type"] as? String == "video" && $0["albumart"] as? Bool != true }
+    guard videos.count == 1, let track = videos.first, track["image"] as? Bool != true,
+          MPVController.nodeValueAsInt(track["demux-rotation"]) == 0,
+          (track["demux-par"] as? Double ?? 1) == 1 else { return nil }
+    let w = MPVController.nodeValueAsInt(track["demux-w"])
+    let h = MPVController.nodeValueAsInt(track["demux-h"])
+    guard w > 0, h > 0,
+          [0, w].contains(MPVController.nodeValueAsInt(track["demux-crop-w"])),
+          [0, h].contains(MPVController.nodeValueAsInt(track["demux-crop-h"])) else { return nil }
+    return NSSize(width: w, height: h)
+  }
+
   init(id: Int, type: TrackType, isDefault: Bool, isForced: Bool, isImage: Bool = false,
        isSelected: Bool, isExternal: Bool) {
     self.id = id

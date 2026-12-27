@@ -50,6 +50,29 @@ ruby other/metal-deps/update-xcode-libraries.rb build/metal-deps/package/lib
 The shared Xcode configuration enables `IINA_ENABLE_METAL_RENDERER` for app
 builds. Compiling without this condition selects the OpenGL fallback.
 
+## Playback shader cache
+
+The Metal swapchain asks the host layer for `plMetalShaderCacheDirectory` at
+creation. yina supplies `MetalShaders` under its caches directory. Callers
+without the property keep their existing behavior. An explicit libplacebo GPU
+cache takes precedence.
+
+The Metal backend stores translated shader source and compute threadgroup
+sizes in libplacebo's checksummed cache files. Hits skip shaderc and
+SPIRV-Cross. A serial utility queue also archives each compiled pipeline.
+The binary key includes the GPU and raster layout. On a hit the renderer
+loads the archived library and requires Metal to match the full descriptor.
+On a miss it compiles the translation and replaces the archive atomically.
+If Metal rejects cached source, the renderer evicts it and translates again.
+
+Bump the format discriminator in `pass_cache_signature` when changing the
+payload or translation rules. The app trims the combined cache to 128 files
+and 8 MiB on first use in each process. New entries can take the cache
+past those limits until the next launch.
+
+Rebuild libplacebo from the pinned patch for this change to take effect.
+An older prepared dylib accepts the same layer and leaves the cache unused.
+
 ## Direct VideoToolbox on Metal
 
 The pinned experimental `libmpv_gpu_next` backend originally exposed an empty

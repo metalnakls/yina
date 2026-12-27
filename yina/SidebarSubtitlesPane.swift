@@ -560,11 +560,8 @@ fileprivate class SubStyleView: NSView {
   }
 
   private func createColorWell(_ keyPath: ReferenceWritableKeyPath<SubStyleView, NSColorWell?>, tag: Int) -> NSColorWell {
-    let colorWell = NSColorWell()
+    let colorWell = ui.colorWell()
     colorWell.tag = tag
-    colorWell.translatesAutoresizingMaskIntoConstraints = false
-    colorWell.colorWellStyle = .expanded
-    colorWell.size(height: 24)
     colorWell.target = self
     colorWell.action = #selector(colorAction)
     self[keyPath: keyPath] = colorWell

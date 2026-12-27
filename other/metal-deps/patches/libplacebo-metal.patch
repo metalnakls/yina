@@ -148,6 +148,20 @@ index 95a96c7..a435a94 100644
 +option('metal', type: 'feature', value: 'auto',
 +       description: 'Metal-based renderer')
 +
+diff --git a/src/cache.c b/src/cache.c
+index 52be554..73c3dbd 100644
+--- a/src/cache.c
++++ b/src/cache.c
+@@ -548,0 +549,9 @@ pl_cache_obj pl_cache_get_file(void *priv, uint64_t key)
++    // A corrupt entry length must not control an unbounded allocation.
++    long payload = ftell(fp);
++    if (payload < 0 || fseek(fp, 0, SEEK_END))
++        goto error;
++    long end = ftell(fp);
++    if (end < payload || (uint64_t) (end - payload) != entry.size ||
++        fseek(fp, payload, SEEK_SET))
++        goto error;
++
 diff --git a/src/cache.h b/src/cache.h
 index 65d06de..a55f5a1 100644
 --- a/src/cache.h
@@ -682,10 +696,10 @@ index 0000000..dbe9339
 +}
 diff --git a/src/metal/gpu.h b/src/metal/gpu.h
 new file mode 100644
-index 0000000..fa98652
+index 0000000..0d8eee2
 --- /dev/null
 +++ b/src/metal/gpu.h
-@@ -0,0 +1,153 @@
+@@ -0,0 +1,154 @@
 +/*
 + * This file is part of libplacebo.
 + *
@@ -745,6 +759,7 @@ index 0000000..fa98652
 +    struct pl_metal_ctx *ctx;
 +
 +    pl_spirv spirv; // GLSL -> SPIR-V compiler
++    pl_cache msl_cache; // Optional layer-provided store for translated shaders
 +
 +    // Command buffer state, held open across multiple GPU operations and
 +    // committed by gpu_flush / gpu_finish, or implicitly when switching
@@ -841,10 +856,10 @@ index 0000000..fa98652
 +bool pl_metal_gpu_is_failed(pl_gpu gpu);
 diff --git a/src/metal/gpu.m b/src/metal/gpu.m
 new file mode 100644
-index 0000000..2bfdb57
+index 0000000..8d18911
 --- /dev/null
 +++ b/src/metal/gpu.m
-@@ -0,0 +1,363 @@
+@@ -0,0 +1,364 @@
 +/*
 + * This file is part of libplacebo.
 + *
@@ -904,6 +919,7 @@ index 0000000..2bfdb57
 +    struct pl_gpu_metal *p = PL_PRIV(gpu);
 +    metal_cmd_submit(p, true);
 +
++    pl_cache_destroy(&p->msl_cache);
 +    pl_spirv_destroy(&p->spirv);
 +
 +    for (int sm = 0; sm < PL_TEX_SAMPLE_MODE_COUNT; sm++) {
@@ -1399,10 +1415,10 @@ index 0000000..27b9b15
 +}
 diff --git a/src/metal/gpu_pass.m b/src/metal/gpu_pass.m
 new file mode 100644
-index 0000000..1486dec
+index 0000000..56e7050
 --- /dev/null
 +++ b/src/metal/gpu_pass.m
-@@ -0,0 +1,918 @@
+@@ -0,0 +1,1093 @@
 +/*
 + * This file is part of libplacebo.
 + *
@@ -1655,6 +1671,7 @@ index 0000000..1486dec
 +
 +    pl_clock_t t0 = pl_clock_now();
 +    NSString *src = [NSString stringWithUTF8String:msl];
++    if (!src) return nil;
 +    id<MTLLibrary> lib = [device newLibraryWithSource:src options:opts error:&err];
 +    if (!lib) {
 +        PL_ERR(gpu, "Failed to compile MSL %s library: %s",
@@ -1669,12 +1686,20 @@ index 0000000..1486dec
 +    uint32_t vert_msl_len;
 +    uint32_t frag_msl_len;
 +    uint32_t comp_msl_len;
++    uint32_t local_size[3]; // SPIRV-Cross supplies the compute workgroup shape
 +};
 +
 +static uint64_t pass_cache_signature(pl_gpu gpu, const struct pl_pass_params *params)
 +{
 +    struct pl_gpu_metal *p = PL_PRIV(gpu);
 +    uint64_t hash = CACHE_KEY_METAL_MSL;
++    pl_hash_merge(&hash, 2); // cache layout and Metal translation policy
++    pl_hash_merge(&hash, params->type);
++    pl_hash_merge(&hash, params->push_constants_size);
++    for (int i = 0; i < params->num_descriptors; i++) {
++        pl_hash_merge(&hash, params->descriptors[i].type);
++        pl_hash_merge(&hash, params->descriptors[i].binding);
++    }
 +    pl_hash_merge(&hash, pl_str0_hash(params->glsl_shader));
 +    if (params->type == PL_PASS_RASTER)
 +        pl_hash_merge(&hash, pl_str0_hash(params->vertex_shader));
@@ -1687,25 +1712,47 @@ index 0000000..1486dec
 +    return hash;
 +}
 +
++static pl_cache metal_shader_cache(pl_gpu gpu)
++{
++    struct pl_gpu_metal *p = PL_PRIV(gpu);
++    pl_cache cache = pl_gpu_cache(gpu);
++    return cache ? cache : p->msl_cache;
++}
++
 +static bool metal_use_cached_msl(pl_gpu gpu, pl_pass pass,
 +                                  const struct pl_pass_params *params,
 +                                  pl_cache_obj *obj,
 +                                  const char **out_vert, const char **out_frag,
 +                                  const char **out_comp)
 +{
-+    const pl_cache gpu_cache = pl_gpu_cache(gpu);
++    const pl_cache gpu_cache = metal_shader_cache(gpu);
 +    obj->key = pass_cache_signature(gpu, params);
 +    if (!gpu_cache || !pl_cache_get(gpu_cache, obj))
 +        return false;
 +
 +    if (obj->size < sizeof(struct metal_msl_cache_header))
-+        return false;
++        goto invalid;
 +
 +    struct metal_msl_cache_header *hdr = obj->data;
 +    size_t required = sizeof(*hdr) + hdr->vert_msl_len + hdr->frag_msl_len
 +                                   + hdr->comp_msl_len;
-+    if (obj->size < required)
-+        return false;
++    if (obj->size != required)
++        goto invalid;
++    if (out_comp) {
++        if (!hdr->comp_msl_len || hdr->vert_msl_len || hdr->frag_msl_len)
++            goto invalid;
++        uint32_t remaining = gpu->glsl.max_group_threads;
++        for (int i = 0; i < 3; i++) {
++            uint32_t n = hdr->local_size[i];
++            if (!n || n > remaining || n > gpu->glsl.max_group_size[i])
++                goto invalid;
++            remaining /= n;
++        }
++        struct pl_pass_metal *pass_p = PL_PRIV(pass);
++        memcpy(pass_p->local_size, hdr->local_size, sizeof(pass_p->local_size));
++    } else if (!hdr->vert_msl_len || !hdr->frag_msl_len || hdr->comp_msl_len) {
++        goto invalid;
++    }
 +
 +    const uint8_t *ptr = (const uint8_t *) obj->data + sizeof(*hdr);
 +
@@ -1730,13 +1777,18 @@ index 0000000..1486dec
 +    }
 +
 +    return true;
++
++invalid:
++    // File-backed caches keep existing keys. Evict stale entries before filling.
++    pl_cache_set(gpu_cache, &(pl_cache_obj) { .key = obj->key });
++    return false;
 +}
 +
 +static void metal_update_msl_cache(pl_gpu gpu, uint64_t key,
 +                                    const char *vert_msl, const char *frag_msl,
-+                                    const char *comp_msl)
++                                    const char *comp_msl, const uint32_t *local_size)
 +{
-+    const pl_cache gpu_cache = pl_gpu_cache(gpu);
++    const pl_cache gpu_cache = metal_shader_cache(gpu);
 +    if (!gpu_cache)
 +        return;
 +
@@ -1749,6 +1801,8 @@ index 0000000..1486dec
 +        .frag_msl_len = flen,
 +        .comp_msl_len = clen,
 +    };
++    if (local_size)
++        memcpy(hdr.local_size, local_size, sizeof(hdr.local_size));
 +
 +    pl_str cache = {0};
 +    pl_str_append(NULL, &cache, (pl_str){ (uint8_t *) &hdr, sizeof(hdr) });
@@ -1760,6 +1814,111 @@ index 0000000..1486dec
 +        pl_str_append(NULL, &cache, (pl_str){ (uint8_t *) comp_msl, clen });
 +
 +    pl_cache_str(gpu_cache, key, &cache);
++}
++
++// Each archive includes the library and one pipeline. Metal validates the full
++// descriptor; a miss always falls through to ordinary compilation.
++static NSURL *pipeline_url(pl_gpu gpu, id<MTLDevice> device, uint64_t key,
++                           const struct pl_pass_params *params)
++{
++    struct pl_gpu_metal *p = PL_PRIV(gpu);
++    if (!p->msl_cache || pl_gpu_cache(gpu))
++        return nil;
++
++    pl_hash_merge(&key, device.registryID);
++    if (params->type == PL_PASS_RASTER) {
++        pl_hash_merge(&key, metal_plfmt(params->target_format));
++        pl_hash_merge(&key, params->vertex_stride);
++        for (int i = 0; i < params->num_vertex_attribs; i++) {
++            const struct pl_vertex_attrib *va = &params->vertex_attribs[i];
++            pl_hash_merge(&key, va->location);
++            pl_hash_merge(&key, va->offset);
++            pl_hash_merge(&key, pl_fmt_to_mtl_vertex(va->fmt));
++        }
++        if (params->blend_params) {
++            pl_hash_merge(&key, params->blend_params->src_rgb);
++            pl_hash_merge(&key, params->blend_params->dst_rgb);
++            pl_hash_merge(&key, params->blend_params->src_alpha);
++            pl_hash_merge(&key, params->blend_params->dst_alpha);
++        }
++    }
++    const char *dir = p->msl_cache->params.priv;
++    NSString *path = [NSString stringWithFormat:@"%s%016llx.metallib", dir, (unsigned long long) key];
++    return [NSURL fileURLWithPath:path isDirectory:NO];
++}
++
++static id cached_pipeline(id<MTLDevice> device, NSURL *url, MTLRenderPipelineDescriptor *render)
++{
++    if (!url || ![NSFileManager.defaultManager fileExistsAtPath:url.path])
++        return nil;
++
++    MTLBinaryArchiveDescriptor *desc = [MTLBinaryArchiveDescriptor new];
++    desc.url = url;
++    id<MTLBinaryArchive> binary = [device newBinaryArchiveWithDescriptor:desc error:NULL];
++    if (!binary)
++        return nil;
++    id<MTLLibrary> lib = [device newLibraryWithURL:url error:NULL];
++    MTLPipelineOption options = MTLPipelineOptionFailOnBinaryArchiveMiss;
++    if (!render) {
++        id<MTLFunction> fn = [lib newFunctionWithName:@"main0"];
++        if (fn.functionType != MTLFunctionTypeKernel)
++            return nil;
++        MTLComputePipelineDescriptor *cp = [MTLComputePipelineDescriptor new];
++        cp.computeFunction = fn;
++        cp.binaryArchives = @[binary];
++        return [device newComputePipelineStateWithDescriptor:cp options:options
++                                                reflection:NULL error:NULL];
++    }
++
++    // The linker renames one of the two "main0" entry points. Match stages.
++    MTLRenderPipelineDescriptor *rp = [render copy];
++    for (NSString *name in lib.functionNames) {
++        id<MTLFunction> fn = [lib newFunctionWithName:name];
++        if (fn.functionType == MTLFunctionTypeVertex)
++            rp.vertexFunction = fn;
++        if (fn.functionType == MTLFunctionTypeFragment)
++            rp.fragmentFunction = fn;
++    }
++    if (!rp.vertexFunction || !rp.fragmentFunction)
++        return nil;
++    rp.binaryArchives = @[binary];
++    return [device newRenderPipelineStateWithDescriptor:rp options:options
++                                           reflection:NULL error:NULL];
++}
++
++static void save_pipeline(id<MTLDevice> device, NSURL *url,
++                          MTLRenderPipelineDescriptor *render, id<MTLFunction> compute)
++{
++    if (!url)
++        return;
++    static dispatch_once_t once;
++    static dispatch_queue_t writer;
++    dispatch_once(&once, ^{
++        writer = dispatch_queue_create("libplacebo.metal.cache",
++            dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
++    });
++    // Capture only immutable Metal objects. The player can close before the
++    // write finishes, and concurrent players must never see partial archives.
++    dispatch_async(writer, ^{
++        @autoreleasepool {
++            MTLBinaryArchiveDescriptor *desc = [MTLBinaryArchiveDescriptor new];
++            id<MTLBinaryArchive> binary = [device newBinaryArchiveWithDescriptor:desc error:NULL];
++            if (render) {
++                if (![binary addRenderPipelineFunctionsWithDescriptor:render error:NULL])
++                    return;
++            } else {
++                MTLComputePipelineDescriptor *cp = [MTLComputePipelineDescriptor new];
++                cp.computeFunction = compute;
++                if (![binary addComputePipelineFunctionsWithDescriptor:cp error:NULL])
++                    return;
++            }
++            NSURL *temp = [url.URLByDeletingLastPathComponent
++                URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
++            if (![binary serializeToURL:temp error:NULL] ||
++                rename(temp.fileSystemRepresentation, url.fileSystemRepresentation))
++                [NSFileManager.defaultManager removeItemAtURL:temp error:NULL];
++        }
++    });
 +}
 +
 +static bool pass_create_compute(pl_gpu gpu, pl_pass pass,
@@ -1779,11 +1938,17 @@ index 0000000..1486dec
 +    const char *msl  = NULL;
 +    bool success = false;
 +
++    NSURL *url = nil;
 +    bool from_cache = metal_use_cached_msl(gpu, pass, params, &obj,
 +                                            NULL, NULL, &msl);
-+    if (from_cache)
++    url = pipeline_url(gpu, device, obj.key, params);
++    if (from_cache) {
 +        PL_DEBUG(gpu, "Using cached MSL compute shader");
++        pso = cached_pipeline(device, url, nil);
++        if (pso) goto ready;
++    }
 +
++translate:
 +    if (!msl) {
 +        msl = compile_glsl_to_msl(gpu, pass, GLSL_SHADER_COMPUTE,
 +                                   params->glsl_shader,
@@ -1807,6 +1972,8 @@ index 0000000..1486dec
 +        goto error;
 +    }
 +
++    save_pipeline(device, url, nil, fn);
++ready:
 +    pass_p->is_compute = true;
 +    pass_p->pso = (void *) CFBridgingRetain(pso);
 +
@@ -1825,10 +1992,18 @@ index 0000000..1486dec
 +    }
 +
 +    if (!from_cache)
-+        metal_update_msl_cache(gpu, obj.key, NULL, NULL, msl);
++        metal_update_msl_cache(gpu, obj.key, NULL, NULL, msl, pass_p->local_size);
 +
 +    success = true;
 +error:
++    if (!success && from_cache && !pso && url) {
++        // A newer Metal compiler may reject formerly valid cached source.
++        pl_cache_set(metal_shader_cache(gpu), &(pl_cache_obj) { .key = obj.key });
++        from_cache = false;
++        err = nil;
++        msl = NULL;
++        goto translate;
++    }
 +    pl_cache_obj_free(&obj);
 +    return success;
 +}
@@ -1853,39 +2028,10 @@ index 0000000..1486dec
 +    const char *vert_msl = NULL, *frag_msl = NULL;
 +    bool success = false;
 +
++    NSURL *url = nil;
 +    bool from_cache = metal_use_cached_msl(gpu, pass, params, &obj,
 +                                            &vert_msl, &frag_msl, NULL);
-+    if (from_cache)
-+        PL_DEBUG(gpu, "Using cached MSL raster shaders");
-+
-+    if (!vert_msl) {
-+        vert_msl = compile_glsl_to_msl(gpu, pass, GLSL_SHADER_VERTEX,
-+                                        params->vertex_shader, has_pushc, NULL);
-+        if (!vert_msl) goto error;
-+    }
-+
-+    if (!frag_msl) {
-+        frag_msl = compile_glsl_to_msl(gpu, pass, GLSL_SHADER_FRAGMENT,
-+                                        params->glsl_shader, has_pushc, NULL);
-+        if (!frag_msl) goto error;
-+    }
-+
-+    vert_lib = make_library(gpu, device, vert_msl, "vertex");
-+    if (!vert_lib) goto error;
-+
-+    frag_lib = make_library(gpu, device, frag_msl, "fragment");
-+    if (!frag_lib) goto error;
-+
-+    vert_fn = [vert_lib newFunctionWithName:@"main0"];
-+    frag_fn = [frag_lib newFunctionWithName:@"main0"];
-+    if (!vert_fn || !frag_fn) {
-+        PL_ERR(gpu, "Raster library missing 'main0' entry point");
-+        goto error;
-+    }
-+
 +    rp = [MTLRenderPipelineDescriptor new];
-+    rp.vertexFunction   = vert_fn;
-+    rp.fragmentFunction = frag_fn;
 +
 +    rp.colorAttachments[0].pixelFormat = metal_plfmt(params->target_format);
 +
@@ -1920,6 +2066,41 @@ index 0000000..1486dec
 +        rp.vertexDescriptor = vd;
 +    }
 +
++    url = pipeline_url(gpu, device, obj.key, params);
++    if (from_cache) {
++        PL_DEBUG(gpu, "Using cached MSL raster shaders");
++        pso = cached_pipeline(device, url, rp);
++        if (pso) goto ready;
++    }
++
++translate:
++    if (!vert_msl) {
++        vert_msl = compile_glsl_to_msl(gpu, pass, GLSL_SHADER_VERTEX,
++                                        params->vertex_shader, has_pushc, NULL);
++        if (!vert_msl) goto error;
++    }
++
++    if (!frag_msl) {
++        frag_msl = compile_glsl_to_msl(gpu, pass, GLSL_SHADER_FRAGMENT,
++                                        params->glsl_shader, has_pushc, NULL);
++        if (!frag_msl) goto error;
++    }
++
++    vert_lib = make_library(gpu, device, vert_msl, "vertex");
++    if (!vert_lib) goto error;
++
++    frag_lib = make_library(gpu, device, frag_msl, "fragment");
++    if (!frag_lib) goto error;
++
++    vert_fn = [vert_lib newFunctionWithName:@"main0"];
++    frag_fn = [frag_lib newFunctionWithName:@"main0"];
++    if (!vert_fn || !frag_fn) {
++        PL_ERR(gpu, "Raster library missing 'main0' entry point");
++        goto error;
++    }
++
++    rp.vertexFunction = vert_fn;
++    rp.fragmentFunction = frag_fn;
 +    pso = [device newRenderPipelineStateWithDescriptor:rp error:&err];
 +    if (!pso) {
 +        PL_ERR(gpu, "Failed to create MTLRenderPipelineState: %s",
@@ -1927,6 +2108,8 @@ index 0000000..1486dec
 +        goto error;
 +    }
 +
++    save_pipeline(device, url, rp, nil);
++ready:
 +    pass_p->is_compute = false;
 +    pass_p->pso = (void *) CFBridgingRetain(pso);
 +
@@ -1945,10 +2128,18 @@ index 0000000..1486dec
 +    }
 +
 +    if (!from_cache)
-+        metal_update_msl_cache(gpu, obj.key, vert_msl, frag_msl, NULL);
++        metal_update_msl_cache(gpu, obj.key, vert_msl, frag_msl, NULL, NULL);
 +
 +    success = true;
 +error:
++    if (!success && from_cache && !pso && url) {
++        // A newer Metal compiler may reject formerly valid cached source.
++        pl_cache_set(metal_shader_cache(gpu), &(pl_cache_obj) { .key = obj.key });
++        from_cache = false;
++        err = nil;
++        vert_msl = frag_msl = NULL;
++        goto translate;
++    }
 +    pl_cache_obj_free(&obj);
 +    return success;
 +}
@@ -3041,10 +3232,10 @@ index 0000000..9d188b4
 \ No newline at end of file
 diff --git a/src/metal/swapchain.m b/src/metal/swapchain.m
 new file mode 100644
-index 0000000..8567fda
+index 0000000..d674374
 --- /dev/null
 +++ b/src/metal/swapchain.m
-@@ -0,0 +1,351 @@
+@@ -0,0 +1,372 @@
 +/*
 + * This file is part of libplacebo.
 + *
@@ -3067,6 +3258,12 @@ index 0000000..8567fda
 +#include "../swapchain.h"
 +
 +#import <QuartzCore/CAMetalLayer.h>
++
++// The host owns its cache location and retention policy. Other Metal layers
++// keep libplacebo's default behavior, including caller-supplied GPU caches.
++@protocol PLMetalShaderCacheProvider
++@property (nonatomic, readonly) NSURL *plMetalShaderCacheDirectory;
++@end
 +
 +struct metal_sw {
 +    struct pl_sw_fns impl;
@@ -3352,6 +3549,21 @@ index 0000000..8567fda
 +
 +    CAMetalLayer *layer = (__bridge CAMetalLayer *) params->layer;
 +    id<MTLDevice> device = (__bridge id<MTLDevice>) metal->device;
++
++    struct pl_gpu_metal *backend = PL_PRIV(gpu);
++    if (!backend->msl_cache && !pl_gpu_cache(gpu) &&
++        [layer respondsToSelector:@selector(plMetalShaderCacheDirectory)]) {
++        NSURL *dir = [(id<PLMetalShaderCacheProvider>) layer plMetalShaderCacheDirectory];
++        if (dir.isFileURL && dir.fileSystemRepresentation) {
++            backend->msl_cache = pl_cache_create(pl_cache_params(
++                .max_object_size = 512 * 1024,
++                .max_total_size = 8 * 1024 * 1024,
++                .get = pl_cache_get_file,
++                .set = pl_cache_set_file,
++                .priv = pl_asprintf((void *) gpu, "%s/", dir.fileSystemRepresentation)
++            ));
++        }
++    }
 +
 +    layer.device = device;
 +

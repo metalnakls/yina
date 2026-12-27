@@ -118,6 +118,69 @@ AppKit resized the window. Keep tracing through the resize. On another
 launch the clock advanced at 2.69 s even though the host never became
 eligible to draw. Playback position alone cannot measure the first frame.
 
+### Shader cache comparison
+
+The embedded Metal renderer had no cache attached when it looked up a video
+shader. The [renderer patch](../../other/metal-deps/README.md#playback-shader-cache)
+now reuses the translation from GLSL to Metal source across launches.
+
+For the same silent clip, separate processes drew through the signed
+renderer with VideoToolbox on an offscreen 1280×800 layer. A first run with
+an empty translation cache took 1,610 ms to render the first video frame.
+It also incurred Metal compiler work, so it is separate from the paired
+comparison below. These measurements end when the draw returns.
+
+| Translation cache | Draw times in ms | Median | Shader work per draw |
+|---|---|---:|---|
+| Disabled | 146.8, 114.4, 112.9 | 114.4 ms | 10 shader stages translated |
+| Warm | 31.0, 29.7, 29.4 | 29.7 ms | 5 pass hits, 0 stages translated |
+
+A separate comparison of translated source, archived Metal libraries and
+full pipeline archives gave medians of 27.9, 28.2 and 28.2 ms respectively.
+The five source entries used 20 KiB on disk. The archives used 184 KiB and
+writing them inline took the draw to 133 ms with the translation cache warm.
+Truncating one disposable entry rebuilt just that pass and the next process
+hit all five again.
+
+### Window sizing and presentation
+
+The initial window was acquiring 1280×800 drawables while the configured
+video needed 640×360. Applying the final frame without animation shortened
+the resize to about 10 ms. Two or three drawables still disappeared because
+the file-loaded property replies arrived after the first video draw began.
+The preloaded hook exposed the container dimensions about 140 ms earlier.
+Sizing there eliminated the extra scaling passes on this clip. All five
+relaunches presented the first video drawable.
+
+Three relaunches with translated shader source took 750, 863 and 987 ms to
+the first presented frame. The two uncached comparisons took 1,002 and
+1,027 ms. But the first launch of the newly signed build took 3,238 ms.
+It spent 1,014 ms before Swift main and 1,026 ms in the first draw despite
+three translation hits. That result motivated saving compiled pipelines
+after creation on a utility queue.
+
+### Compiled pipelines across builds
+
+The preceding build wrote all three archives after its first video frame
+was presented. A fresh signed Release build then used those archives with
+the same generated 640×360 H.264 clip. The test window stayed above other
+windows during measurement. Each launch used a clean profile and shared
+only the isolated shader cache. All four loaded the three translations and
+compiled pipelines, kept the color panel unopened and presented the first
+640×360 video drawable without a discard.
+
+| Launch | Before Swift main | First video draw | Launch to presentation |
+|---|---:|---:|---:|
+| First after signing | 1,054 ms | 49 ms | 1,806 ms |
+| Relaunch 1 | 68 ms | 45 ms | 746 ms |
+| Relaunch 2 | 69 ms | 46 ms | 771 ms |
+| Relaunch 3 | 69 ms | 45 ms | 754 ms |
+
+The relaunch median was **754 ms**. The first launch after signing had an
+existing shader cache. A new shader combination still needs compilation.
+Separate launches vary in loader and UI time, so the difference in total
+time cannot all be attributed to shader caching.
+
 ## Retention fixes
 
 The logger's pending buffer and visible log list now retain at most 10,000

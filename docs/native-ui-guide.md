@@ -55,6 +55,14 @@ History uses a SwiftUI table in `HistoryWindowController`. `HistoryRow.snapshot`
 
 Control–Command–L opens the SwiftUI Log table in `LogWindowController`. The controller flushes logs while visible. Native scroll notifications track whether to follow new entries.
 
+For a direct windowed open, `PlayerCore.addInitialWindowSizeHook` reads the container's track list in mpv's `on_preloaded` hook and lets decoding continue while AppKit sizes the window. `MPVTrack.initialVideoSize` requires one video stream with unambiguous dimensions. Cropped, rotated and anamorphic video waits for output geometry.
+
+`MainWindowController.videoWindowFrame` computes both the early frame and the one confirmed by mpv. Only confirmed geometry releases the startup hold. The first size applies immediately and later resizes honor the animation setting. Welcome owns its fullscreen transition separately.
+
+`UIHelper.colorWell` enables opacity on each well so launching the player can leave the shared color panel unopened.
+
+`ViewLayer.plMetalShaderCacheDirectory` supplies the [playback shader cache](../other/metal-deps/README.md#playback-shader-cache) to the renderer. Use the [first-frame timing procedure](history/perf-investigation.md#first-video-frame-2026-12-27) to distinguish a cache hit, a completed draw and a visible frame.
+
 Playback and PiP recordings, Metal frame probes and media opening timings compile only in Debug. Run `python3 other/tests/pip-trace-smoke.py` to check both trace writers with isolated output.
 
 ## PiP shutdown
