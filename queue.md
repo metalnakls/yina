@@ -10,6 +10,7 @@
 - 2026-12-27 — Investigate occasional missed presentations at 120 Hz with the desktop backdrop and projected cards. · owner: metalnakls
 
 ## Queue
+- 2026-12-27 — Remove the colored pools and hard rims from the play sphere and smooth its edges in motion. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
