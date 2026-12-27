@@ -17,6 +17,8 @@
 
 ## Queue
 - 2026-12-27 — Make the fullscreen player title bar transparent if possible or black, keeping the filename and window controls. · owner: metalnakls
+- 2026-12-27 — Restore translucent Welcome glass, soften its shadows and brighten the jelly play piece · owner: metalnakls
+- 2026-12-27 — Feather the edge of the refracted card inside the play sphere. Keep the sphere and jelly silhouette sharp. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
