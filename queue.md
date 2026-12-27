@@ -10,7 +10,6 @@
 - 2026-12-27 — Investigate occasional missed presentations at 120 Hz with the desktop backdrop and projected cards. · owner: metalnakls
 
 ## Queue
-- 2026-12-27 — Remove the colored pools and hard rims from the play sphere and smooth its edges in motion. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -68,3 +67,4 @@
 - 2026-12-27 — Keep slow Welcome swipes continuous, carry fast flicks farther and check presentation against 120 fps. · owner: metalnakls
 - 2026-12-27 — Set the opal play piece deep inside the sphere with a moving front reflection. · owner: metalnakls
 - 2026-12-27 — Keep the play shape triangular at rest with a luminous milk jelly interior and a soft response to movement. · owner: metalnakls
+- 2026-12-27 — Remove the colored pools and hard rims from the play sphere and smooth its edges in motion. · owner: metalnakls

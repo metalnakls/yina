@@ -26,7 +26,9 @@ Hovering turns the card slightly left and brings a glass sphere from behind the 
 
 The shelf targets 120 fps for all visible animation, including the ambient drift. The display's maximum refresh rate caps the request. In Low Power Mode the shelf requests 15 Hz at rest and up to 60 Hz during interaction. To measure actual presentation, count positive `MTLDrawable.presentedTime` samples during a visible swipe. A display-link callback alone does not establish that a frame reached the screen.
 
-The shader traces rays through water and glass to the movie image. Keep the image beyond the focal plane so detail survives in the center. The soft play triangle sits just behind the sphere's equator. Light passes through milky layers at different depths. A faint reflection bends along the lower wall and the front window reflection moves independently across the triangle.
+The shader traces rays through water and glass to the movie image. Keep the image beyond the focal plane so detail survives in the center. The soft play triangle sits just behind the sphere's equator. Its neutral, milky layers scatter light at different depths. The front window reflection travels across the triangle and a faint reflection bends along the lower wall. The sphere's silhouette picks up light only from the illuminated directions.
+
+`ShowCarousel.metal` takes four subpixel samples inside the visible sphere and resolves their premultiplied colors in linear light. This smooths the triangle, refraction and outer edge together. Keep the sampling pattern fixed relative to the display pixel as the card turns. The movie, labels and other cards retain their normal sampling cost.
 
 `ShowFolderCardView` drives a separate `ShowCardSpring` from the projected sphere's velocity. `playBend` moves the tip and its inner reflection together. The base stays anchored and the sphere keeps its shape and hit area. Slow ambient drift falls below the spring threshold. Reduce Motion holds the triangle still.
 
