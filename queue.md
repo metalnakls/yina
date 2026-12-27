@@ -10,8 +10,6 @@
 - 2026-12-27 — Investigate occasional missed presentations at 120 Hz with the desktop backdrop and projected cards. · owner: metalnakls
 
 ## Queue
-- 2026-12-27 — Keep the play sphere intact on exit and loosen short, quick Welcome drags. · owner: metalnakls
-- 2026-12-27 — Compare type for the show and episode titles on actual Welcome cards. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -73,3 +71,5 @@
 - 2026-12-27 — Give Welcome cards more independent drag weight, interrupt ambient motion and ease it back after a slower return. · owner: metalnakls
 - 2026-12-27 — Give standalone Jelly Play previews standard macOS menus and app shortcuts. · owner: metalnakls
 - 2026-12-27 — Build and install signed local yina 12 with the neutral jelly sphere, smoother scrolling and 120 fps animation target. · owner: metalnakls
+- 2026-12-27 — Keep the play sphere intact on exit and loosen short, quick Welcome drags. · owner: metalnakls
+- 2026-12-27 — Compare type for the show and episode titles on actual Welcome cards. · owner: metalnakls

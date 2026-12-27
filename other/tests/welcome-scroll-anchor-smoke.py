@@ -52,6 +52,16 @@ import simd
       let paused = drift.time
       drift.advance(by: dt, dragging: false)
       precondition(drift.time == paused)
+
+      // A quick pull lasts only four display ticks at 60 Hz. The trailing
+      // card should already have moved before the pointer is released.
+      var quick = ShowCardDrag(at: .zero), trail = ShowCardSpring()
+      for frame in 1...(fps / 15) {
+        quick.sample(CGPoint(x: 2000 * Double(frame) * dt, y: 0), elapsed: dt)
+        trail.advance(by: dt, dragVelocity: quick.velocity, index: 1, role: .trailing)
+      }
+      precondition(trail.offset.x < -9 && trail.offset.x > -20)
+      print("\(fps) Hz, fast pull \(-trail.offset.x) pt before release")
     }
     precondition(lag.max()! - lag.min()! < 0.5)
     var swipe = ShowCarouselMotion()

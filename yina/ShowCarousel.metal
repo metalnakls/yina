@@ -22,6 +22,7 @@ struct Card {
   float4 playLens;       // orbit center in card coordinates, radius, phase
   float4 developing;     // time, phase offset, image reveal, waiting for a frame
   float2 playBend;       // displacement of the soft tip inside the rigid sphere
+  float playPeak;        // furthest point reached in the current entrance
 };
 
 struct Vertex {
@@ -583,8 +584,12 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
     float2 v = p - card.playLens.xy;
     float dist = length(v);
     if (dist < r + 17.f) {
-      float rise = smoothstep(0.39f, 0.72f, phase);
-      float opacity = smoothstep(0.f, 0.28f, phase) * (1 - defocus);
+      // The face occludes the approaching sphere only on the way in.
+      // Keep the glass, gel and their shadow together throughout the exit.
+      float depth = max(phase, card.playPeak);
+      float rise = smoothstep(0.39f, 0.72f, depth);
+      float fade = smoothstep(0.16f * depth, 0.76f * depth, phase);
+      float opacity = smoothstep(0.f, 0.28f, depth) * fade * (1 - defocus);
       float cover = opacity * mix(smoothstep(-feather, feather, sd), 1.f, rise);
       float2 fall = float2(2.f, 5.f) - parallax * 2.8f;
       float shadow = spot(v - fall, float2(r + 3, r + 1));
@@ -694,7 +699,7 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
           body += 0.24f * silver * bottom * gauss(border + 2.7f,2.1f);
           body += sunlight * 0.27f * spot(q - float2(0.01f,0.819f),float2(0.35f,0.065f));
           body = mix(body, silver, saturate(glint));
-          float visible = smoothstep(0.14f,0.58f,phase);
+          float visible = smoothstep(0.14f,0.58f,depth);
           // The lower inner wall reflects a foreshortened, inverted image of
           // the gel. Its light sinks into the caustic as the ball turns.
           if (horizon > 0.5f && abs(q.x) < 0.5f) {
@@ -704,7 +709,7 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
             body += sunlight * (0.18f * visible * soft * gauss(ghost.x,0.41f));
           }
           float mask = 0, gain = 0;
-          if (dist < 0.78f * r && phase > 0.14f) {
+          if (dist < 0.78f * r && visible > 0) {
             float cast = 0;
             float4 gel = playJelly(water, innerPoint, parallax - tilt, phase, body,
                                    card.playBend, card.developing.y, 0.5f * pixel / r, cast, gain);

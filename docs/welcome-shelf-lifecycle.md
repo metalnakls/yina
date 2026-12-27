@@ -14,7 +14,7 @@ Front cards draw directly to the window. For each returning card, `ShowCarouselR
 
 Drag any card or the space between cards to move the window. A card click becomes a native window drag after three points. During the drag, the display link samples the pointer in screen coordinates. Each card follows the filtered velocity on a separate damped spring. The grabbed card stays closest to the pointer. The other cards trail farther and take longer to settle. The spring also drives a slight tilt and stretch in the projected plane. The window keeps its crop until the springs settle. The logical layout stays fixed as the window changes size.
 
-`ShowCardDrift` holds the ambient bob, tilt and moving reflections at their current phase throughout a drag. After release, the springs get 160 ms on their own. Drift speed then eases back over 560 ms. Another drag pauses the motion immediately. Artwork, the progress reveal and the play piece keep their own timing.
+`ShowCardDrift` holds the ambient bob, tilt and moving reflections at their current phase throughout a drag. Fast pulls build up the trailing movement sooner. The display link samples the last movement even when the mouse button comes up between frames. After release, the springs get 160 ms on their own. Drift speed then eases back over 560 ms. Another drag pauses the motion immediately. Artwork, the progress reveal and the play piece keep their own timing.
 
 Run `python3 other/tests/welcome-scroll-anchor-smoke.py` to check drag response, rebound and carousel snapping at 60, 90 and 120 Hz.
 
@@ -24,7 +24,7 @@ The spring predicts one destination from release velocity and ignores the system
 
 When a card arrives or leaves, keep the last presented pose of each surviving identity. `ShowCardMove` interpolates the projected corners to the new layout, including changes in aspect ratio. Removed cards leave hit testing immediately. The final departing card keeps the surface visible until the empty prompt can fade in. A quick reversal reuses the same native button and texture.
 
-Hovering turns the card slightly left and brings a glass sphere from behind the lower corner. `ShowCardPose.playLens` supplies the center, radius and phase to both input and Metal. The sphere uses the playback controls’ fade preferences, with a quicker return spring on pointer exit. Hover and scroll velocity move short highlights around the rim.
+Hovering turns the card slightly left and brings a glass sphere from behind the lower corner. `ShowCardPose.playLens` supplies the center, radius and phase to both input and Metal. The sphere uses the playback controls’ fade preferences, with a quicker return spring on pointer exit. `playPeak` holds the depth reached during entry so the full sphere fades in front of the card on exit. Hover and scroll velocity move short highlights around the rim.
 
 The shelf targets 120 fps for all visible animation, including the ambient drift. The display's maximum refresh rate caps the request. In Low Power Mode the shelf requests 15 Hz at rest and up to 60 Hz during interaction. To measure actual presentation, count positive `MTLDrawable.presentedTime` samples during a visible swipe. A display-link callback alone does not establish that a frame reached the screen.
 

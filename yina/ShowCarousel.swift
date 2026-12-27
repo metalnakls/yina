@@ -173,6 +173,7 @@ struct ShowCarouselMotion {
 struct ShowCardDrag {
   private var point: CGPoint
   private(set) var velocity = SIMD2<Float>.zero
+  var releasePoint: CGPoint?
 
   init(at point: CGPoint) { self.point = point }
 
@@ -220,11 +221,16 @@ struct ShowCardSpring {
     let weight = sin(phase + 0.65)
     let variation = sin(phase + 1.3)
     let extent, delay, frequency, damping: Float
+    // A short flick can finish before the trailing cards reach their lag.
+    // Load the springs faster at high speeds. Leave their return unchanged.
+    let speed = simd_length(dragVelocity)
+    let flick = min(1, max(0, (speed - 520) / 1100))
     switch role {
     case .held:
-      (extent, delay, frequency, damping) = (7.5, 0.020, 28, 0.68)
+      (extent, delay, frequency, damping) = (7.5, 0.020, 28 + 7 * flick, 0.68)
     case .trailing:
-      (extent, delay, frequency, damping) = (20 + 3 * weight, 0.068 + 0.019 * weight, 19 + 3 * variation, 0.57)
+      (extent, delay, frequency, damping) = (20 + 3 * weight, 0.068 + 0.019 * weight,
+                                              19 + 3 * variation + 10 * flick, 0.57 + 0.10 * flick)
     case .playPiece:
       (extent, delay, frequency, damping) = (15 + 3 * weight, 0.045 + 0.012 * weight, 27 + 4.5 * variation, 0.51)
     }

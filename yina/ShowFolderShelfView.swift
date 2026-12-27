@@ -42,6 +42,7 @@ final class ShowFolderCardView: NSButton {
   private let phase: Float
   fileprivate var stoppedDeveloping: Double?
   fileprivate private(set) var play: Float = 0
+  private var playPeak: Float = 0
   private var playVelocity: Float = 0
   private var playCenter: SIMD2<Float>?
   private var playSpring = ShowCardSpring()
@@ -189,6 +190,9 @@ final class ShowFolderCardView: NSButton {
         playVelocity = 0
       }
     }
+    // Once the ball has come forward, keep it on that side of the glass
+    // until it fades away. A quick re-entry resumes at the same depth.
+    playPeak = play > 0 ? max(playPeak, min(1, play)) : 0
     let t = reduced || fadeDuration == 0 ? 1 : Float(min(1, max(0, (time - fadeStart) / fadeDuration)))
     if t == 1 { previous = nil; fadeDuration = 0 }
     let saved = progress.x < 0 ? 0 : Float(show.progress)
@@ -201,7 +205,7 @@ final class ShowFolderCardView: NSButton {
       previous: previous, blend: t * t * (3 - 2 * t), progress: tip, play: play,
       light: sample.light, sweeping: sweeping, compression: press,
       developing: SIMD4(flow, phase, reveal, stoppedDeveloping == nil ? 1 : 0),
-      playBend: playBend(for: pose, elapsed: elapsed, reduced: reduced))
+      playBend: playBend(for: pose, elapsed: elapsed, reduced: reduced), playPeak: playPeak)
   }
 
   override var mouseDownCanMoveWindow: Bool { false }
@@ -505,15 +509,17 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     // Display-link timestamps can be several frames ahead of scroll input.
     // Age the finger velocity on the input clock, not the presentation clock.
     motion.advance(by: dt, count: cards.count, reduced: instantaneous, at: CACurrentMediaTime())
-    if windowDrag != nil {
-      if NSEvent.pressedMouseButtons & 1 == 0 {
-        windowDrag = nil
-      } else if !instantaneous {
-        windowDrag?.sample(NSEvent.mouseLocation, elapsed: dt)
-      }
-    }
-    let dragVelocity = windowDrag?.velocity ?? .zero
     if !instantaneous { drift.advance(by: dt, dragging: windowDrag != nil) }
+    var dragVelocity = SIMD2<Float>.zero
+    if var drag = windowDrag {
+      // AppKit can deliver mouse-up between display ticks, or the window
+      // server can own it. Consume the final movement in either case.
+      if !instantaneous {
+        drag.sample(drag.releasePoint ?? NSEvent.mouseLocation, elapsed: dt)
+        dragVelocity = drag.velocity
+      }
+      windowDrag = drag.releasePoint != nil || NSEvent.pressedMouseButtons & 1 == 0 ? nil : drag
+    }
     for (index, card) in cards.enumerated() {
       if instantaneous {
         card.spring = ShowCardSpring()
@@ -794,7 +800,11 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   }
 
   override func mouseUp(with event: NSEvent) {
-    windowDrag = nil
+    if windowDrag != nil {
+      windowDrag?.releasePoint = NSEvent.mouseLocation
+      requestFrame()
+      return
+    }
     guard let touch else { return }
     self.touch = nil
     requestFrame()
