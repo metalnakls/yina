@@ -11,6 +11,7 @@
 - 2026-12-27 — Revisit Welcome show and episode typography later. Keep the current fonts for now. The rounded and New York previews were declined. · owner: metalnakls
 
 ## Queue
+- 2026-12-27 — Install local yina 12 with quick-drag response and a full sphere fade on pointer exit. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
