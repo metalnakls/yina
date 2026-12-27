@@ -10,7 +10,7 @@
 
 ## Queue
 - 2026-12-27 — Keep slow Welcome swipes continuous, carry fast flicks farther and check presentation against 120 fps. · owner: metalnakls
-- 2026-12-27 — Compare a denser play shape visibly embedded inside the sphere. · owner: metalnakls
+- 2026-12-27 — Set the opal play piece deep inside the sphere with a moving front reflection. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -64,3 +64,4 @@
 - 2026-12-27 — Show image concepts for the play control inside the glass sphere after startup work · owner: metalnakls
 - 2026-12-27 — Preview the play sphere with stronger refraction around a solid, rounded triangle that fades from pearl at the edges to clear glass in the center. · owner: metalnakls
 - 2026-12-27 — Preview the approved solid play shape with a clear center, rounder glass, softer reflections and one soft shadow for the Welcome cards. · owner: metalnakls
+- 2026-12-27 — Compare a denser play shape visibly embedded inside the sphere. · owner: metalnakls
