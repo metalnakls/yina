@@ -18,7 +18,7 @@
 - 2026-12-27 — Make the fullscreen player title bar transparent if possible or black, keeping the filename and window controls. · owner: metalnakls
 - 2026-12-27 — Bring episode numbers forward and make each moving material take over the glass before uncovering the movie. · owner: metalnakls
 - 2026-12-27 — Keep regular and clear system glass switchable across all card counts in the Welcome preview. · owner: metalnakls
-- 2026-12-27 — Smooth the handoff from a Welcome card into fullscreen playback. · owner: metalnakls
+- 2026-12-27 — Fix the card fading to black and back during fullscreen entry. Keep the picture visible through the handoff. · owner: metalnakls
 - 2026-12-27 — Loosen the path of rear Welcome cards while keeping the front positions stable. · owner: metalnakls
 
 ## Completed
