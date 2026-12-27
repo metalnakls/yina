@@ -211,6 +211,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   var didFinishLastRemoval: (() -> Void)?
   private var hasContent: Bool { !cards.isEmpty || hasDepartures }
   private var motion = ShowCarouselMotion()
+  private var scrollExtent = CGRect.null
   private var pointer = SIMD2<Float>(repeating: 0.5)
   private var aim = SIMD2<Float>(repeating: 0.5)
   private var filteredAim = SIMD2<Float>(repeating: 0.5)
@@ -218,8 +219,6 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   private var inside = false
   private var lastTick = 0.0
   private let epoch = CACurrentMediaTime()
-  private var lastScroll: Double?
-  private var horizontalScroll = false
   private var hapticTime = -Double.infinity
   private weak var feltHover: ShowFolderCardView?
   private var touch: (button: ShowFolderCardView, down: NSEvent)?
@@ -242,7 +241,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   }
 
   private var interacting: Bool {
-    motion.moving || lastScroll != nil || touch != nil || windowDrag != nil ||
+    motion.moving || touch != nil || windowDrag != nil ||
       playback != nil || hasDepartures || cards.contains { $0.spring.moving || $0.move != nil }
   }
 
@@ -372,7 +371,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       surface.isHidden = true
       renderer?.releaseBlurSurfaces()
       lastTick = 0
-      lastScroll = nil
+      scrollExtent = .null
       touch = nil
       windowDrag = nil
       grabbed = nil
@@ -428,10 +427,13 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
 
   private func refreshRate(active: Bool) {
     guard let link else { return }
-    let maxFPS = Float(window?.screen?.maximumFramesPerSecond ?? 60)
-    let fps: Float = active ? max(30, lowPower ? min(60, maxFPS) : maxFPS) : (lowPower ? 15 : 30)
+    // The glass, light and orbit keep moving between gestures. Use the same
+    // cadence through hover, scroll and release without a 30 Hz first tick.
+    let maximum = Float(window?.screen?.maximumFramesPerSecond ?? 60)
+    let limit: Float = lowPower ? (active ? 60 : 15) : 120
+    let fps = min(maximum > 0 ? maximum : 60, limit)
     if link.preferredFrameRateRange.preferred != fps {
-      link.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, fps), maximum: fps, preferred: fps)
+      link.preferredFrameRateRange = CAFrameRateRange(minimum: fps, maximum: fps, preferred: fps)
     }
   }
 
@@ -476,11 +478,9 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     let dt = lastTick > 0 ? min(0.064, max(0, time - lastTick)) : 1 / 60
     lastTick = time
     let instantaneous = reduced || renderer == nil
-    if let lastScroll, time - lastScroll > 0.09 {
-      motion.end(at: time)
-      self.lastScroll = nil
-    }
-    motion.advance(by: dt, count: cards.count, reduced: instantaneous)
+    // Display-link timestamps can be several frames ahead of scroll input.
+    // Age the finger velocity on the input clock, not the presentation clock.
+    motion.advance(by: dt, count: cards.count, reduced: instantaneous, at: CACurrentMediaTime())
     if windowDrag != nil {
       if NSEvent.pressedMouseButtons & 1 == 0 {
         windowDrag = nil
@@ -594,7 +594,12 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       draws.sort { $0.pose.scale < $1.pose.scale }
       if !hasContent { notifyIfEmpty() }
     }
-    if !extent.isNull, !settling, touch == nil, playback == nil { fitWindow?(extent) }
+    // Expand only as needed during a swipe. Shrinking and re-expanding on
+    // each turn forces synchronous window resizes in the middle of a flick.
+    scrollExtent = motion.moving ? scrollExtent.union(extent) : .null
+    if !extent.isNull, !settling, touch == nil, playback == nil {
+      fitWindow?(scrollExtent.isNull ? extent : scrollExtent)
+    }
     finishInteraction()
     return draws
   }
@@ -653,7 +658,6 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     if changed {
       poses = []
       touch = nil
-      lastScroll = nil
       motion.reset(to: selectedPath.flatMap { paths.firstIndex(of: $0) } ?? min(index, max(0, cards.count - 1)))
     }
     setPresented(presented)
@@ -671,7 +675,6 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
 
   func step(_ delta: Int) {
     guard cards.count > 1 else { return }
-    lastScroll = nil
     motion.step(delta)
     requestFrame()
   }
@@ -738,12 +741,6 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
   }
 
-  private func drag(by distance: CGFloat, at time: Double) {
-    if let crossing = motion.drag(by: distance / stride, at: time) {
-      haptic(crossing == .nudge ? .alignment : .levelChange, time: time, interval: 0.065)
-    }
-  }
-
   override func mouseDown(with event: NSEvent) {
     let point = convert(event.locationInWindow, from: nil)
     guard let button = card(at: point) else { beginWindowDrag(event, card: nil); return }
@@ -793,19 +790,13 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       if delta != 0 { step(delta < 0 ? 1 : -1) }
       return
     }
-    if event.phase.contains(.began) { lastScroll = nil }
-    if lastScroll == nil && (dx != 0 || dy != 0) {
-      horizontalScroll = abs(dx) >= abs(dy)
-      motion.begin(at: event.timestamp)
-    }
-    let delta = horizontalScroll ? dx : dy
-    if delta != 0 {
-      drag(by: -delta, at: event.timestamp)
-      lastScroll = event.timestamp
+    if dx != 0 || dy != 0,
+       let crossing = motion.scroll(by: SIMD2(dx, dy), stride: stride, at: event.timestamp,
+                                    began: event.phase.contains(.began), phased: !event.phase.isEmpty) {
+      haptic(crossing == .nudge ? .alignment : .levelChange, time: event.timestamp, interval: 0.065)
     }
     if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
       motion.end(at: event.timestamp, cancelled: event.phase.contains(.cancelled))
-      lastScroll = nil
     }
     requestFrame()
   }

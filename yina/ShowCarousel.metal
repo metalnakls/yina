@@ -207,10 +207,13 @@ static float3 playProfile(float2 point) {
 }
 
 static float4 playSolid(float3 p) {
-  float3 core = playProfile(p.xy);
-  float taper = 0.84f + 1.4f * dot(p.xy, p.xy);
+  float radial = dot(p.xy, p.xy);
+  float bow = 1.f + 0.38f * radial;
+  float3 core = playProfile(p.xy * bow);
+  float2 slope = core.xy * bow + 0.76f * dot(core.xy,p.xy) * p.xy;
+  float taper = 0.88f + 1.95f * radial;
   float2 q = float2(max(core.z, 0.f), p.z * taper);
-  float3 gradient = float3(core.xy * q.x + 2.8f * p.z * p.xy * q.y, taper * q.y);
+  float3 gradient = float3(slope * q.x + 3.9f * p.z * p.xy * q.y, taper * q.y);
   return float4(gradient, (length(q) - 0.176f) * 0.78f);
 }
 
@@ -218,12 +221,14 @@ static float4 playSolid(float3 p) {
 // piece. The glass, the water and the piece each have their own normal.
 static float4 playGem(float3 water, float3 innerPoint, float2 view, float phase, float3 transmitted,
                       float footprint, thread float &shadow, thread float &white) {
-  float3 front = normalize(float3(-0.12f + view.x * 0.46f - (1 - phase) * 0.65f,
-                                 -0.11f + 0.34f * view.y, 1.f));
+  float3 front = normalize(float3(-0.15f + view.x * 0.36f - (1 - phase) * 0.56f,
+                                 -0.11f + 0.28f * view.y, 1.f));
   float3 u = normalize(float3(front.z, 0, -front.x));
   float3 v = cross(front, u);
-  float3 start = innerPoint - float3(-0.032f + 0.066f * view.x, -0.022f + 0.05f * view.y, -0.048f);
-  float3 origin = float3(dot(start,u), dot(start,v), dot(start,front)) / 0.81f;
+  // Hold the pearl behind the equator. Its position inside the ball is
+  // fixed. Moving the eye shifts it through the curved glass and water.
+  float3 start = innerPoint - float3(-0.029f, -0.019f, -0.12f);
+  float3 origin = float3(dot(start,u), dot(start,v), dot(start,front)) / 0.79f;
   float3 ray = float3(dot(water,u), dot(water,v), dot(water,front));
   float slope = max(0.12f, -ray.z);
   float3 plane = origin + ray * (origin.z / slope);
@@ -244,22 +249,21 @@ static float4 playGem(float3 water, float3 innerPoint, float2 view, float phase,
   float3 reflection = reflect(water, normal);
   float facing = saturate(-dot(water, normal));
   float flank = 1 - facing * facing;
-  float diffuse = saturate(dot(key, normal));
-  float highlight = powr(saturate(dot(reflection, key)), 18.f);
-  float bounce = powr(saturate(dot(reflection, normalize(float3(0.42f,0.88f,0.23f)))), 14.f);
-  // Transmission peaks at normal incidence. The thick shoulders scatter
-  // light from the window, with warm internal reflection on the underside.
-  float3 pearl = mix(float3(0.46f,0.50f,0.58f), float3(0.99f,0.91f,0.84f), diffuse);
-  float3 inside = refract(water, normal, 1.333f / 1.54f);
-  float2 light = plane.xy + 0.62f * inside.xy;
-  float cool = spot(light + float2(0.025f,0.016f), float2(0.21f,0.042f));
-  float warm = spot(light - float2(0.015f,0.113f), float2(0.033f,0.028f));
-  float3 through = transmitted * 0.78f + float3(0.16f,0.18f,0.22f)
-                 + float3(0.12f,0.23f,0.35f) * cool + float3(0.38f,0.23f,0.08f) * warm;
-  float3 solid = mix(through, pearl, 0.18f + 0.79f * smoothstep(0.f,0.78f,flank));
-  float rim = powr(1 - facing, 3.f);
-  solid += 0.32f * highlight + rim * 0.16f + float3(0.48f,0.31f,0.14f) * bounce;
-  white = 0.34f * highlight + 0.075f * bounce + 0.05f * rim;
+  float diffuse = saturate(0.45f + 0.55f * dot(key, normal));
+  float highlight = powr(saturate(dot(reflection, key)), 12.f);
+  float bounce = powr(saturate(dot(reflection, normalize(float3(0.42f,0.88f,0.23f)))), 10.f) *
+                 gauss(plane.x + 0.078f, 0.166f);
+  // Milk glass scatters the window light through its volume. Only a small
+  // amount of film color survives through the thick center.
+  float3 opal = mix(float3(0.39f,0.34f,0.33f), float3(0.98f,0.917f,0.866f), diffuse);
+  float3 core = mix(float3(0.53f,0.59f,0.68f), opal, 0.34f);
+  float3 solid = mix(core, opal, 0.84f * smoothstep(0.f,0.88f,flank));
+  solid *= 0.71f + 0.29f * smoothstep(0.f,0.51f,facing);
+  solid = mix(solid, transmitted, 0.105f * facing * facing);
+  // Broad upper shoulder and a narrower transmitted, amber glint below.
+  solid += 0.20f * highlight + float3(0.57f,0.31f,0.065f) * bounce;
+  solid += float3(0.09f,0.10f,0.13f) * gauss(reflection.y + 0.56f,0.17f) * saturate(reflection.x);
+  white = 0.25f * highlight * highlight + 0.10f * bounce;
   return float4(solid, coverage);
 }
 
@@ -569,7 +573,7 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
                          (0.49f * shadow + 0.23f * gauss(dist - r + 0.6f, 3.f));
       result = over(result, float3(0.006f,0.009f,0.017f), castShadow);
       float border = dist - r;
-      float sphereAA = max(0.25f, pixel * 0.72f);
+      float sphereAA = max(0.065f, pixel * 0.72f);
       if (border < sphereAA) {
         float coverage = (1 - smoothstep(-sphereAA, sphereAA, border)) * cover;
         float2 local = v / r;
@@ -602,11 +606,13 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
         float footprint = max(length(dfdx(projected)), length(dfdy(projected)));
         float rayLOD = clamp(log2(2.5f * max(0.12f, footprint)), 0.f, 4.f);
         float3 filmRay = frameAt(frame, previous, uvRay, rayLOD, blend, display);
-        float3 backdrop = float3(0.05f, 0.059f, 0.08f);
-        float3 body = mix(backdrop, filmRay * 0.81f + 0.037f, onFilm);
+        float3 backdrop = float3(0.037f, 0.047f, 0.067f);
+        float3 body = backdrop + filmRay * (0.81f * onFilm);
         float3 silver = float3(0.83f,0.91f,1.f);
         float3 sunlight = float3(1.f,0.94f,0.87f);
+        float2 sweep = tanh(card.lighting.xy * float2(0.056f,0.085f));
         float2 drift = parallax * 0.18f + (card.layers.zw - float2(0.4f,0.08f)) * 0.20f;
+        drift += 0.13f * sweep;
         drift += float2(-0.41f, 0.34f) * (1 - phase);
         float fresnel = 0.04f + 0.92f * powr(1 - incidence, 4.3f);
         float footprintAA = sphereAA / r;
@@ -639,31 +645,57 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
         float top = powr(saturate(polar), 5.f);
         float bottom = powr(saturate(-polar), 5.f);
         float arc = length(q + float2(0.035f,0.064f)) - 0.94f;
-        float width = 0.036f + footprintAA;
-        float3 bands = (arc + float3(0.019f,0.f,-0.023f)) / width;
-        float3 focus = exp(-bands * bands) * spot(q - float2(0.23f,0.87f), float2(0.34f,0.28f));
-        float edge = filament(border + 0.55f, 0.59f, sphereAA);
-        float glint = edge * (0.10f + 0.59f * top + 0.51f * bottom);
-        float rim = filament(border + 1.88f, 0.48f, sphereAA) * (top + bottom);
-        float imageRim = filament(cardEdge + 1.2f, 0.62f, span) * (0.08f + 0.28f * top);
-        body += silver * imageRim + sunlight * (0.29f * rim + 0.90f * focus);
-        body += 0.17f * silver * bottom * gauss(border + 3.f,2.7f);
-        body = mix(body, silver, saturate(glint + fresnel * (0.21f + 0.34f * top)));
+        float width = 0.019f + footprintAA;
+        float3 bands = (arc + float3(0.010f,0.f,-0.014f)) / width;
+        float3 focus = exp(-bands * bands) * spot(q - float2(0.46f,0.73f), float2(0.34f,0.28f));
+        float edge = filament(border + 0.31f, 0.23f, sphereAA);
+        float glint = edge * (0.13f + 0.78f * top + 0.76f * bottom);
+        float rim = filament(border + 1.05f, 0.21f, sphereAA) * (top + bottom);
+        // The far wall returns a compressed image of the bright card lip.
+        // It bends around the pearl, which occludes it at the next layer.
+        float2 returnPoint = card.playLens.xy - (hit * 0.73f + float2(0.31f,0.02f)) * r;
+        float lip = cardDistance(returnPoint - size * 0.5f, size * 0.5f, radius);
+        float lipAA = max(footprint * 0.54f, 0.15f);
+        float3 caustic = float3(filament(lip + 0.68f,0.42f,lipAA),
+                                 filament(lip + 0.56f,0.44f,lipAA),
+                                 filament(lip + 0.42f,0.46f,lipAA));
+        float lipLight = 0.115f + 0.26f * bottom + 0.09f * local.x;
+        body += (caustic + 0.31f * gauss(lip + 0.55f, 1.5f)) * lipLight;
+        body += sunlight * (0.61f * rim + 0.87f * focus);
+        body += 0.24f * silver * bottom * gauss(border + 2.7f,2.1f);
+        body += sunlight * 0.27f * spot(q - float2(0.01f,0.819f),float2(0.35f,0.065f));
+        body = mix(body, silver, saturate(glint + fresnel * (0.13f + 0.24f * top)));
+        float visible = smoothstep(0.14f,0.58f,phase);
+        // The lower inner wall reflects a foreshortened, inverted image of
+        // the pearl. Its light sinks into the caustic as the ball turns.
+        if (horizon > 0.5f && abs(q.x) < 0.5f) {
+          float2 ghost = float2(q.x - 0.033f, 0.752f - horizon) / float2(0.62f,0.205f);
+          float soft = 1 - smoothstep(-0.12f,0.37f,playProfile(ghost).z);
+          body += sunlight * (0.18f * visible * soft * gauss(ghost.x,0.41f));
+        }
         float mask = 0, gain = 0;
         if (dist < 0.78f * r && phase > 0.14f) {
           float cast = 0;
           float4 gem = playGem(water, innerPoint, parallax - tilt, phase, body, pixel / r, cast, gain);
-          float visible = smoothstep(0.14f,0.58f,phase);
           mask = gem.a * visible;
           body = mix(body * (1 - cast * visible), gem.rgb, mask);
         }
-        // The reflection is on the outer surface, in front of the play piece.
-        body += max(0.f, 1 - body) * sunlight * reflectionLight;
+        // Carry the soft edge of the window across the front of the pearl.
+        // Project in reflected directions on the sphere, independent of the
+        // transmitted ray that found the solid. The two slide past each other.
+        float2 sky = reflection.xy - 0.82f * drift - 0.15f * sweep;
+        float2 softbox = float2(sky.x - sky.y, sky.x + sky.y) * 0.7071f;
+        float fold = softbox.y + 0.43f - 0.28f * softbox.x * softbox.x;
+        float veil = (1 - smoothstep(-0.17f,0.016f,fold)) * gauss(softbox.x,0.76f)
+                   * smoothstep(-0.08f,0.7f,reflection.z);
+        float frontLight = reflectionLight + 0.24f * veil;
+        body = mix(body, sunlight, saturate(frontLight));
         float opaque = max(mask, saturate(fresnel + glint + reflectionLight + focus.g));
         float transmission = smoothstep(-0.62f * r, 0.62f * r, cardEdge);
         result = over(result, body, coverage * (1 - 0.28f * transmission * (1 - opaque)));
         whiteGain = mix(whiteGain, gain * mask, coverage);
-        float3 light = sunlight * (0.32f * glint + 0.36f * reflectionLight * hot + 0.22f * focus);
+        float3 light = sunlight * (0.32f * glint + 0.36f * reflectionLight * hot +
+                                   0.047f * veil + 0.22f * focus);
         specular = mix(specular, light, coverage);
       }
     }

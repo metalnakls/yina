@@ -19,6 +19,10 @@ struct ShowCarouselMotion {
   private var start = 0.0
   private var lastSample = 0.0
   private var tracking = false
+  private var unphased = false
+  private var initialTravel = SIMD2<Double>.zero
+  private var scrollAxis: Int?
+  private var fingerPosition = 0.0
   private var varied = false
   private var hapticAnchor: Double?
 
@@ -40,6 +44,10 @@ struct ShowCarouselMotion {
   mutating func begin(at time: Double) {
     destination = nil
     tracking = true
+    unphased = false
+    initialTravel = .zero
+    scrollAxis = nil
+    fingerPosition = position
     varied = false
     hapticAnchor = nil
     velocity = 0
@@ -47,25 +55,46 @@ struct ShowCarouselMotion {
     lastSample = time
   }
 
+  /// A tiny first diagonal delta can point across the intended axis. Keep
+  /// both components until two points of travel resolve it, then stay locked.
+  mutating func scroll(by delta: SIMD2<Double>, stride: Double, at time: Double,
+                       began: Bool, phased: Bool) -> Crossing? {
+    if began || !tracking { begin(at: time) }
+    unphased = !phased
+    if let scrollAxis {
+      guard delta[scrollAxis] != 0 else { return nil }
+      return drag(by: -delta[scrollAxis] / stride, at: time)
+    }
+    initialTravel += delta
+    let axis = abs(initialTravel.x) >= abs(initialTravel.y) ? 0 : 1
+    guard abs(initialTravel[axis]) >= 2 else { return nil }
+    scrollAxis = axis
+    return drag(by: -initialTravel[axis] / stride, at: time)
+  }
+
   /// Detents occur while the fingers are down. Use a little hysteresis so
   /// settling close to a card center does not keep retriggering its tap.
   @discardableResult
   mutating func drag(by distance: Double, at time: Double) -> Crossing? {
     if !tracking { begin(at: time) }
-    let dt = min(0.08, max(0.005, time - lastSample))
+    let dt = max(0.005, time - lastSample)
     let response = 1 - exp(-dt / 0.032)
     velocity += (distance / dt - velocity) * response
-    position += distance
+    fingerPosition += distance
+    // Ease individual low-speed ticks across display frames. Regular swipes
+    // stay attached to the fingers, and release always uses the full travel.
+    let lag = 0.006 * min(1, max(0, (1.2 - abs(velocity)) / 0.65))
+    position = min(fingerPosition + lag, max(fingerPosition - lag, position))
     lastSample = time
-    if !varied, abs(position - start) > 0.09 {
+    if !varied, abs(fingerPosition - start) > 0.09 {
       varyHeight()
       varied = true
     }
-    if abs(position - (hapticAnchor ?? start)) >= 0.86 {
-      hapticAnchor = position.rounded()
+    if abs(fingerPosition - (hapticAnchor ?? start)) >= 0.86 {
+      hapticAnchor = fingerPosition.rounded()
       return .step
     }
-    if hapticAnchor == nil, abs(position - start) >= 0.055 {
+    if hapticAnchor == nil, abs(fingerPosition - start) >= 0.055 {
       hapticAnchor = start.rounded()
       return abs(velocity) > 5 ? .step : .nudge
     }
@@ -73,13 +102,20 @@ struct ShowCarouselMotion {
   }
 
   private func target(for speed: Double) -> Double {
-    let projection = max(-2.6, min(2.6, speed * 0.165))
-    return (position + projection).rounded()
+    let travel = abs(speed) * 0.165
+    // Keep the normal throw intact. A faster flick can coast up to six
+    // spaces, with diminishing returns instead of a hard stop at 2.6.
+    let projection = travel <= 2.6 ? travel : 2.6 + 3.4 * (1 - exp((2.6 - travel) / 3.4))
+    return (fingerPosition + (speed < 0 ? -projection : projection)).rounded()
+  }
+
+  private func speed(at time: Double) -> Double {
+    velocity * max(0, 1 - max(0, time - lastSample - 0.015) / 0.07)
   }
 
   mutating func end(at time: Double, cancelled: Bool = false) {
     guard tracking else { return }
-    let speed = velocity * max(0, 1 - max(0, time - lastSample - 0.015) / 0.07)
+    let speed = speed(at: time)
     snap(to: cancelled ? start.rounded() : target(for: speed), speed: cancelled ? 0 : speed)
   }
 
@@ -98,14 +134,20 @@ struct ShowCarouselMotion {
     tracking = false
     destination = target
     let distance = target - position
-    frequency = 16.8 / sqrt(1 + 0.36 * max(0, abs(distance) - 1))
-    let limit = min(12, 12 * abs(distance))
+    frequency = 16.8 / sqrt(1 + 0.36 * min(2, max(0, abs(distance) - 1)))
+    let limit = min(28, 12 * abs(distance))
     velocity = max(-limit, min(limit, distance * speed < 0 ? speed * 0.15 : speed))
   }
 
   /// Closed-form damped spring, independent of the display's refresh rate.
-  mutating func advance(by dt: Double, count: Int, reduced: Bool) {
+  mutating func advance(by dt: Double, count: Int, reduced: Bool, at time: Double? = nil) {
     guard count > 1 else { reset(to: 0); return }
+    // Only devices that supply no end phase need a timeout. A slow
+    // trackpad gesture can have long pauses while the fingers stay down.
+    if tracking, unphased, let time, time - lastSample > 0.09 { end(at: lastSample) }
+    if tracking {
+      position += (fingerPosition - position) * (reduced ? 1 : 1 - exp(-dt / 0.014))
+    }
     if let target = destination {
       let decay = frequency * 0.87
       let omega = sqrt(frequency * frequency - decay * decay)
@@ -121,7 +163,8 @@ struct ShowCarouselMotion {
     }
     if reduced { bank = 0; bankTarget = 0; lean = 0; return }
     bank += (bankTarget - bank) * Float(1 - exp(-dt * 8))
-    lean += (Float(max(-1, min(1, velocity / 6))) - lean) * Float(1 - exp(-dt * 18))
+    let tiltSpeed = tracking ? speed(at: time ?? lastSample) : velocity
+    lean += (Float(max(-1, min(1, tiltSpeed / 6))) - lean) * Float(1 - exp(-dt * 18))
   }
 }
 

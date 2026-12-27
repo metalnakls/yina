@@ -7,10 +7,10 @@
 - 2026-12-27 — Show one empty, clear glass card without text. Clicking it opens the file picker. · owner: metalnakls
 - 2026-12-27 — Blur all visible Welcome cards together when quitting from the intro. Bring them into focus together when the intro appears. · owner: metalnakls
 - 2026-12-27 — Measure the delay before Swift main on the first launch after signing. Separate macOS validation and library loading from player startup. · owner: metalnakls
+- 2026-12-27 — Investigate occasional missed presentations at 120 Hz with the desktop backdrop and projected cards. · owner: metalnakls
 
 ## Queue
-- 2026-12-27 — Keep slow Welcome swipes continuous, carry fast flicks farther and check presentation against 120 fps. · owner: metalnakls
-- 2026-12-27 — Set the opal play piece deep inside the sphere with a moving front reflection. · owner: metalnakls
+- 2026-12-27 — Keep the play shape triangular at rest with a luminous milk jelly interior and a soft response to movement. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -65,3 +65,5 @@
 - 2026-12-27 — Preview the play sphere with stronger refraction around a solid, rounded triangle that fades from pearl at the edges to clear glass in the center. · owner: metalnakls
 - 2026-12-27 — Preview the approved solid play shape with a clear center, rounder glass, softer reflections and one soft shadow for the Welcome cards. · owner: metalnakls
 - 2026-12-27 — Compare a denser play shape visibly embedded inside the sphere. · owner: metalnakls
+- 2026-12-27 — Keep slow Welcome swipes continuous, carry fast flicks farther and check presentation against 120 fps. · owner: metalnakls
+- 2026-12-27 — Set the opal play piece deep inside the sphere with a moving front reflection. · owner: metalnakls
