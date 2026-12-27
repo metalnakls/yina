@@ -100,3 +100,4 @@
 - 2026-12-27 — Use native Liquid Glass underneath the projected Metal cards and follow system transparency. · owner: metalnakls
 - 2026-12-27 — Cover each card with the moving colors before revealing its first frame. Remove the cut edges. · owner: metalnakls
 - 2026-12-27 — Implement the approved photographic loading glass with a film burn, warm projection, dappled daylight and cobalt. Leave the night and rain study out. · owner: metalnakls
+- 2026-12-27 — Compare the current and narrower glass rim on identical moving cards, keeping the progress light and the four moving exposures. · owner: metalnakls
