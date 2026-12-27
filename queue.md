@@ -24,12 +24,12 @@
 - 2026-12-27 — Make the fullscreen player title bar transparent if possible or black, keeping the filename and window controls. · owner: metalnakls
 - 2026-12-27 — Soften the constant hazy rim on Welcome cards. Let long edges fade, keep corner depth and preserve the moving highlight and progress light. · owner: metalnakls
 - 2026-12-27 — Let the play sphere travel behind the card with a small change in perspective. · owner: metalnakls
-- 2026-12-27 — Preview soft overlapping colors in the existing card shape, with per-card palettes and no smoke. · owner: metalnakls
 - 2026-12-27 — Keep desktop blur behind transparent loading cards, including the returning row. · owner: metalnakls
 - 2026-12-27 — Show the play sphere only on sharp front cards. Keep the full card clickable. · owner: metalnakls
 - 2026-12-27 — Generate fresh, distinct loading colors per card with rich coverage and no preset palettes. · owner: metalnakls
 - 2026-12-27 — Use native Liquid Glass underneath the projected Metal cards and follow system transparency. · owner: metalnakls
 - 2026-12-27 — Cover each card with the moving colors before revealing its first frame. Remove the cut edges. · owner: metalnakls
+- 2026-12-27 — Choose the loading color treatment from the accent, related shades and contrasting light previews. Keep the desktop visible through native glass. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -98,3 +98,4 @@
 - 2026-12-27 — Preview colored glass drops opening into the movie shape alongside the full-size loading card. · owner: metalnakls
 - 2026-12-27 — Layer white, pastel and saturated smoke in the glass and clear it with a slower circular reveal. · owner: metalnakls
 - 2026-12-27 — Keep the last usable Welcome frame through a fade to black, save its picture settings and learn the active picture bounds. · owner: metalnakls
+- 2026-12-27 — Preview soft overlapping colors in the existing card shape, with per-card palettes and no smoke. · owner: metalnakls
