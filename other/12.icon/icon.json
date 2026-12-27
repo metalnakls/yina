@@ -1,0 +1,159 @@
+{
+  "features": [
+    "refractivity"
+  ],
+  "fill": {
+    "linear-gradient": [
+      "srgb:1.00000,0.90588,0.81569,1.00000",
+      "srgb:0.61176,0.47843,1.00000,1.00000"
+    ],
+    "orientation": {
+      "start": {
+        "x": 0.5,
+        "y": 0
+      },
+      "stop": {
+        "x": 0.5,
+        "y": 1
+      }
+    }
+  },
+  "groups": [
+    {
+      "name": "Next",
+      "layers": [
+        {
+          "name": "Next",
+          "image-name": "Next.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.38,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.24,
+        "strength": 0.19
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.18
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.92
+      },
+      "specular": true,
+      "blend-mode": "soft-light"
+    },
+    {
+      "name": "Now",
+      "layers": [
+        {
+          "name": "Now",
+          "image-name": "Now.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.38,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.24,
+        "strength": 0.19
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.18
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.92
+      },
+      "specular": true,
+      "blend-mode": "soft-light"
+    },
+    {
+      "name": "Previous",
+      "layers": [
+        {
+          "name": "Previous",
+          "image-name": "Previous.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.38,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.24,
+        "strength": 0.19
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.18
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.92
+      },
+      "specular": true,
+      "blend-mode": "soft-light"
+    },
+    {
+      "name": "Celluloid",
+      "layers": [
+        {
+          "name": "Celluloid",
+          "image-name": "Celluloid.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 1,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.45,
+        "strength": 0.21
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.62
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.45
+      },
+      "specular": true
+    },
+    {
+      "name": "Spectrum",
+      "layers": [
+        {
+          "name": "Spectrum",
+          "image-name": "Spectrum.svg",
+          "glass": false
+        }
+      ],
+      "opacity": 1,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": false,
+        "depth": 0.45,
+        "strength": 0.36
+      },
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      },
+      "specular": false
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

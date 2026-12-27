@@ -1,0 +1,104 @@
+{
+  "features": [
+    "refractivity"
+  ],
+  "fill": {
+    "linear-gradient": [
+      "srgb:1.00000,0.57255,0.16078,1.00000",
+      "srgb:1.00000,0.20392,0.09412,1.00000"
+    ],
+    "orientation": {
+      "start": {
+        "x": 0.5,
+        "y": 0
+      },
+      "stop": {
+        "x": 0.5,
+        "y": 1
+      }
+    }
+  },
+  "groups": [
+    {
+      "name": "Flight",
+      "layers": [
+        {
+          "name": "Flight",
+          "image-name": "Flight.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 1,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.45,
+        "strength": 0.4
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.66
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.38
+      },
+      "specular": true
+    },
+    {
+      "name": "Near wing",
+      "layers": [
+        {
+          "name": "Near wing",
+          "image-name": "Near wing.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 1,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.45,
+        "strength": 0.3
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.65
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.48
+      },
+      "specular": true
+    },
+    {
+      "name": "Far wing",
+      "layers": [
+        {
+          "name": "Far wing",
+          "image-name": "Far wing.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 1,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.45,
+        "strength": 0.28
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.65
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.51
+      },
+      "specular": true
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

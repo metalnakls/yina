@@ -1,0 +1,130 @@
+{
+  "features": [
+    "refractivity"
+  ],
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.80000,0.94902,1.00000,1.00000",
+      "srgb:0.08235,0.78431,0.99608,1.00000"
+    ],
+    "orientation": {
+      "start": {
+        "x": 0.5,
+        "y": 0
+      },
+      "stop": {
+        "x": 0.5,
+        "y": 1
+      }
+    }
+  },
+  "groups": [
+    {
+      "name": "Crest 3",
+      "layers": [
+        {
+          "name": "Crest 3",
+          "image-name": "Crest 3.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 1,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.42,
+        "strength": 0.51
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.72
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.38
+      },
+      "specular": true
+    },
+    {
+      "name": "Crest 2",
+      "layers": [
+        {
+          "name": "Crest 2",
+          "image-name": "Crest 2.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 1,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.42,
+        "strength": 0.51
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.72
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.38
+      },
+      "specular": true
+    },
+    {
+      "name": "Crest 1",
+      "layers": [
+        {
+          "name": "Crest 1",
+          "image-name": "Crest 1.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 1,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.42,
+        "strength": 0.51
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.72
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.38
+      },
+      "specular": true
+    },
+    {
+      "name": "Light",
+      "layers": [
+        {
+          "name": "Light",
+          "image-name": "Light.svg",
+          "glass": false
+        }
+      ],
+      "opacity": 1,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": false,
+        "depth": 0.45,
+        "strength": 0.36
+      },
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      },
+      "specular": false
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

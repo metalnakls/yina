@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="light0">
+      <stop offset="0.0000" stop-color="#ff343c"/>
+      <stop offset="0.3333" stop-color="#ff5567"/>
+      <stop offset="0.6667" stop-color="#ff8b59" stop-opacity="0.5019607843137255"/>
+      <stop offset="1.0000" stop-color="#ffd05a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="light1">
+      <stop offset="0.0000" stop-color="#ffc811"/>
+      <stop offset="0.3333" stop-color="#ffdb34"/>
+      <stop offset="0.6667" stop-color="#ffe771" stop-opacity="0.5333333333333333"/>
+      <stop offset="1.0000" stop-color="#ffff82" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="light2">
+      <stop offset="0.0000" stop-color="#7049ff"/>
+      <stop offset="0.3333" stop-color="#8154ff"/>
+      <stop offset="0.6667" stop-color="#886cff" stop-opacity="0.3137254901960784"/>
+      <stop offset="1.0000" stop-color="#de6aff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="light3">
+      <stop offset="0.0000" stop-color="#00ccae"/>
+      <stop offset="0.3333" stop-color="#00e5e4"/>
+      <stop offset="0.6667" stop-color="#26d4ff" stop-opacity="0.4"/>
+      <stop offset="1.0000" stop-color="#9298ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="light4">
+      <stop offset="0.0000" stop-color="#ffbce4"/>
+      <stop offset="0.5000" stop-color="#ffe1ef" stop-opacity="0.4"/>
+      <stop offset="1.0000" stop-color="#ffeef0" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g fill="url(#light0)"><ellipse cx="22" cy="96" rx="803" ry="811"/></g>
+  <g fill="url(#light1)"><ellipse cx="977" cy="105" rx="821" ry="781"/></g>
+  <g fill="url(#light2)"><ellipse cx="0" cy="915" rx="963" ry="810"/></g>
+  <g fill="url(#light3)"><ellipse cx="1004" cy="997" rx="770" ry="845"/></g>
+  <g fill="url(#light4)"><ellipse cx="502" cy="543" rx="444" ry="506"/></g>
+</svg>

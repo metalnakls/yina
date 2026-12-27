@@ -1,0 +1,130 @@
+{
+  "features": [
+    "refractivity"
+  ],
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.40784,0.25490,0.82745,1.00000",
+      "srgb:0.16471,0.07059,0.37255,1.00000"
+    ],
+    "orientation": {
+      "start": {
+        "x": 0.5,
+        "y": 0
+      },
+      "stop": {
+        "x": 0.5,
+        "y": 1
+      }
+    }
+  },
+  "groups": [
+    {
+      "name": "Bridge",
+      "layers": [
+        {
+          "name": "Bridge",
+          "image-name": "Bridge.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 1,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.45,
+        "strength": 0.16
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.64
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.22
+      },
+      "specular": true
+    },
+    {
+      "name": "Reflections",
+      "layers": [
+        {
+          "name": "Reflections",
+          "image-name": "Reflections.svg",
+          "glass": false
+        }
+      ],
+      "opacity": 0.24,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": false,
+        "depth": 0.45,
+        "strength": 0.36
+      },
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      },
+      "specular": false
+    },
+    {
+      "name": "Right eye",
+      "layers": [
+        {
+          "name": "Right eye",
+          "image-name": "Right eye.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 1,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.45,
+        "strength": 0.46
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.9
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.14
+      },
+      "specular": true
+    },
+    {
+      "name": "Left eye",
+      "layers": [
+        {
+          "name": "Left eye",
+          "image-name": "Left eye.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 1,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.45,
+        "strength": 0.46
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.9
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.16
+      },
+      "specular": true
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

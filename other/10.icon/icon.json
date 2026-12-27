@@ -1,0 +1,260 @@
+{
+  "features": [
+    "refractivity"
+  ],
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.09020,0.11373,0.42353,1.00000",
+      "srgb:0.08235,0.09020,0.27843,1.00000"
+    ],
+    "orientation": {
+      "start": {
+        "x": 0.5,
+        "y": 0
+      },
+      "stop": {
+        "x": 0.5,
+        "y": 1
+      }
+    }
+  },
+  "groups": [
+    {
+      "name": "Lens 5",
+      "layers": [
+        {
+          "name": "Lens 5",
+          "image-name": "Lens 5.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.53,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.28,
+        "strength": -0.14
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.13
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.93
+      },
+      "specular": true
+    },
+    {
+      "name": "Lens 4",
+      "layers": [
+        {
+          "name": "Lens 4",
+          "image-name": "Lens 4.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.53,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.28,
+        "strength": -0.14
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.13
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.93
+      },
+      "specular": true
+    },
+    {
+      "name": "Lens 3",
+      "layers": [
+        {
+          "name": "Lens 3",
+          "image-name": "Lens 3.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.53,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.28,
+        "strength": -0.14
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.13
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.93
+      },
+      "specular": true
+    },
+    {
+      "name": "Lens 2",
+      "layers": [
+        {
+          "name": "Lens 2",
+          "image-name": "Lens 2.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.53,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.28,
+        "strength": -0.14
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.13
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.93
+      },
+      "specular": true
+    },
+    {
+      "name": "Lens 1",
+      "layers": [
+        {
+          "name": "Lens 1",
+          "image-name": "Lens 1.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 0.53,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.28,
+        "strength": -0.14
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.13
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.93
+      },
+      "specular": true
+    },
+    {
+      "name": "Reflection",
+      "layers": [
+        {
+          "name": "Reflection",
+          "image-name": "Reflection.svg",
+          "glass": false
+        }
+      ],
+      "opacity": 0.73,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": false,
+        "depth": 0.45,
+        "strength": 0.36
+      },
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      },
+      "specular": false
+    },
+    {
+      "name": "Sea",
+      "layers": [
+        {
+          "name": "Sea",
+          "image-name": "Sea.svg",
+          "glass": false
+        }
+      ],
+      "opacity": 1,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": false,
+        "depth": 0.45,
+        "strength": 0.36
+      },
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      },
+      "specular": false
+    },
+    {
+      "name": "Sun",
+      "layers": [
+        {
+          "name": "Sun",
+          "image-name": "Sun.svg",
+          "glass": true
+        }
+      ],
+      "opacity": 1,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.45,
+        "strength": 0.05
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.56
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      },
+      "specular": true
+    },
+    {
+      "name": "Sky",
+      "layers": [
+        {
+          "name": "Sky",
+          "image-name": "Sky.svg",
+          "glass": false
+        }
+      ],
+      "opacity": 1,
+      "blur-material": null,
+      "refractivity": {
+        "enabled": false,
+        "depth": 0.45,
+        "strength": 0.36
+      },
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      },
+      "specular": false
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

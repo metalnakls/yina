@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tint" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.0000" stop-color="#ffffff"/>
+      <stop offset="0.5000" stop-color="#f1eeff"/>
+      <stop offset="1.0000" stop-color="#d4c4ff"/>
+    </linearGradient>
+  </defs>
+  <g fill="url(#tint)"><g transform="translate(26 26) scale(.95) rotate(-12 512 512)"><path fill-rule="evenodd" d="M50 328 Q50 289 89 289 H935 Q974 289 974 328 V402 C928 418 954 624 893 691 Q846 750 739 750 C616 750 558 714 539 612 C531 567 525 552 512 552 C499 552 493 567 485 612 C466 714 408 750 285 750 Q178 750 131 691 C70 624 96 418 50 402 Z M136 405 Q136 366 175 366 L394 366 Q437 366 437 411 L427 584 C422 651 374 676 290 676 C201 676 155 653 148 583 Z M888 405 Q888 366 849 366 L630 366 Q587 366 587 411 L597 584 C602 651 650 676 734 676 C823 676 869 653 876 583 Z"/></g></g>
+</svg>
