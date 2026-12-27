@@ -24,6 +24,9 @@
 - 2026-12-27 — Soften the constant hazy rim on Welcome cards. Let long edges fade, keep corner depth and preserve the moving highlight and progress light. · owner: metalnakls
 - 2026-12-27 — Let the play sphere travel behind the card with a small change in perspective. · owner: metalnakls
 - 2026-12-27 — Preview soft overlapping colors in the existing card shape, with per-card palettes and no smoke. · owner: metalnakls
+- 2026-12-27 — Keep desktop blur behind transparent loading cards, including the returning row. · owner: metalnakls
+- 2026-12-27 — Show the play sphere only on sharp front cards. Keep the full card clickable. · owner: metalnakls
+- 2026-12-27 — Generate fresh, distinct loading colors per card with rich coverage and no preset palettes. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
