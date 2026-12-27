@@ -4,7 +4,6 @@
 
 
 ## Queue
-- 2026-12-27 — Check quit during playback outside a main-queue test callback. Only the in-process quit reached the timeout. A separate quit request after close completed normally. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -125,3 +124,4 @@
 - 2026-12-27 — Verify a delayed video presentation in a window and install the handoff update after playback ends. · owner: metalnakls
 - 2026-12-27 — Confirm the installed yina 12 matches the current signed Release executable and Metal source. Preserve the existing rollback copy. · owner: metalnakls
 - 2026-12-27 — Compare three icon studies based on the edited cards and welcome progress light · owner: metalnakls
+- 2026-12-27 — Verify quit during offscreen playback. The menu and macOS quit saved progress and exited in under 230 ms. Moving the test callback to the run loop cleared its ten-second timeout. · owner: metalnakls
