@@ -15,6 +15,7 @@
 
 ## Queue
 - 2026-12-27 — Make the fullscreen player title bar transparent if possible or black, keeping the filename and window controls. · owner: metalnakls
+- 2026-12-27 — Match Welcome reveals to the light and shadows in each glass card · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
