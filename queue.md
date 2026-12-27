@@ -15,7 +15,6 @@
 
 ## Queue
 - 2026-12-27 — Make the fullscreen player title bar transparent if possible or black, keeping the filename and window controls. · owner: metalnakls
-- 2026-12-27 — Soften the constant hazy rim on Welcome cards. Let long edges fade, keep corner depth and preserve the moving highlight and progress light. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -101,3 +100,4 @@
 - 2026-12-27 — Cover each card with the moving colors before revealing its first frame. Remove the cut edges. · owner: metalnakls
 - 2026-12-27 — Implement the approved photographic loading glass with a film burn, warm projection, dappled daylight and cobalt. Leave the night and rain study out. · owner: metalnakls
 - 2026-12-27 — Compare the current and narrower glass rim on identical moving cards, keeping the progress light and the four moving exposures. · owner: metalnakls
+- 2026-12-27 — Soften the constant hazy rim on Welcome cards. Let long edges fade, keep corner depth and preserve the moving highlight and progress light. · owner: metalnakls

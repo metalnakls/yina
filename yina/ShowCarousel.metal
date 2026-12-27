@@ -518,28 +518,34 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
   float2 thickness = float2(0, 1.6f) - 15 * tilt;
   float2 q = max(abs(centered) - size * 0.5f + radius, 0.f);
   float2 outward = normalize(sign(centered) * q * q + 0.0001f);
+  // The two faces of the glass pull apart at grazing angles. Use the
+  // turned corners and exposed side to carry the thickness, leaving
+  // most of a straight edge clear.
+  float turn = abs(2.f * outward.x * outward.y);
+  float exposure = saturate(dot(outward, thickness) * 0.36f);
+  float bevel = 2.65f + 2.75f * turn + 1.35f * exposure;
   if (sd > -feather && sd < 6 + feather && defocus < 1) {
     float back = cardDistance(centered - thickness, size * 0.5f - 0.45f, radius);
-    float2 sideUV = filmUV - (outward * 12 + thickness) / size;
-    float3 edge = frameAt(frame, previous, sideUV, max(2.f, lod), blend, display);
+    float2 sideUV = filmUV - (outward * (1.08f * bevel) + thickness) / size;
+    float3 edge = frameAt(frame, previous, sideUV, max(0.85f, lod), blend, display);
     float polish = 1 - smoothstep(0.f, 0.48f + aa, abs(back + 0.42f));
     edge = mix(float3(0.70f,0.69f,0.68f),edge,card.developing.z);
-    float3 wall = edge * 0.48f + 0.042f * accent + 0.035f;
+    float3 wall = edge * 0.71f + 0.016f * accent + 0.014f;
     wall += pigment * glass * (0.16f + 0.14f * polish);
-    wall += pearl * (0.035f + 0.075f * polish) *
+    wall += pearl * (0.012f + 0.064f * polish * (0.23f + 0.77f * turn)) *
             (0.46f + 0.54f * abs(dot(outward, normalize(float2(-0.45f, 1) + tilt))));
     result = over(result, wall, (1 - smoothstep(-feather, feather, back)) * (1 - defocus) * mix(0.36f, 0.89f, card.developing.z));
   }
   if (sd < feather) {
     // An analytic lens, flat across the labels and curved over the final
-    // nine points. Refract the picture through the lens before compositing
+    // few points. Refract the picture through the lens before compositing
     // the type. It has a fixed depth behind the moving face of the glass.
-    float rim = saturate(1 + sd / 9.5f) * (1 - defocus);
+    float rim = saturate(1 + sd / bevel) * (1 - defocus);
     float slope = 0.99f * rim * rim;
     float3 normal = float3(outward * slope, sqrt(1 - slope * slope));
     float3 eye = normalize(float3(-tilt - centered / 850, 1));
     float3 ray = refract(-eye, normal, 1.f / 1.49f);
-    float2 bend = 10 * rim * (ray.xy / max(-ray.z, 0.35f) + 0.67f * eye.xy);
+    float2 bend = (0.9f * bevel) * rim * (ray.xy / max(-ray.z, 0.35f) + 0.67f * eye.xy);
     float2 lensUV = filmUV + bend / size;
     float imageBlend = card.developing.z < 1 ? 1 : blend;
     float3 rgb = frameAt(frame, previous, lensUV, lod, imageBlend, display);
@@ -576,9 +582,9 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
     float curve = dot(outward, lightAxis);
     float facing = 0.35f + 0.65f * curve * curve;
     float prismGlass = glass * room;
-    float lip = gauss(sd + 2.1f, 4.2f);
-    float paneDepth = gauss(sd + 3.f, 13.f + 9.f * facing);
-    float shoulder = 0.35f + 0.65f * abs(outward.x);
+    float lip = gauss(sd + 1.12f, 0.96f + 0.57f * turn);
+    float paneDepth = gauss(sd + 3.f, 6.f + 4.f * facing);
+    float shoulder = 0.09f + 0.71f * turn + 0.2f * exposure;
     float pool = paneDepth * (0.064f + 0.125f * facing) * shoulder + lip * (0.14f + 0.13f * side);
     rgb += max(0.f, 1 - rgb) * pigment * prismGlass *
            (pool + 0.095f * pane + 0.073f * bounce);
@@ -636,7 +642,7 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
       float sweep = spot(uv - float2(x, 0.02f), float2(0.122f, 0.103f));
       float returnLight = spot(uv - float2(1 - 0.88f * x, 0.98f), float2(0.116f, 0.16f));
       float catchlight = saturate(sweep + 0.48f * returnLight);
-      float glint = (0.027f + (0.23f + 0.28f * arc + 0.25f * activity) * catchlight) * edge * (1 - defocus);
+      float glint = (0.004f + 0.033f * turn * arc + (0.23f + 0.28f * arc + 0.25f * activity) * catchlight) * edge * (1 - defocus);
       float3 focusColor = mix(pearl, float3(1.f), 0.55f);
       focusColor = mix(focusColor, mix(pigment, float3(1), 0.45f), 0.76f * prismGlass);
       float inner = rim * (1 - rim) * 4;
@@ -647,16 +653,20 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
         float focus = 0.48f + outward.x * (0.22f - tilt.x) + parallax.x * 0.16f;
         float flare = gauss(along - focus, 0.152f) * (0.74f + 0.26f * activity);
         flare += 0.24f * gauss(along - focus + 0.48f * outward.x, 0.083f);
-        float caustic = 2.05f + 1.25f * outward.y + 1.35f * (along - focus) + 2.1f * dot(tilt, outward);
+        float caustic = 1.54f + 0.69f * outward.y + 1.35f * (along - focus) + 2.1f * dot(tilt, outward);
         float3 bands = (-sd - caustic) + float3(1.1f, 0.04f, -1.12f) * (0.72f + 0.52f * flare);
         float3 spectrum = exp2(-bands * bands / (0.44f + 0.56f * aa));
         spectrum += 0.28f * spectrum.zxy;
-        rgb += max(0.f, 1 - rgb) * spectrum * (0.5f * side * flare);
+        rgb += max(0.f, 1 - rgb) * spectrum * (0.43f * side * flare);
         specular += spectrum * (0.19f * side * flare);
       }
-      rgb *= 1 - inner * (0.12f + 0.14f * (1 - keyArc)) * (1 - bright);
-      rgb += accent * 0.033f * inner * (1 - keyArc);
-      float reflectionWeight = 0.105f + 0.895f * catchlight;
+      rgb *= 1 - inner * (0.018f + 0.093f * turn + 0.052f * exposure) * (1 - bright);
+      // A short inverted reflection on the inside of the exposed corner.
+      float returnArc = turn * powr(saturate(dot(outward, -field)), 12.f);
+      float glimmer = gauss(sd + 1.18f + 0.54f * exposure, 0.29f + 0.38f * aa);
+      float3 returnColor = mix(pearl, pigment, glass);
+      rgb += returnColor * (0.115f * glimmer * returnArc);
+      float reflectionWeight = 0.014f + 0.085f * turn + 0.90f * catchlight;
       float reflected = saturate(glint + reflectionWeight * (0.21f * fresnel +
                 (0.42f * keyReflection + 0.25f * fill) * smoothstep(0.f, 0.45f, rim)));
       rgb = mix(rgb, focusColor, reflected);
@@ -670,10 +680,10 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
     }
     // The desktop is sampled by a masked NSGlassEffectView under this
     // plane. Preserve the title contrast and open the glass up at the lip.
-    float transmission = 0.2f - 0.15f * vignette + 0.21f * rim * (1 - bright) + 0.095f * placeholder;
+    float transmission = 0.2f - 0.15f * vignette + (0.026f + 0.089f * turn) * rim * (1 - bright) + 0.095f * placeholder;
     // Defocus darkens the returning cards, never fading the desktop blur
     // and artwork together. At full depth there is no raw desktop leakage.
-    float opacity = 1 - card.tint.a * transmission * (1 - smoothstep(0.5f, 1.8f, blur)) * smoothstep(0.f, 7.f, -sd);
+    float opacity = 1 - card.tint.a * transmission * (1 - smoothstep(0.5f, 1.8f, blur)) * smoothstep(0.f, 4.f, -sd);
     if (placeholder > 0 && card.tint.a > 0) {
       // Only the local reflection should make a clear lip opaque. A
       // constant alpha ramp here turns the neutral glass into a white ring.
