@@ -19,6 +19,7 @@
 - 2026-12-27 — Bring episode numbers forward and make each moving material take over the glass before uncovering the movie. · owner: metalnakls
 - 2026-12-27 — Keep regular and clear system glass switchable across all card counts in the Welcome preview. · owner: metalnakls
 - 2026-12-27 — Smooth the handoff from a Welcome card into fullscreen playback. · owner: metalnakls
+- 2026-12-27 — Loosen the path of rear Welcome cards while keeping the front positions stable. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
