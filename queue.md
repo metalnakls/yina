@@ -15,6 +15,8 @@
 
 ## Queue
 - 2026-12-27 — Make the fullscreen player title bar transparent if possible or black, keeping the filename and window controls. · owner: metalnakls
+- 2026-12-27 — Ease the loading light through irregular slow motion per card, with much slower rear exposures. · owner: metalnakls
+- 2026-12-27 — Give the film burn, projector, canopy and cobalt separate frame reveals under full cover. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
