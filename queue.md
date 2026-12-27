@@ -123,3 +123,4 @@
 - 2026-12-27 — Hold the card through blank and dropped frames. Request a redraw after 900 ms and expand on confirmed video. · owner: metalnakls
 - 2026-12-27 — Measure clear glass at 119.4 fps with two late intervals in 410 presentations. Both gaps coincided with late display callbacks. · owner: metalnakls
 - 2026-12-27 — Verify a delayed video presentation in a window and install the handoff update after playback ends. · owner: metalnakls
+- 2026-12-27 — Confirm the installed yina 12 matches the current signed Release executable and Metal source. Preserve the existing rollback copy. · owner: metalnakls
