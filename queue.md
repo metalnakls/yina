@@ -15,6 +15,8 @@
 ## Queue
 - 2026-12-27 — Preview softer per-card loading colors and stagger simultaneous Welcome arrivals. · owner: metalnakls
 - 2026-12-27 — Restore known card aspect ratios before thumbnails load and animate only real size changes. · owner: metalnakls
+- 2026-12-27 — Detect paired black bars on Welcome artwork, keep active picture dimensions and light the glass from adjacent image regions. · owner: metalnakls
+- 2026-12-27 — Trace Welcome frame freshness, HDR and playback adjustments. Refine the episode treatment in preview. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
