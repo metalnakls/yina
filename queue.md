@@ -12,6 +12,7 @@
 ## Queue
 - 2026-12-27 — Build and install signed local yina 12 with the neutral jelly sphere, smoother scrolling and 120 fps animation target. · owner: metalnakls
 - 2026-12-27 — Give Welcome cards more independent drag weight, interrupt ambient motion and ease it back after a slower return. · owner: metalnakls
+- 2026-12-27 — Give standalone Jelly Play previews standard macOS menus and app shortcuts. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
