@@ -9,6 +9,8 @@
 - 2026-12-27 — Measure the delay before Swift main on the first launch after signing. Separate macOS validation and library loading from player startup. · owner: metalnakls
 
 ## Queue
+- 2026-12-27 — Keep slow Welcome swipes continuous, carry fast flicks farther and check presentation against 120 fps. · owner: metalnakls
+- 2026-12-27 — Compare a denser play shape visibly embedded inside the sphere. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
