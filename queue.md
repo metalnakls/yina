@@ -1,11 +1,10 @@
 # yina
 
 ## Ideas
-- 2026-12-27 — Check whether quitting during playback outside the launch test reaches the termination timeout. Quitting from Welcome completed in 211 ms. · owner: metalnakls
+- 2026-12-27 — Check quit during playback outside a main-queue test callback. Only the in-process quit reached the timeout. A separate quit request after close completed normally. · owner: metalnakls
 
 
 ## Queue
-- 2026-12-27 — Verify a delayed video presentation in a window and install the handoff update after playback ends. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -117,9 +116,10 @@
 - 2026-12-27 — Add frost, aurora, ink, silk, projector light and a prism as moving loading scenes with individual reveals. · owner: metalnakls
 - 2026-12-27 — Shuffle the loading scenes across all visible cards without repeating a scene while they load. · owner: metalnakls
 - 2026-12-27 — Install the local signed yina 12 build with the new card shaders, type and playback handoff. Verify the signature, playback preflight and backup. · owner: metalnakls
-- 2026-12-27 — Make the fullscreen player title bar transparent if possible or black, keeping the filename and window controls. · owner: metalnakls
-- 2026-12-27 — Blur all visible Welcome cards together when quitting from the intro. Bring them into focus together when the intro appears. · owner: metalnakls
-- 2026-12-27 — Measure the delay before Swift main on the first launch after signing. Separate macOS validation and library loading from player startup. · owner: metalnakls
-- 2026-12-27 — Profile time to the first presented Welcome card separately from window sizing and cache writes.
-- 2026-12-27 — Fix the card fading to black and back during fullscreen entry. Keep the picture visible through the handoff. · owner: metalnakls
-- 2026-12-27 — Investigate occasional missed presentations at 120 Hz with the desktop backdrop and projected cards. · owner: metalnakls
+- 2026-12-27 — Keep the native filename and controls on a transparent fullscreen title bar. Checked in fullscreen with a silent test clip. · owner: metalnakls
+- 2026-12-27 — Focus the first batch together. Defocus the shelf during quit and skip the wait when covered or motion is reduced. · owner: metalnakls
+- 2026-12-27 — Measure pre-main startup separately from the player. The first signed run under load spent 1.58 seconds before Swift main. · owner: metalnakls
+- 2026-12-27 — Measure the first visible card separately from sizing and artwork writes. Repeat launches reached presentation in 0.72–0.76 seconds.
+- 2026-12-27 — Hold the card through blank and dropped frames. Request a redraw after 900 ms and expand on confirmed video. · owner: metalnakls
+- 2026-12-27 — Measure clear glass at 119.4 fps with two late intervals in 410 presentations. Both gaps coincided with late display callbacks. · owner: metalnakls
+- 2026-12-27 — Verify a delayed video presentation in a window and install the handoff update after playback ends. · owner: metalnakls
