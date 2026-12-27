@@ -66,7 +66,7 @@ crash, but reported a slow opening. Existing system logs show Metal starting
 during opening; they do not establish which yina stage accounts for the delay.
 No playback or app interaction was performed for this investigation.
 
-`PlayerCore` now records cumulative opening timings in the system log under
+In Debug builds, `PlayerCore` records cumulative opening timings in the system log under
 subsystem `tsmc.yina`, category `MediaOpening`, independently of the session
 logging preference. Stages cover options, renderer/window setup, load request
 and return, file-loaded callback, and showing the window. Only the player
@@ -82,6 +82,41 @@ Read the timings after a user opens media:
 Media still loads after player-window setup. The existing file-opening
 architecture check passes; starting earlier could reintroduce callbacks into
 uninitialized views. No opening-speed improvement is claimed yet.
+
+## First video frame (2026-12-27)
+
+An instrumented yina 12 Release build opened a silent local 640×360 H.264 clip
+at 24 fps with a clean profile. One warm launch with stack sampling took
+**1.848 s** from process launch to the first presented video drawable.
+
+| Interval | Elapsed | Work on the path to the first frame |
+|---|---:|---|
+| Launch to file request | 889 ms | AppKit, menus, color panel, player window, engine and renderer setup |
+| Request to file loaded | 174 ms | mpv open and load hooks |
+| File loaded to first video draw | 126 ms | Video configuration and delivery to the render queue |
+| First video draw | 636 ms | `mpv_render_context_render`, including libplacebo shader work |
+| Render return to presentation | 24 ms | Metal presentation |
+
+These are rounded intervals from one trace. File preparation took under 1 ms
+on its worker. The call to `mpv_initialize` took 3 ms. Its completion reached
+the UI later, after other initialization and player window work. Creating
+`NSColorPanel.shared` in `applicationDidFinishLaunching` took 139 ms here and
+up to 269 ms in the other traces. The two first launches of freshly signed
+builds spent 884 and 1,104 ms before Swift main, versus 90–138 ms on relaunch.
+
+The render queue sampled inside `pl_render_image_mix`, GLSL translation and
+`make_library` waiting on the Metal compiler. The [Metal backend](../../other/metal-deps/patches/libplacebo-metal.patch)
+can reuse translated shader source and still calls `newLibraryWithSource`.
+The samples identify work inside the render interval without assigning the
+whole interval to compilation.
+
+Correlate `MPV_RENDER_PARAM_NEXT_FRAME_INFO` with the matching drawable's
+positive `presentedTime`. Exclude initial empty draws, redraws before video,
+hidden targets and discarded drawables. In a separate launch the first
+video draw and eight more drawables had zero presentation times while
+AppKit resized the window. Keep tracing through the resize. On another
+launch the clock advanced at 2.69 s even though the host never became
+eligible to draw. Playback position alone cannot measure the first frame.
 
 ## Retention fixes
 

@@ -2,10 +2,12 @@
 
 ## Ideas
 
-- 2026-12-27 — Profile time to the first presented card and video frame separately from startup, disk writes and playback position.
+- 2026-12-27 — Profile time to the first presented Welcome card separately from window sizing and cache writes.
+- 2026-12-27 — Defer the color panel until editing a color. Measure launch to first video presentation. · owner: metalnakls
+- 2026-12-27 — Reuse compiled Metal shaders for the first video draw and compare cached launches. · owner: metalnakls
+- 2026-12-27 — Investigate lost video presentations during the initial animated window resize. · owner: metalnakls
 
 ## Queue
-- 2026-12-27 — Trace launch to the first presented video frame
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -52,3 +54,4 @@
 - 2026-12-27 — Skip unused launch diagnostics and remeasure the signed local build.
 - 2026-12-27 — Open the four-card preview with replayable artwork loading.
 - 2026-12-27 — Restore clear play glass and shorten its exit
+- 2026-12-27 — Trace launch to the first presented video frame
