@@ -60,7 +60,9 @@ The shelf accepts timeline previews that cover the calculated shape at 2× scale
 
 Cards arrive about 76 ms apart, capped at 320 ms for a batch. Each new card randomly takes one of the least used exposures from `ShowCarouselRenderer.Exposure`. The film burn, warm projection, dappled daylight and cobalt print each have their own lighting model in `ShowCarousel.metal`. Each card keeps its exposure and phase through reorders. A single 32 KiB texture supplies the grain and variations in shadow density.
 
-When a frame is ready, the moving light fills the face before parting to reveal the image. Keep the rear material transition in `ShowFolderShelfView` between 33% and 40% of the reveal, when the exposure is fully opaque. Reduce Motion presents the available frame immediately. An unsuccessful request leaves a still surface. A replacement frame for the same episode and shape crossfades over two seconds.
+Each card integrates its own exposure time from the display interval. The light accelerates and lingers on a rhythm set by the card’s phase. The projected shadow moves most slowly and the cobalt wave travels fastest. At the back, the same exposure runs at 5% of its front speed. Integrate the depth adjustment into elapsed time to preserve continuity when a swipe reverses.
+
+When a frame is ready, the light fills the face. Keep the rear material transition in `ShowFolderShelfView` between 33% and 40% of the reveal, when the exposure is fully opaque. The burn recedes toward the hot spot, two shutter blades open along the projected light, gaps in the canopy spread and the cobalt wave refracts the incoming picture as it drains. Each has its own duration. Reduce Motion presents the available frame immediately. An unsuccessful request leaves a still surface. A replacement frame for the same episode and shape crossfades over two seconds.
 
 The texture worker samples a three-by-three grid of local colors after the crop and picture adjustments. The shader interpolates nearby swatches along each edge. Neutral regions contribute no tint. Textures and mipmaps are prepared on content changes. There is no synchronous GPU readback on a display tick.
 

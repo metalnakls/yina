@@ -180,7 +180,8 @@ static float2 exposureField(texture2d<float> noise, float2 p) {
 
 // The red layer of a negative saturates before green and blue. The dye
 // reaches well past the small, very hot area where the light enters.
-static float4 filmEnd(float2 p, float2 drift, float2 field, float detail, float strength) {
+static float4 filmEnd(float2 p, float2 drift, float2 field, float detail, float strength,
+                      float fill, float progress, thread float &loading) {
   // The hot spot travels faster than the layer of dye it exposes.
   float2 entry = float2(0.866f, 0.356f) + drift * float2(0.185f, 0.25f);
   entry.x -= 0.14f * (1 - drift.y * drift.y);
@@ -195,6 +196,9 @@ static float4 filmEnd(float2 p, float2 drift, float2 field, float detail, float 
                    saturate(1.8f * p.y + 0.21f * field.y));
   float3 rgb = mix(base, red, dye);
   float radius = 0.89f + 0.13f * strength - 0.19f * drift.x + 0.12f * drift.y;
+  // The emulsion floods outward from the hot spot. A narrow band of
+  // halation follows the irregular burn back to the light source.
+  heat /= 1 + 0.48f * fill;
   float glow = 1 - smoothstep(0.16f, 0.52f, heat / radius);
   float orange = 1 - smoothstep(0.098f, 0.33f, heat / radius);
   float hot = 1 - smoothstep(0.082f, 0.20f, heat / radius);
@@ -202,19 +206,30 @@ static float4 filmEnd(float2 p, float2 drift, float2 field, float detail, float 
   rgb = mix(rgb, float3(1.f, 0.54f, 0.07f), orange);
   rgb = mix(rgb, float3(1.f, 0.929f, 0.85f), hot);
   rgb += 0.096f * field.x * (0.33f + dye) + 0.021f * detail;
+  if (fill > 0) {
+    float distance = length(d * float2(0.94f, 0.73f)) + 0.17f * field.y + 0.061f * detail;
+    float reach = smoothstep(-0.26f, 0.14f, 1.73f * fill - 0.31f - distance);
+    rgb = mix(rgb, red + float3(0.23f,0.055f,0.013f), 0.69f * reach * (1 - glow));
+    float burn = mix(1.55f, -0.39f, 1 - powr(1 - progress, 1.58f)) - distance;
+    float fringe = gauss(burn - 0.029f, 0.079f);
+    rgb = mix(rgb, float3(1.f, 0.52f, 0.095f), 0.83f * fringe);
+    rgb += float3(0.23f,0.38f,0.58f) * gauss(burn - 0.003f, 0.024f);
+    loading = smoothstep(-0.062f, 0.055f, burn);
+  }
   return float4(rgb, saturate(0.25f + 0.77f * dye + 0.69f * glow));
 }
 
 // A soft shutter and a second, more distant flag cast different shadows
 // through the same oblique shaft of warm light.
-static float4 projectedLight(float2 p, float2 drift, float2 field, float detail, float strength) {
+static float4 projectedLight(float2 p, float2 drift, float2 field, float detail, float strength,
+                             float fill, float progress, thread float &loading) {
   float u = p.x + 0.21f * drift.x;
   float aperture = 0.5f + 0.5f * drift.x * drift.y;
   float slope = 0.48f + 0.17f * strength + 0.31f * drift.y;
   float v = p.y - u * slope + 0.12f + 0.066f * field.y + 0.13f * drift.x - 0.074f * drift.y;
-  float window = smoothstep(0.12f, 0.83f, u + 0.10f * field.x);
+  float window = smoothstep(0.12f, 0.83f, u + 0.10f * field.x + 0.56f * fill);
   float spill = gauss(v, 0.43f) * window;
-  float shaft = gauss(v, 0.14f + 0.215f * aperture) * (1 - 0.39f * smoothstep(0.0f, 0.10f, v));
+  float shaft = gauss(v, 0.14f + 0.215f * aperture + 0.19f * fill) * (1 - 0.39f * smoothstep(0.0f, 0.10f, v));
   float veil = gauss(v + 0.12f + 0.19f * drift.y, 0.073f);
   float light = saturate((0.95f * shaft + 0.32f * veil + 0.30f * spill) * window);
   float3 base = mix(float3(0.135f,0.17f,0.154f), float3(0.33f,0.32f,0.268f),
@@ -222,38 +237,62 @@ static float4 projectedLight(float2 p, float2 drift, float2 field, float detail,
   float3 amber = mix(float3(0.55f,0.426f,0.266f), float3(0.94f,0.776f,0.519f), light);
   float3 rgb = mix(base, amber, saturate(0.65f * light + 0.24f * spill + 0.32f * shaft * smoothstep(0.23f,0.56f,u)));
   rgb += 0.043f * field.x + (0.007f + 0.018f * light) * detail;
+  if (progress > 0) {
+    // Open two angled shutter blades from the illuminated slit. The
+    // trailing blade catches up after the first is already in motion.
+    float travel = progress * (1.46f - 0.46f * progress);
+    float center = v + 0.12f * progress * (p.x - 0.5f);
+    float upper = -center + 0.13f - 1.74f * travel;
+    float lower = center + 0.13f - 1.86f * travel * (0.58f + 0.42f * travel);
+    float flag = max(upper, lower);
+    loading = smoothstep(-0.085f, 0.12f, flag);
+    rgb += float3(0.26f,0.195f,0.094f) * gauss(flag - 0.075f, 0.082f) * smoothstep(0.f,0.15f,progress);
+  }
   return float4(rgb, 0.82f + 0.15f * light);
 }
 
 static float4 summerLight(texture2d<float> noise, float2 p, float2 drift, float2 field,
-                          float detail, float strength, float2 phase) {
+                          float detail, float strength, float2 phase, float fill, float progress,
+                          thread float &loading) {
   // Two planes of foliage fall out of focus at different distances.
   float2 q = float2(p.x - 0.51f * p.y, p.y + 0.36f * p.x);
+  q += float2(0.059f, -0.096f) * progress;
   float2 leaves = exposureField(noise, q * float2(10.5f,7.1f) + float2(1.52f,-1.17f) * drift + phase);
   float2 near = exposureField(noise, 0.65f * q * float2(9.f,7.f) - float2(0.79f,0.57f) * drift - phase);
   float mottling = 0.52f * leaves.x + 0.32f * near.y + 0.16f * field.x;
   float2 sun = p - float2(0.208f,0.185f) - drift * float2(0.186f,0.157f);
   float open = length(sun * float2(1.5f,1)) - 0.32f * mottling;
-  float yellow = 1 - smoothstep(0.04f, 0.36f + 0.09f * strength - 0.076f * drift.x, open);
+  float yellow = 1 - smoothstep(0.04f, 0.36f + 0.09f * strength - 0.076f * drift.x + 0.15f * fill, open);
   float gap = gauss(q.x - 0.26f - 0.247f * drift.y, 0.14f + 0.035f * drift.x);
   float flicker = smoothstep(0.035f,0.51f, mottling + 0.19f * gap + 0.013f * detail);
   float holes = saturate(gap * (0.11f + 0.66f * gauss(p.y - 0.485f + 0.17f * drift.x,0.21f)) + 0.68f * flicker);
   float3 green = mix(float3(0.082f,0.173f,0.101f), float3(0.308f,0.394f,0.19f),
                      saturate(1.08f - p.y + 0.53f * mottling));
-  float transmission = smoothstep(0.23f,0.94f,p.x + 0.14f * field.x + 0.09f * drift.x);
+  float transmission = smoothstep(0.23f,0.94f,p.x + 0.14f * field.x + 0.09f * drift.x - 0.36f * fill);
   float3 rgb = mix(green, float3(0.54f,0.511f,0.45f), transmission);
   rgb = mix(rgb, float3(1.f, 0.845f, 0.037f), yellow);
   float white = saturate(holes + 0.36f * smoothstep(0.74f,1.f,yellow));
   rgb = mix(rgb, float3(0.94f,0.87f,0.81f), white);
   rgb += 0.076f * mottling + 0.05f * field.y;
+  if (progress > 0) {
+    // Develop the photograph through the gaps between the two layers.
+    // Their openings spread and join, leaving the deepest shadows last.
+    float opening = saturate(0.26f + 0.42f * holes + 0.21f * yellow + 0.74f * mottling + 0.12f * near.x);
+    float sunlit = opening + 1.41f * progress - 1.19f;
+    loading = 1 - smoothstep(-0.17f, 0.18f, sunlit);
+    rgb += float3(0.21f,0.19f,0.104f) * gauss(sunlit + 0.081f, 0.104f) * smoothstep(0.f,0.16f,progress);
+  }
   return float4(rgb, saturate(0.95f - 0.68f * transmission + 0.52f * white + 0.46f * yellow));
 }
 
-static float4 cobaltPrint(float2 p, float2 drift, float2 field, float detail, float grain, float time) {
+static float4 cobaltPrint(float2 p, float2 drift, float2 field, float detail, float grain, float time,
+                          float fill, float progress, thread float &loading, thread float2 &bend) {
   // A traveling wave advances the pigment. Shorter ripples catch up with
   // it while the reflected window moves independently on the front face.
+  time += 3.35f * progress;
   float wave = 0.079f * sin(p.x * 6.3f - time * 1.19f) + 0.031f * sin(p.x * 12.6f + time);
   float line = p.y + (0.56f + 0.12f * drift.x) * p.x - 0.975f + drift.y * 0.18f + wave;
+  line += 1.47f * fill - 2.83f * progress;
   float seam = line + 0.043f * field.x + 0.045f * detail + 0.042f * grain;
   float pigment = smoothstep(-0.08f, 0.015f, seam);
   float blue = 0.6f * pigment + 0.4f * smoothstep(-0.13f, 0.064f, line);
@@ -270,11 +309,23 @@ static float4 cobaltPrint(float2 p, float2 drift, float2 field, float detail, fl
   float shaft = gauss(q.y + 0.059f * q.x,0.017f) * gauss(q.x,0.242f);
   float glow = spot(q, float2(0.28f,0.19f));
   rgb += float3(1,0.89f,0.73f) * (0.095f * glow + (0.155f - 0.077f * drift.x) * spec + 0.074f * shaft);
+  if (progress > 0) {
+    // The picture bends only at the crest of the retreating wave. Never
+    // bend the text, glass edge or play sphere along with the image.
+    // Keep the pigment grain below the waterline. Displacing the specular
+    // and refracted image by individual grains makes the crest sparkle.
+    float waterline = line + 0.031f * field.x + 0.008f * detail;
+    loading = smoothstep(-0.072f, 0.045f, waterline);
+    float crest = gauss(line + 0.026f, 0.058f);
+    bend = float2(0.016f * cos(p.x * 6.3f - time * 1.19f), -0.035f) * crest;
+    rgb += float3(0.32f,0.49f,0.56f) * gauss(waterline - 0.037f,0.033f);
+  }
   return float4(rgb, saturate(0.31f + 0.14f * p.y + 0.42f * glow + 0.4f * spec + 0.65f * blue));
 }
 
 static float3 developingFrame(float3 image, float2 uv, float2 size, float2 view, constant Card &card,
-                              texture2d<float> noise, thread float &loading, thread float &opacity) {
+                              texture2d<float> noise, texture2d<float> frame, float lod,
+                              thread float &loading, thread float &opacity) {
   float4 reveal = card.developing;
   float seed = reveal.y;
   float2 phase = 113.f * fract(float2(14.901f, 51.447f) * seed);
@@ -282,16 +333,11 @@ static float3 developingFrame(float3 image, float2 uv, float2 size, float2 view,
   float t = reveal.x * (1.38f + 0.64f * strength);
   float sweep = t + 0.32f * sin(0.93f * t + phase.x);
   float2 drift = float2(sin(sweep + seed), cos(t * 0.805f + phase.x));
-  // First enlarge the exposure to hide the whole pane. AppKit can retire
-  // a rear backdrop while fully covered, between 32% and 41% of the reveal.
+  // Only the opaque handoff is shared. AppKit can retire a rear backdrop
+  // between 32% and 41%, before any of the four effects uncover the image.
   float fill = smoothstep(0.f, 0.32f, reveal.z);
-  float swell = fill * (1 - smoothstep(0.41f, 0.92f, reveal.z));
   float advance = smoothstep(0.41f, 1.f, reveal.z);
-  float2 at = uv + 0.045f * view * (4.f * uv * (1 - uv));
-  float2 anchor = card.exposure == 0 ? float2(0.77f,0.34f) :
-                  card.exposure == 1 ? float2(0.65f,0.39f) :
-                  card.exposure == 2 ? float2(0.32f,0.33f) : float2(0.60f,0.66f);
-  float2 p = mix(at, anchor, 0.53f * swell);
+  float2 p = uv + 0.045f * view * (4.f * uv * (1 - uv));
   float2 scale = size / min(size.x,size.y);
   float2 plane = p * scale;
   // Two independently moving light fields refract one another. Grain is
@@ -302,14 +348,19 @@ static float3 developingFrame(float3 image, float2 uv, float2 size, float2 view,
   float detail = exposureField(noise, plane * 38.f + phase + field).x;
   float grain = exposureField(noise, uv * size * 1.66f + phase).y;
   float4 dye;
+  loading = 1;
   if (card.exposure == 0) {
-    dye = filmEnd(p, drift, field, detail, strength);
+    dye = filmEnd(p, drift, field, detail, strength, fill, advance, loading);
   } else if (card.exposure == 1) {
-    dye = projectedLight(p, drift, field, detail, strength);
+    dye = projectedLight(p, drift, field, detail, strength, fill, advance, loading);
   } else if (card.exposure == 2) {
-    dye = summerLight(noise, p, drift, field, detail, strength, phase);
+    dye = summerLight(noise, p, drift, field, detail, strength, phase, fill, advance, loading);
   } else {
-    dye = cobaltPrint(p, drift, field, detail, grain, t + seed);
+    float2 bend = 0;
+    dye = cobaltPrint(p, drift, field, detail, grain, t + seed, fill, advance, loading, bend);
+    if (abs(bend.y) > 0.0001f) {
+      image = picture(frame.sample(linearSampler, uv + bend, level(lod)).rgb, card.display.y, card.display);
+    }
   }
   // Preserve a fresh print's hue while varying exposure and color
   // temperature. Only the glints and the hottest light enter EDR.
@@ -319,10 +370,6 @@ static float3 developingFrame(float3 image, float2 uv, float2 size, float2 view,
   dye.rgb += grain * (0.031f + 0.012f * smoothstep(0.2f, 0.7f, peak));
   dye.rgb *= 1 + 0.073f * smoothstep(0.9f,1.07f,peak) * clamp(card.display.x - 1, 0.f, 2.f);
   opacity = mix(dye.a, 1.f, fill);
-  // Densest and brightest patches hold longest. The same moving variation
-  // breaks up the clearing edge, so each exposure opens on its own path.
-  float density = saturate(0.43f * dye.a + 0.44f * peak + 0.126f * field.x + 0.028f * detail);
-  loading = 1 - smoothstep(density - 0.34f, density + 0.34f, 1.7f * advance - 0.35f);
   return mix(image, max(float3(0), dye.rgb), loading);
 }
 
@@ -559,7 +606,7 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
     }
     float placeholder = 0, dyeOpacity = 1;
     if (card.developing.z < 1) {
-      rgb = developingFrame(rgb, lensUV, size, parallax - tilt, card, grain, placeholder, dyeOpacity);
+      rgb = developingFrame(rgb, lensUV, size, parallax - tilt, card, grain, frame, lod, placeholder, dyeOpacity);
     }
     float vignette = smoothstep(0.51f, 1.f, uv.y) * (1 - placeholder);
     rgb *= 1 - vignette * (0.36f + 0.26f * (1 - uv.x));

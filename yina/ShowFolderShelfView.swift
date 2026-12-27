@@ -63,10 +63,11 @@ final class ShowFolderCardView: NSButton {
   private var uploading = false
   private var fadeStart = 0.0
   private var fadeDuration = 0.0
-  private var developingSince = CACurrentMediaTime()
   fileprivate let exposure: ShowCarouselRenderer.Exposure
   private let phase = Float.random(in: 0..<(2 * .pi))
-  fileprivate var stoppedDeveloping: Double?
+  private var exposureAge = 0.0
+  private var exposureTime = 0.0
+  fileprivate var exposureStopped = false
   fileprivate private(set) var play: Float = 0
   private var playVelocity: Float = 0
   private var playCenter: SIMD2<Float>?
@@ -118,8 +119,9 @@ final class ShowFolderCardView: NSButton {
       // Episodes from the same show often share an aspect. Keep it until
       // the new frame is available, without showing the previous episode.
       light = ShowCardLight(identity: next.identityPath)
-      developingSince = CACurrentMediaTime()
-      stoppedDeveloping = nil
+      exposureTime = 0
+      exposureAge = 0
+      exposureStopped = false
       source = nil
       frameImage = nil
       uploading = false
@@ -143,7 +145,7 @@ final class ShowFolderCardView: NSButton {
     guard source !== image || picture != settings || (renderer != nil && frameImage == nil && !uploading) else { return }
     source = image
     picture = settings
-    stoppedDeveloping = nil
+    exposureStopped = false
     let next = ShowFolderCardMetrics(image: image)
     if metrics != next {
       if let presentedPose, presentedPose.alpha > 0.02 { move = ShowCardMove(from: presentedPose) }
@@ -163,17 +165,31 @@ final class ShowFolderCardView: NSButton {
         guard let self, self.source === image, self.picture == settings, let shelf = self.shelf else { return }
         self.uploading = false
         guard let prepared else {
-          self.stoppedDeveloping = CACurrentMediaTime()
+          self.exposureStopped = true
           shelf.requestFrame()
           return
         }
         self.previous = self.frameImage
         self.frameImage = prepared
-        self.fadeDuration = self.previous == nil ? 1.0 + 0.115 * sin(Double(self.phase) * 3.2) : 2
+        self.fadeDuration = self.previous == nil ? self.exposure.revealDuration : 2
         self.fadeStart = self.previous == nil ? shelf.nextReveal() : CACurrentMediaTime()
         shelf.requestFrame()
       }
     }
+  }
+
+  /// Integrate the speed, preserving the phase even when a swipe reverses.
+  /// The far side moves at 5% of the foreground rate. A second, slower
+  /// oscillation varies the timing of each long pause and short drift.
+  private func advanceExposure(by elapsed: Double, depth: Float) {
+    let d = min(1, max(0, (Double(depth) - 0.05) / 0.43))
+    let near = 1 - d * d * (3 - 2 * d)
+    let step = elapsed * (0.05 + 0.95 * near * near)
+    exposureAge += step
+    let offset = Double(phase)
+    let rhythm = exposureAge * (0.73 + 0.17 * sin(offset)) + offset * 2.4
+    let wave = 0.5 + 0.5 * sin(rhythm + 0.77 * sin(0.47 * exposureAge - offset))
+    exposureTime += step * exposure.pace * (0.33 + 1.53 * wave * wave)
   }
 
   /// The play piece follows the sphere's actual path, including reversals.
@@ -227,11 +243,13 @@ final class ShowFolderCardView: NSButton {
     let sweeping = sample.position != saved
     let tip = sweeping ? metrics.progressTip(at: sample.position) : progress
     let reveal: Float = frameImage == nil ? 0 : previous == nil ? t : 1
-    let flow: Float = reduced || reveal == 1 ? 0 : Float(max(0, (stoppedDeveloping ?? time) - developingSince))
+    if reveal < 1, !reduced, !exposureStopped {
+      advanceExposure(by: elapsed, depth: pose.depth)
+    }
     return ShowCarouselRenderer.Draw(pose: pose, labels: labels, image: frameImage,
       previous: previous, blend: t * t * (3 - 2 * t), progress: tip, play: play,
       light: sample.light, sweeping: sweeping, compression: press,
-      developing: SIMD4(flow, phase, reveal, stoppedDeveloping == nil ? 1 : 0),
+      developing: SIMD4(Float(exposureTime), phase, reveal, exposureStopped ? 0 : 1),
       exposure: exposure, playBend: playBend(for: pose, elapsed: elapsed, reduced: reduced))
   }
 
@@ -799,7 +817,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
 
   func artworkUnavailable(for show: ShowFolder) {
     guard let card = cards.first(where: { $0.show == show }), card.source == nil else { return }
-    card.stoppedDeveloping = CACurrentMediaTime()
+    card.exposureStopped = true
     requestFrame()
   }
 

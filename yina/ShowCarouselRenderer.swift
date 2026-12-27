@@ -68,6 +68,24 @@ final class ShowCarouselRenderer {
   // Raw values match the four exposures in developingFrame.
   enum Exposure: UInt32, CaseIterable {
     case filmEnd, projection, canopy, cobalt
+
+    var pace: Double {
+      switch self {
+      case .filmEnd: return 0.24
+      case .projection: return 0.16
+      case .canopy: return 0.19
+      case .cobalt: return 0.34
+      }
+    }
+
+    var revealDuration: Double {
+      switch self {
+      case .filmEnd: return 1.14
+      case .projection: return 1.22
+      case .canopy: return 1.48
+      case .cobalt: return 1.34
+      }
+    }
   }
 
   struct Draw {
