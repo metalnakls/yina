@@ -13,7 +13,6 @@
 - 2026-12-27 — After the rim pass, preview parallax variants on the same cards. Compare current tilt, the early front-facing motion with separate picture and text, and a gentler blend. · owner: metalnakls
 
 ## Queue
-- 2026-12-27 — Install local yina 12 with quick-drag response and a full sphere fade on pointer exit. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -77,3 +76,4 @@
 - 2026-12-27 — Build and install signed local yina 12 with the neutral jelly sphere, smoother scrolling and 120 fps animation target. · owner: metalnakls
 - 2026-12-27 — Keep the play sphere intact on exit and loosen short, quick Welcome drags. · owner: metalnakls
 - 2026-12-27 — Compare type for the show and episode titles on actual Welcome cards. · owner: metalnakls
+- 2026-12-27 — Install local yina 12 with quick-drag response and a full sphere fade on pointer exit. · owner: metalnakls
