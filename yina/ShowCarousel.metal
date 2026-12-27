@@ -974,6 +974,9 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
         float3 key = normalize(float3(float2(-0.64f,-0.70f) + drift, -0.30f));
         float3 across = normalize(float3(-key.y,key.x,0));
         float3 down = cross(key, across);
+        // Fade the direct view across the real bevel. Otherwise the card
+        // underneath draws a second, straight edge through the curved image.
+        float clearPath = 0.28f * smoothstep(0.08f * r, 0.52f * r, abs(sd));
         float4 lensColor = 0;
         float3 lensLight = 0;
         float lensWhite = 0, lensCoverage = 0;
@@ -1002,14 +1005,17 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
           float2 hit = exit.xy + ray.xy * min(4.2f, (exit.z + filmDistance) / max(0.13f, -ray.z));
           float2 projected = card.playLens.xy + hit * r;
           float cardEdge = cardDistance(projected - size * 0.5f, size * 0.5f, radius);
-          // A pixel covers more of the film at the grazing edge of the ball.
-          // Filter both the silhouette and the refracted texture in that space.
-          float span = clamp(0.38f * fwidth(cardEdge), 0.21f, 6.f);
+          // The film is behind the focal plane. Soften its cut edge in
+          // card points, widening the penumbra where the glass bends more.
+          // The front surface and the jelly keep their own pixel coverage.
+          float spread = r * (0.24f + 0.56f * (1 - incidence * incidence));
+          float span = max(spread, min(0.38f * fwidth(cardEdge), 6.f));
           float onFilm = 1 - smoothstep(-span, span, cardEdge);
           float2 uvRay = projected / size + parallax * 0.012f;
           float footprint = max(length(dfdx(projected)), length(dfdy(projected)));
           if (coverage <= 0) continue;
           float rayLOD = clamp(log2(2.5f * max(0.12f, footprint)), 0.f, 4.f);
+          rayLOD = mix(rayLOD, 5.f, smoothstep(-span, 0.35f * span, cardEdge));
           float3 filmRay = frameAt(frame, previous, uvRay, rayLOD, blend, display);
           // The play lens sees the same moving medium as the glass.
           if (card.developing.z < 1 && onFilm > 0) {
@@ -1060,12 +1066,11 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
           // It bends around the play piece, which occludes it at the next layer.
           float2 returnPoint = card.playLens.xy - (hit * 0.73f + float2(0.31f,0.02f)) * r;
           float lip = cardDistance(returnPoint - size * 0.5f, size * 0.5f, radius);
-          float lipAA = max(footprint * 0.37f, 0.13f);
-          float3 caustic = float3(filament(lip + 0.68f,0.42f,lipAA),
-                                   filament(lip + 0.56f,0.44f,lipAA),
-                                   filament(lip + 0.42f,0.46f,lipAA));
+          // The same defocus merges the reflected rim's fine color bands
+          // into one soft return. Keep its energy as it spreads out.
+          float lipAA = max(footprint * 0.37f, 0.34f * spread);
           float lipLight = 0.038f + 0.25f * bottom + 0.08f * saturate(local.x);
-          body += (caustic + 0.31f * gauss(lip + 0.55f, 1.5f)) * lipLight;
+          body += filament(lip + 0.55f, 0.90f, lipAA) * lipLight;
           body += sunlight * 0.87f * focus;
           body += 0.24f * silver * bottom * gauss(border + 2.7f,2.1f);
           body += sunlight * 0.27f * spot(q - float2(0.01f,0.819f),float2(0.35f,0.065f));
@@ -1098,7 +1103,7 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
           body = mix(body, sunlight, saturate(frontLight));
           float opaque = max(mask, saturate(fresnel + glint + reflectionLight + focus.g));
           float transmission = smoothstep(-0.62f * r, 0.62f * r, cardEdge);
-          float alpha = coverage * (1 - 0.28f * transmission * (1 - opaque));
+          float alpha = coverage * (1 - clearPath * transmission * (1 - opaque));
           lensColor += float4(toLinear(body), 1) * alpha;
           lensLight += coverage * sunlight * (0.32f * glint + 0.36f * reflectionLight * hot +
                                                0.047f * veil + 0.22f * focus);
