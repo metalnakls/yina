@@ -18,6 +18,8 @@
 - 2026-12-27 — Detect paired black bars on Welcome artwork, keep active picture dimensions and light the glass from adjacent image regions. · owner: metalnakls
 - 2026-12-27 — Trace Welcome frame freshness, HDR and playback adjustments. Refine the episode treatment in preview. · owner: metalnakls
 - 2026-12-27 — Keep the play sphere and its triangle sharp throughout hover entry and exit. · owner: metalnakls
+- 2026-12-27 — Keep the Welcome surface steady when switching back to yina or reopening the window. · owner: metalnakls
+- 2026-12-27 — Layer white, pastel and saturated smoke in the glass and clear it with a slower circular reveal. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
