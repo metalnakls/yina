@@ -527,6 +527,7 @@ enum ShowCarouselLayout {
                     pointer: SIMD2<Float>, attention: Float, time: Double,
                     reduced: Bool, displacement: (Int) -> SIMD2<Float> = { _ in .zero },
                     play: (Int) -> Float = { _ in 0 },
+                    rearOffset: (Int) -> SIMD3<Float> = { _ in .zero },
                     metrics: (Int) -> ShowFolderCardMetrics = { _ in .standard }) -> [ShowCardPose] {
     guard count > 0, size.width > 0, size.height > 0 else { return [] }
     let view = SIMD2(Float(size.width), Float(size.height))
@@ -538,7 +539,20 @@ enum ShowCarouselLayout {
       let delta = offset(of: i, from: position, count: count)
       if count > 10, abs(delta) >= 5 { continue }
       let face = metrics(i)
-      let p = placement(delta, index: i, position: position, count: count)
+      var p = placement(delta, index: i, position: position, count: count)
+      // Keep the landing positions exact. Behind them, each card has a
+      // different bend, height and depth. Evaluate from position so a
+      // reversed swipe retraces the turn without rolling new offsets.
+      let back = reduced ? 0 : smooth(p.w, 0.14, 0.73)
+      let variation = rearOffset(i) * back
+      if back > 0 {
+        let room = min(1, max(0, (0.5 - abs(p.x) - 0.19 * p.z) / 0.12))
+        let spread: Float = count == 4 ? 0.095 : 0.037
+        p.x += spread * room * (variation.x + p.x * variation.z)
+        p.y += 0.102 * variation.y - 0.14 * p.x * variation.x
+        p.z *= 1 + 0.21 * variation.z
+        p.w -= 0.14 * variation.z
+      }
       let depth = min(1, max(0, p.w)), weight = smooth(1 - p.z, 0.01, 0.58)
       let seed = Float(i) * 2.39996 + 0.87
       let front = 1 - smooth(depth, 0.06, 0.64)
@@ -580,7 +594,7 @@ enum ShowCarouselLayout {
       let seconds = Float(time)
       let turn = sin(seconds * (0.31 + 0.04 * cos(seed)) + seed * 1.32)
       let nod = cos(seconds * (0.25 + 0.04 * sin(seed)) + seed * 0.77)
-      let sway = lag.x * (0.062 + 0.024 * sin(seed)) - lag.y * 0.035 * cos(seed)
+      let sway = lag.x * (0.062 + 0.024 * sin(seed)) - lag.y * 0.035 * cos(seed) + 3.2 * variation.x
       let roll = (tilt * 0.105 * sin(seconds * (0.265 - 0.039 * cos(seed)) + seed) + sway - hover * 0.77) * .pi / 180
       let yaw = tilt * (max(-1.48, min(1.48, p.x * 2.15 - 0.98 * parallax.x - 0.24 * lean * front)) + 0.45 * turn) + lag.x * 0.22 - hover * 3.2
       let pitch = tilt * (max(-0.83, min(0.83, 0.73 * parallax.y + 0.4 * (p.y - 0.35) + 0.11 * weight * cos(seed))) + 0.28 * nod) - lag.y * 0.22

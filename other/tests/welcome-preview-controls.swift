@@ -29,9 +29,27 @@ func welcomePreviewDeck(_ saved: [(show: ShowFolder, art: ShowFolderCardArtwork)
   return deck
 }
 
+/// Keep the material choice on the preview, so new cards inherit it.
+@MainActor final class WelcomePreviewGlass: NSObject {
+  let item = NSMenuItem(title: "Clear Glass", action: #selector(toggle), keyEquivalent: "b")
+  var changed: (() -> Void)?
+  var style: NSGlassEffectView.Style { item.state == .on ? .clear : .regular }
+
+  override init() {
+    super.init()
+    item.target = self
+    item.keyEquivalentModifierMask = []
+  }
+
+  @objc func toggle() {
+    item.state = item.state == .on ? .off : .on
+    changed?()
+  }
+}
+
 /// Standalone Welcome previews have no main nib to supply the app menus.
 @MainActor
-func installWelcomePreviewMenus(for window: NSWindow) {
+func installWelcomePreviewMenus(for window: NSWindow, glass: WelcomePreviewGlass? = nil) {
   let app = NSApplication.shared
   let bar = NSMenu()
   func menu(_ title: String, in parent: NSMenu) -> NSMenu {
@@ -56,6 +74,10 @@ func installWelcomePreviewMenus(for window: NSWindow) {
   let file = menu("File", in: bar)
   file.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
   let view = menu("View", in: bar)
+  if let glass {
+    view.addItem(glass.item)
+    view.addItem(.separator())
+  }
   let fullScreen = view.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
   fullScreen.keyEquivalentModifierMask = [.command, .control]
   let windows = menu("Window", in: bar)

@@ -123,6 +123,12 @@ static float ink(texture2d<float> labels, float2 p, float lod) {
   return labels.sample(linearSampler, p / extent, level(lod)).r;
 }
 
+static float labelInk(texture2d<float> labels, float2 p, float lod, float2 dx, float2 dy) {
+  float2 a = (dx + dy) * 0.25f, b = (dx - dy) * 0.25f;
+  return 0.25f * (ink(labels, p - a, lod) + ink(labels, p + a, lod)
+                + ink(labels, p - b, lod) + ink(labels, p + b, lod));
+}
+
 // Normalize the cubic's gradient so the bevel has constant thickness.
 static float cardDistance(float2 p, float2 extent, float radius) {
   float2 q = max(abs(p) - extent + radius, 0.f);
@@ -168,109 +174,136 @@ static float4 glassLight(constant Card &card, float2 uv) {
              glassRow(card.bottomGlass, x), b.y);
 }
 
-// Each instance projects a tapered stem or a leaf. Their roots follow
-// the same bending branch, with a second, faster motion at the petiole.
+// A bough carries six flexible shoots. The leaf turns around its stem,
+// foreshortening both its length and width as the wind catches the blade.
 struct Leaf {
   float4 position [[position]];
   float2 local;
-  float4 shape; // length, radius, penumbra, blade curl
-  float2 strength;
+  float4 shape; // projected length, half width, penumbra, curl
+  float4 light; // near shadow, far shadow, transmission, signed roll
   uint blade [[flat]];
 };
 
 static float2 perpendicular(float2 v) { return float2(-v.y, v.x); }
 
-static float2 boughPoint(float2 root, float2 end, float2 sway, float u) {
-  return mix(root, end, u) + sway * (u * u) + perpendicular(end - root) * (0.22f * u * (1 - u));
+static float2 boughPoint(float2 root, float2 arm, float2 sway, float u, float phase) {
+  float2 bow = perpendicular(arm) * (0.37f * u * (1 - u));
+  return root + arm * u + bow + sway * u * u
+       + 0.052f * perpendicular(sway) * u * sin(7.f * u - phase);
 }
 
 vertex Leaf leafVertex(uint index [[vertex_id]], uint instance [[instance_id]],
                        constant float4 &light [[buffer(0)]]) {
   constexpr float4 boughs[] = {
-    {-0.12f,0.79f,0.33f,0.19f}, {0.13f,-0.12f,0.54f,0.19f},
-    {0.83f,-0.16f,0.61f,0.26f}, {-0.16f,0.26f,0.24f,0.73f},
-    {0.51f,-0.19f,0.27f,0.34f}, {-0.10f,1.12f,0.26f,0.62f},
-    {-0.15f,0.96f,0.43f,0.75f}, {1.16f,-0.1f,0.86f,0.28f}
+    {-0.09f,0.73f,0.29f,0.12f}, {0.26f,-0.18f,0.60f,0.17f},
+    {0.97f,-0.18f,0.80f,0.14f}, {-0.18f,0.41f,0.24f,0.92f},
+    {0.77f,-0.19f,0.30f,0.36f}, {-0.13f,1.21f,0.37f,0.54f},
+    {-0.15f,0.96f,0.55f,0.91f}, {1.18f,-0.14f,0.58f,0.35f}
   };
   uint branch = instance / 60, node = instance / 10 % 6, part = instance % 10;
-  float time = light.x, phase = light.y + 2.4f * float(branch);
-  // A gust catches the tips first. Rotate the limb about its fixed root
-  // so leaves travel out of the window with their stem still attached.
+  float phase = light.y + 2.4f * float(branch);
   bool close = branch < 4;
-  float delay = (close ? 0.22f : 0.11f) + 0.09f * sin(phase);
-  float gust = smoothstep(delay, delay + 0.69f, light.z);
+  float drawIn = smoothstep(0.f,0.31f,light.z);
+  float delay = (close ? 0.54f : 0.42f) + 0.061f * sin(phase);
+  float gust = smoothstep(delay,0.99f,light.z);
+  float t = light.x + light.y + drawIn * 0.41f + 0.77f * gust;
   float2 aspect = float2(light.w,1);
   float4 limb = boughs[branch];
-  float2 root = limb.xy * aspect, end = limb.zw * aspect;
   bool left = limb.x < 0;
-  float2 arm = end - root;
-  float turnAngle = (left ? 1.66f * sign(arm.y) : -1.18f * sign(arm.x)) * gust;
-  end = root + cos(turnAngle) * arm + sin(turnAngle) * perpendicular(arm);
-  float wind = 0.094f * sin(1.52f * time + phase) + 0.046f * sin(2.67f * time + 0.4f * phase);
-  float2 sway = float2(wind, 0.084f * cos(1.72f * time - phase)) * (1 - 0.8f * gust);
+  float2 root = limb.xy * aspect, arm = (limb.zw - limb.xy) * aspect;
+  float2 inward = left ? float2(1,0) : float2(0,1);
+  float strength = 0.44f + 0.33f * sin(t * 1.48f) + 0.23f * sin(t * 2.07f + phase);
+  float wind = 0.96f * sin(2.31f * t + 0.36f * phase) + 0.49f * sin(3.74f * t - phase);
+  float2 sway = float2(0.158f * wind,0.093f * cos(2.47f * t - phase));
+  sway *= (close ? 1.f : 0.68f) * (0.67f + 0.74f * strength);
+  // Wind presses the canopy against the pane, then the limbs spring
+  // clear in different directions. Carry the roots past their own edge.
+  arm += inward * (0.34f * drawIn - 0.38f * gust);
+  root -= inward * ((left ? 0.6f * light.w : 0.55f) + 0.82f) * gust * gust;
+  float turnAngle = (left ? 0.74f * sign(arm.y) : -0.59f * sign(arm.x)) * gust;
+  arm = cos(turnAngle) * arm + sin(turnAngle) * perpendicular(arm);
+  sway += perpendicular(inward) * (0.68f * sin(phase) * gust * (1 - gust));
   float u = float(node + 1) / 6;
-  float2 a = boughPoint(root, end, sway, u - 1.f/6);
-  float2 b = boughPoint(root, end, sway, u);
-  float width = 0.003f + (1 - u) * 0.014f;
-  float blur = close ? 0.029f : 0.074f;
-  float curl = 0.f;
+  float2 a = boughPoint(root,arm,sway,u - 1.f/6,t);
+  float2 b = boughPoint(root,arm,sway,u,t);
+  float width = 0.0021f + (1 - u) * 0.011f;
+  float blur = close ? 0.013f : 0.056f;
+  float curl = 0, transmission = 0, roll = 0;
   if (part > 0) {
     float angle = phase + 13.12f * float(node);
     float r = fract(sin(17.f * angle) * 97.15f);
     float2 axis = normalize(b - a);
     float side = node % 2 ? -1.f : 1.f;
-    a = mix(a,b,0.61f + 0.38f * r);
-    float flex = sin(3.07f * time + angle) * 0.14f + 0.55f * gust;
-    float2 dir = normalize(axis * (0.62f + flex) + perpendicular(axis) * side);
-    b = a + dir * (0.15f + 0.19f * r);
-    width = 0.0046f;
+    a = mix(a,b,0.52f + 0.44f * r);
+    float flex = 0.28f * sin(3.43f * t + angle) + 0.19f * wind;
+    float2 dir = normalize(axis * (0.67f + flex) + perpendicular(axis) * side);
+    b = a + dir * (0.14f + 0.22f * r);
+    width = 0.0038f;
     if (part > 1) {
       float leaf = float(part - 2);
       float seed = angle + leaf * 2.39996f;
       float scale = fract(sin(seed * 4.023f) * 127.8f);
-      float flutter = sin(5.03f * time + 5.31f * seed + 1.43f * wind) + 0.43f * sin(time * 8.32f - seed);
-      float turn = (part % 2 ? 1.f : -1.f) * (0.78f + 0.48f * scale - 0.056f * leaf) + 0.27f * flutter;
-      a = mix(a,b,0.09f + leaf * 0.129f);
+      float ripple = 0.19f * leaf + 0.45f * seed;
+      float flutter = sin(5.23f * t + ripple) + 0.32f * sin(9.16f * t - seed);
+      float turn = (part % 2 ? 1.f : -1.f) * (1.13f - 0.079f * leaf + 0.42f * (scale - 0.5f))
+                 + 0.23f * flutter + 0.28f * wind;
+      a = mix(a,b,0.075f + leaf * 0.119f + 0.057f * scale);
       float2 blade = dir * cos(turn) + perpendicular(dir) * sin(turn);
-      float length = (close ? 0.108f : 0.157f) * (0.64f + 0.89f * scale);
-      b = a + blade * length;
-      width = length * (0.208f + 0.037f * sin(seed) + 0.061f * flutter);
-      curl = 0.154f * length * cos(seed + 0.83f * time);
-      blur *= 1 + 0.27f * sin(seed) + 0.13f * cos(phase - time);
+      float pitch = 0.81f * sin(seed + 0.63f * wind + 0.32f * flutter);
+      float twist = 0.96f * sin(1.3f * seed + 0.61f * t) + (0.31f + 0.38f * strength) * flutter;
+      float span = (close ? 0.164f : 0.19f) * (0.56f + 0.74f * scale);
+      float3 tangent = float3(blade * cos(pitch),sin(pitch));
+      float3 normal = float3(-blade * tangent.z,cos(pitch)) * cos(twist)
+                    + float3(perpendicular(blade),0) * sin(twist);
+      b = a + tangent.xy * span;
+      width = span * (0.218f + 0.04f * cos(seed)) * (0.13f + 0.87f * abs(cos(twist)));
+      curl = span * (0.103f * sin(seed) + 0.097f * sin(twist));
+      roll = sin(twist);
+      float sun = dot(normal,normalize(float3(-0.45f,-0.54f,0.73f)));
+      transmission = saturate(0.28f + 0.54f * sun + 0.19f * roll);
+      float distance = 0.5f + 0.5f * sin(phase + 0.4f * seed + 0.78f * wind);
+      blur = close ? mix(0.012f,0.036f,distance) : mix(0.035f,0.084f,distance);
     }
   }
-  float length = distance(b,a);
-  float2 axis = (b - a) / max(length,0.0001f);
-  float pad = width + 1.45f * blur + abs(curl);
-  float2 local = float2(index & 1 ? length + pad : -pad, index & 2 ? pad : -pad);
+  float len = distance(b,a);
+  float2 axis = (b - a) / max(len,0.0001f);
+  float pad = 1.16f * width + 1.65f * blur + abs(curl);
+  float2 local = float2(index & 1 ? len + pad : -pad, index & 2 ? pad : -pad);
   float2 uv = (a + axis * local.x + perpendicular(axis) * local.y) / aspect;
-  float2 strength = close ? float2(0.86f,0) : float2(0,0.72f);
-  strength *= 1 - smoothstep(0.60f,1.f,gust);
-  return {float4(uv * float2(2,-2) + float2(-1,1),0,1),local,float4(length,width,blur,curl),strength,uint(part > 1)};
+  float2 shadow = close ? float2(0.94f,0) : float2(0,0.84f);
+  return {float4(uv * float2(2,-2) + float2(-1,1),0,1),local,
+          float4(len,width,blur,curl),float4(shadow,transmission,roll),uint(part > 1)};
 }
 
-// Integrate the blade across a finite light source. Narrow tips cast
-// less shadow than broad centers, even when the whole leaf is in focus.
-static float bladeShadow(float3 u, float y, float4 shape) {
-  float3 belly = 4 * u * (1 - u);
-  float3 arch = shape.w * belly * (0.73f + 0.56f * u);
-  float3 width = shape.y * belly * (1.41f - 0.83f * u);
-  float3 v = y - arch;
-  float3 density = smoothstep(-shape.z,shape.z,v + width) - smoothstep(-shape.z,shape.z,v - width);
-  return dot(density,float3(0.25f,0.5f,0.25f));
-}
-
+// Integrate the curved outline over the width of a light source. The
+// projected width tends to zero at each tip even on an edge-on blade.
 fragment float4 leafShadow(Leaf in [[stage_in]]) {
   float4 s = in.shape;
-  float3 u = saturate((in.local.x + float3(-0.58f,0,0.58f) * s.z) / max(0.0001f,s.x));
-  float shadow;
+  float y = in.local.y;
+  float blur = s.z;
+  float shadow, glow = 0, edge = 0;
   if (in.blade != 0) {
-    shadow = bladeShadow(u,in.local.y,s);
+    // A tip bends farther from the glass than the leaf base. Let its
+    // shadow broaden there instead of terminating on a sharp point.
+    blur *= 0.92f + 0.53f * smoothstep(0.43f,1.f,in.local.x / max(s.x,0.0001f));
+    float3 u = saturate((in.local.x + float3(-0.73f,0,0.73f) * blur) / max(0.0001f,s.x));
+    float3 belly = 4 * u * (1 - u);
+    float3 arch = s.w * belly * (0.86f + 0.36f * u);
+    float3 width = s.y * belly * (1.38f - 0.78f * u);
+    float3 v = y - arch;
+    float3 strip = smoothstep(-blur,blur,v + width) - smoothstep(-blur,blur,v - width);
+    shadow = dot(strip,float3(0.25f,0.5f,0.25f));
+    float rib = gauss(v.y,0.002f + 0.53f * blur);
+    float face = 0.5f + 0.5f * tanh(v.y / (0.004f + blur));
+    float folded = 0.68f + (face - 0.5f) * in.light.w - 0.31f * rib;
+    glow = shadow * in.light.z * saturate(folded);
+    edge = shadow * rib * (1 - in.light.z);
   } else {
-    float r = length(in.local - float2(u.y * s.x,0));
-    shadow = smoothstep(-s.z,s.z,r + s.y) - smoothstep(-s.z,s.z,r - s.y);
+    float u = clamp(in.local.x,0.f,s.x);
+    float r = length(in.local - float2(u,0));
+    shadow = smoothstep(-blur,blur,r + s.y) - smoothstep(-blur,blur,r - s.y);
   }
-  return float4(shadow * in.strength,0,1);
+  return float4(shadow * in.light.xy,glow,edge);
 }
 
 // Two bands of filtered motion displace the individual materials.
@@ -306,145 +339,196 @@ static float3 develop(float3 film, Exposure e) {
   return mix(film * e.illumination, e.color, e.cover);
 }
 
-// Two overlapping sheets of rising gas. The broad folds drive the
-// smaller ones, so a flame can narrow, fork, roll and detach at its tip.
-static Exposure firelight(Pane s, texture2d<float> flow) {
-  float z = s.progress;
-  float lift = smoothstep(0.04f,0.97f,z);
-  float t = s.time + 0.49f * lift;
-  float x = s.p.x, h = 1 - s.p.y;
-  float2 gas = float2((x - 0.5f) * s.aspect * 2.71f,2.57f * h - 2.06f * t);
-  float2 curl = lightField(flow,gas + 27.14f);
-  float2 roll = lightField(flow,gas * float2(1.91f,1.33f) + 1.76f * curl + float2(0,-0.63f * t));
-  float2 shear = 1.19f * curl + 0.58f * roll;
-  float2 fold = lightField(flow,gas * float2(4.38f,2.59f) + 2.68f * shear);
-  float2 lick = lightField(flow,gas * float2(8.63f,5.14f) + 4.53f * shear + 1.27f * fold - 0.46f * t);
-  float2 detail = lightField(flow,gas * float2(15.9f,11.7f) + 7.91f * shear + 2.8f * fold + 0.71f * lick);
-  float2 turbulence = shear + 0.29f * fold + 0.143f * lick + 0.061f * detail;
-  float u = gas.x + (0.63f + 0.79f * h) * turbulence.x - 0.26f * h * sin(1.8f * t);
-  float v = h + 0.29f * turbulence.y;
-  float flame = 0.5f + 0.5f * sin(u * 5.1f + 0.79f * sin(u * 8.31f + t) + 1.33f * roll.y);
-  float body = 0.36f + 0.54f * x + 0.14f * sin(9.1f * x - t) + 0.19f * turbulence.y;
-  float fuel = body + 0.51f * flame + 0.16f * fold.y - 1.31f * v;
-  float2 plume = lightField(flow,float2(3.4f * u,1.34f * gas.y) + 0.71f * roll + 0.58f * lick);
-  float back = 0.32f + 0.63f * x - 0.66f * h + 0.54f * curl.y + 0.34f * fold.x;
-  float core = smoothstep(0.017f,1.18f,fuel);
-  float film = fuel + 0.33f * plume.x - 0.095f * detail.y;
-  float sheet = gauss(film - 0.39f,0.125f) * (0.29f + 0.71f * flame);
-  float halo = saturate(0.37f * core + 0.69f * back + 0.18f * turbulence.x);
-  // Cut the fuel at the foot. The picture is exposed in the cool folds
-  // first while the bright tongues and their glow convect out of frame.
-  float air = h + 0.32f * turbulence.y - 0.13f * s.value + 0.39f * (core - 0.62f);
-  float inlet = (1.63f * lift - 0.21f) - mix(h,air,4 * lift * (1 - lift));
-  float hot = core * (1 - smoothstep(-0.18f,0.23f,inlet));
-  float cover = 1 - smoothstep(-0.18f,0.3f,inlet);
-  float vein = smoothstep(0.24f,0.95f,film + 0.21f * plume.y);
-  float heat = saturate(0.46f * hot + 0.25f * vein + 0.25f * sheet + 0.45f * halo - 0.085f);
-  float3 smoke = mix(float3(0.114f,0.037f,0.031f),float3(0.53f,0.078f,0.019f),halo);
-  float3 rgb = mix(smoke,float3(0.949f,0.146f,0.014f),smoothstep(0.04f,0.52f,heat));
-  rgb = mix(rgb,float3(1.14f,0.57f,0.071f),smoothstep(0.43f,0.87f,heat));
-  rgb += float3(0.12f,0.462f,0.84f) * smoothstep(0.72f,1.03f,heat);
-  rgb += float3(0.078f,0.17f,0.096f) * sheet;
-  rgb *= 1 - 0.45f * smoothstep(0.41f,0.91f,s.p.y) * (1 - smoothstep(0.1f,0.74f,x));
-  float afterglow = gauss(inlet - 0.16f,0.29f) * (0.48f + 0.59f * halo) * (1 - lift);
-  float2 shimmer = float2(0.019f,0.057f) * turbulence * afterglow;
-  float3 lamp = 1 + float3(1.31f,0.29f,-0.38f) * afterglow;
-  // The cooler air is bare glass. Only hot gas and its halo emit light.
-  float opacity = 0.13f * halo + 0.81f * smoothstep(0.06f,0.74f,heat);
-  return {rgb,opacity,cover,shimmer,0.64f * cover + 0.24f * afterglow,lamp};
+// Adjacent depth slices are packed in red and green by the renderer.
+// Hardware filters x and y, leaving just the depth interpolation here.
+static float volumeNoise(texture2d<float> flow, float3 position) {
+  constexpr sampler linear(address::repeat, filter::linear);
+  float3 cell = floor(position), f = fract(position);
+  f = f * f * (3 - 2 * f);
+  float2 uv = cell.xy + cell.z * float2(37,17) + f.xy + 0.5f;
+  float2 planes = flow.sample(linear, uv / float(flow.get_width()),level(0)).rg;
+  return mix(planes.x,planes.y,f.z) - 0.5f;
 }
 
-// Across the dune the ground moves slowly. Above the ridge a much
-// faster crosswind carries thin, sunlit sheets of sand out of the glass.
+// Integrate emission through the plume. Faster gas rises through slower
+// eddies at the base. The radiance peaks in the thin folding flame fronts.
+static Exposure firelight(Pane s, texture2d<float> flow) {
+  float x = s.p.x, h = 1 - s.p.y;
+  float surge = smoothstep(0.f,0.34f,s.progress);
+  float burn = saturate((s.progress - 0.35f) / 0.65f);
+  float t = s.time + 0.31f * surge + 0.48f * burn;
+  float2 p = float2((x - 0.5f) * s.aspect,h);
+  float2 draft = lightField(flow,float2(1.84f * p.x,1.47f*h - t*1.76f));
+  float2 curl = lightField(flow,3.92f * p + 1.61f * draft - float2(0,3.8f*t));
+  float2 wind = 0.33f * draft + 0.124f * curl;
+  p.x += (0.28f + 1.14f * h) * wind.x + h * (0.13f * sin(t*1.76f) - 0.06f);
+  p.y += wind.y * 0.54f;
+  float feed = 0.58f * gauss(x - 0.79f - 0.09f * cos(1.6f*t),0.24f)
+             + 0.21f * gauss(x - 0.28f - 0.14f * sin(1.9f*t),0.16f);
+  float bed = 0.036f + 0.22f * x + feed;
+  float height = bed + 0.87f * surge;
+  float glow = 0, density = 0, ember = 0;
+  float3 q = float3(p.x * 3.75f, p.y * 2.38f - 2.71f*t,t * 0.28f);
+  for (int i = 0; i < 6; ++i) {
+    float z = (float(i) + 0.5f) / 6.f - 0.5f;
+    float3 ray = q + float3(z * (0.55f - p.x),0.22f * z,1.64f * z);
+    float a = volumeNoise(flow,ray);
+    float b = volumeNoise(flow,ray.yxz * float3(-1.71f,2.11f,1.92f) + 1.47f*a + float3(1.11f*t,15,0));
+    float3 folds = ray + float3(0.95f * b,0.61f * a,a + 0.28f*b);
+    float c = volumeNoise(flow,folds * float3(4.72f,3.72f,3.f) + float3(0,-1.68f*t,0));
+    float d = volumeNoise(flow,folds * 8.2f + 1.9f*c + float3(0,-3.91f*t,0));
+    float detail = 0.91f * a + 0.52f * b + 0.235f * c + 0.102f * d;
+    float flame = height - p.y + detail - 1.12f*z*z;
+    float gas = smoothstep(-0.13f,0.21f,flame);
+    float lip = gauss(flame - 0.079f,0.075f);
+    float core = saturate(bed - 0.77f * p.y + 0.35f * surge + 0.76f * detail);
+    float hot = 0.11f * gas + 0.69f * lip + 1.42f * core * core;
+    glow += hot * (0.44f + 0.56f * gas);
+    density += gas;
+    ember += gauss(flame + 0.024f,0.292f);
+  }
+  float heat = 0.255f * glow + 0.052f * ember;
+  float body = 1 - exp(-density * 0.61f);
+  float halo = smoothstep(-0.36f,0.65f,height - h + 0.27f * draft.y);
+  float3 smoke = mix(float3(0.152f,0.028f,0.02f),float3(0.46f,0.041f,0.006f),halo);
+  float3 rgb = mix(smoke,float3(0.87f,0.094f,0.009f),body);
+  rgb += float3(0.27f,0.36f,0.027f) * smoothstep(0.18f,0.81f,heat);
+  rgb += float3(0.05f,0.43f,0.23f) * smoothstep(0.49f,1.24f,heat);
+  rgb += float3(0.02f,0.16f,0.74f) * smoothstep(0.79f,1.59f,heat);
+  rgb *= 0.74f + 0.32f * smoothstep(0.02f,0.71f,heat + 0.16f * curl.y);
+
+  // Hot pockets consume the emulsion at different depths. Their edges
+  // meet along the cooler folds and leave a last trace of heat distortion.
+  float2 charred = s.p + 0.17f * wind + 0.12f * s.current + 0.051f * s.eddy;
+  float right = length((charred - float2(0.79f,0.62f)) * float2(1.19f,0.81f));
+  float left = length((charred - float2(0.18f,0.92f)) * float2(0.94f,0.83f)) + 0.12f;
+  float top = length((charred - float2(0.51f,0.04f)) * float2(0.91f,0.84f)) + 0.35f;
+  float holes = min(right,min(left,top));
+  float active = smoothstep(0.f,0.17f,burn) * (1 - smoothstep(0.77f,1.f,burn));
+  float feedEdge = holes + active * (0.077f * (0.5f - heat) + 0.10f * (0.5f - s.value) + 0.072f * curl.y);
+  float front = feedEdge + 0.10f - 1.16f * burn;
+  float boundary = gauss(front,0.047f) * active;
+  float hot = gauss(front - 0.035f,0.126f) * active;
+  float cover = smoothstep(-0.039f,0.032f,front);
+  rgb = mix(rgb,float3(0.61f,0.052f,0.011f),hot * (0.69f - 0.24f * curl.x));
+  rgb += float3(0.51f,0.52f,0.18f) * boundary;
+  float opacity = saturate(0.15f * halo + 0.89f * body + 0.098f * ember);
+  opacity = mix(opacity,1.f,surge);
+  float2 shimmer = float2(0.044f * draft.x,0.043f * curl.y + 0.018f) * hot;
+  float3 lamp = 1 + float3(0.84f,0.17f,-0.15f) * hot + float3(0.59f,0.32f,0.04f) * boundary;
+  return {rgb,opacity,cover,shimmer,0.5f * hot,lamp};
+}
+
+// Slip faces turn away from the sun. Wind takes loose sand off their
+// ridges, then carries it much farther than the dense bed can travel.
 static Exposure windblownSand(Pane s, texture2d<float> flow) {
-  float z = s.progress, t = s.time;
   float2 p = s.p;
-  float gust = smoothstep(0.07f,0.97f,z);
-  float wind = 0.46f * t + 3.38f * gust;
-  float x = p.x - 0.09f * sin(t);
-  float crest = 0.32f + 0.31f * x - 0.117f * sin(4.83f * x + 0.46f * t);
-  float ridge = p.y - crest + 0.062f * s.current.x;
-  float lee = p.y - 0.87f + 0.32f * x + 0.079f * cos(5.71f * x + 0.75f * t);
-  float light = 0.51f + 0.48f * sin(1.29f * t + 2.84f * p.x);
-  float2 along = float2(2.5f * p.x + wind,8.f * ridge + 0.53f * cos(5.f * x) + 1.2f * gust);
+  float squall = smoothstep(0.f,0.35f,s.progress);
+  float scour = smoothstep(0.34f,1.f,s.progress);
+  float t = s.time + 0.22f * squall;
+  float wind = 0.64f * t + 1.73f * squall + 3.82f * scour;
+  float x = p.x - 0.031f * sin(0.74f*t) - 0.34f * scour * scour;
+  float y = p.y;
+  float crest = 0.32f + 0.28f * x + 0.15f * sin(4.97f * x + 0.58f * t)
+              + 0.034f * sin(9.81f * x - 0.33f * t);
+  float ridge = y - crest + 0.023f * s.current.x;
+  float lee = y - 0.74f + 0.31f * (x - 0.59f) + 0.097f * cos(6.15f * x - 0.37f * t);
+  float sun = 0.54f + 0.43f * cos(1.17f * t - 3.68f * x);
+  float2 along = float2(2.49f * p.x - wind, 6.41f * ridge + 0.84f * sin(4.5f*x + 0.42f*t));
   float2 drift = lightField(flow,along);
-  float2 rake = lightField(flow,along * float2(1.82f,4.6f) + drift * 1.28f + wind);
-  float2 wisp = lightField(flow,along * float2(5.7f,10.4f) + drift * 2.41f + 1.35f * rake + 2.3f * wind);
-  float airborne = 0.41f * drift.x + 0.27f * rake.y + 0.145f * wisp.x;
-  float ripple = 97.f * ridge + 2.3f * s.current.y + 1.72f * sin(9.6f * x - 0.39f * t) + wind;
-  float backslope = 0.66f * sin(ripple) - 0.31f * sin(2 * ripple) + 0.19f * sin(3 * ripple);
-  float slope = smoothstep(-0.027f,0.024f,ridge + 0.011f * s.fiber);
-  float3 earth = mix(float3(0.145f,0.132f,0.108f),float3(0.63f,0.492f,0.318f),
-                     saturate(0.76f * p.x + 0.23f * light + 0.17f * s.current.x));
-  float3 sun = mix(float3(0.72f,0.48f,0.26f),float3(1.04f,0.842f,0.56f),light);
-  float3 sand = mix(float3(0.34f,0.244f,0.166f),sun,gauss(ridge,0.187f + 0.18f * light));
-  float3 dune = mix(earth,sand,slope);
-  dune += float3(0.32f,0.32f,0.25f) * gauss(ridge - 0.026f,0.035f + 0.032f * light);
-  dune += (0.063f * backslope * smoothstep(0.023f,0.15f,ridge) + 0.132f * s.fiber) * slope;
-  float bank = smoothstep(-0.043f,0.024f,lee + 0.016f * s.fiber);
-  float3 bankColor = mix(float3(0.136f,0.136f,0.118f),sun,0.21f * p.x + 0.45f * gauss(lee,0.19f));
-  bankColor += s.fiber * 0.098f;
-  // Wind scours the sunward face first. The exposed film catches light
-  // where the lifted grains turn. The near bank keeps moving after that.
-  float lift = smoothstep(0.f,0.83f,z);
-  float pockets = 0.35f * s.value + 0.24f * s.current.y + 0.132f * s.eddy.x;
-  float suspended = (airborne + 0.11f * s.fiber) * (1 - lift);
-  float erosion = 1.61f * lift + (pockets + suspended) * (4 * lift * (1 - lift));
-  float top = 1 - smoothstep(0.02f,0.41f,erosion - 0.71f * abs(ridge));
-  float bed = 1 - smoothstep(0.26f,0.58f,1.44f * gust + suspended * gust - 0.91f * max(lee,0.f));
-  float spill = gauss(ridge + 0.086f + 0.23f * gust + airborne * 0.23f,0.093f + 0.075f * light);
-  float veil = saturate(spill * (0.57f + 0.44f * light + airborne + 0.49f * gust * wisp.y));
-  veil *= 1 - smoothstep(0.49f,0.98f,z);
-  float3 rgb = mix(dune,bankColor,bank * bed);
-  rgb = mix(rgb,float3(1.06f,0.927f,0.714f),veil);
-  float cover = max(max(top,bank * bed),veil);
-  float3 transmitted = 1 + float3(0.52f,0.25f,-0.27f) * veil;
-  float2 shear = float2(0.031f,0.008f) * (rake.y + drift.x) * veil;
-  // The wind lifts a translucent veil off a denser bank. Keep the air
-  // above the drifting grains open to the desktop.
-  float sandDepth = smoothstep(-0.11f,0.13f,ridge + 0.07f * airborne);
-  float opacity = 0.81f * sandDepth + (1 - sandDepth) * 0.68f * veil;
-  return {rgb,opacity,cover,shear,saturate(0.68f * top + 0.48f * veil),transmitted};
+  float2 rake = lightField(flow,along * float2(1.83f,4.41f) + drift * 1.19f - float2(wind,0));
+  float2 plume = lightField(flow,along * float2(4.5f,12.f) + drift * 2.1f + 1.44f * rake - float2(1.74f * wind,0));
+  float stream = 0.46f * drift.x + 0.29f * rake.y + 0.18f * plume.x;
+  float2 airborne = lightField(flow,float2(p.x * 61.f - 21.f * wind,171.f * ridge + 2.8f * drift.y));
+  float grains = 0.66f * s.fiber + 0.47f * airborne.x;
+
+  float lit = smoothstep(-0.015f,0.018f,ridge + 0.009f * grains);
+  float bank = smoothstep(-0.019f,0.009f,lee + 0.012f * grains);
+  float comb = 113.f * ridge + 5.62f * sin(7.18f * x - 0.72f * t) + 2.13f * s.current.y - 0.95f * t;
+  float ribs = sin(comb) - 0.38f * sin(2 * comb + 0.12f);
+  float3 shadow = float3(0.21f,0.144f,0.11f);
+  float3 ochre = mix(float3(0.47f,0.286f,0.16f),float3(0.95f,0.68f,0.36f),sun);
+  float3 dust = mix(float3(0.89f,0.61f,0.34f),float3(1.08f,0.933f,0.72f),sun);
+  float3 dune = mix(shadow,ochre,saturate(0.19f + 0.91f * gauss(ridge,0.18f) + 0.16f * s.current.x));
+  dune += float3(0.18f,0.135f,0.094f) * gauss(ridge - 0.035f,0.085f);
+  dune += (0.04f * ribs * smoothstep(0.01f,0.092f,ridge) + 0.164f * s.fiber) * lit;
+  float3 bed = mix(shadow * 0.65f,ochre,gauss(lee - 0.048f,0.138f) * 0.53f + 0.21f * p.x);
+  bed += 0.122f * s.fiber;
+  dune = mix(dune,bed,bank);
+  float crestLight = gauss(ridge + 0.033f + 0.094f * stream,0.064f + 0.056f * sun);
+  float saltation = saturate(crestLight * (0.57f + 0.83f * stream + 0.56f * grains));
+  dune = mix(dune,dust,saltation);
+
+  // A gust sweeps from left to right. The grains in the air race ahead,
+  // while the sunward dune unravels and the low bank leaves last.
+  float2 windUV = float2(2.83f * p.x - wind,7.34f * y + 0.76f * x + 0.75f * s.current.y);
+  float2 gust = lightField(flow,windUV);
+  float2 wisps = lightField(flow,windUV * float2(2.41f,5.2f) + 2.12f * gust - float2(wind,0));
+  float load = 0.39f * gust.x + 0.21f * wisps.y + 0.067f * plume.x + 0.064f * grains;
+  float edge = p.x - 0.22f * y + load;
+  float blown = smoothstep(-0.19f,0.21f,1.96f * squall - 0.51f - edge);
+  float air = smoothstep(-0.12f,0.08f,edge + 0.72f - 2.49f * scour);
+  float floorDepth = smoothstep(-0.052f,0.051f,ridge + 0.049f * stream + 0.012f * grains);
+  float opacity = max(blown,saturate(0.82f * max(floorDepth,bank) + saltation));
+  float blanket = 0.68f + 0.29f * gust.y + 0.21f * wisps.y + 0.22f * grains;
+  float3 cloud = mix(ochre * 0.73f,dust,saturate(blanket));
+  float3 rgb = mix(dune,cloud,blown * (1 - 0.74f * floorDepth) * air);
+  float furrow = p.x + 0.39f * y - 0.37f * ridge + 0.087f * s.current.x + 0.077f * grains;
+  float track = furrow + 0.14f * bank + 0.10f * stream + 0.16f - 1.98f * scour;
+  float dense = smoothstep(-0.027f,0.094f,track);
+  float ejected = gauss(track + 0.098f + 0.13f * load,0.135f);
+  float flecks = ejected * saturate(0.21f + 0.57f * stream + 0.78f * grains);
+  rgb = mix(rgb,dust,saturate(0.59f * ejected + flecks));
+  float cover = max(air,max(dense * max(floorDepth,bank),flecks));
+  float haze = gauss(track,0.21f) * scour;
+  float3 light = 1 + float3(0.63f,0.28f,-0.14f) * haze;
+  return {rgb,opacity,cover,float2(0.04f,0.009f) * haze * wisps,haze * 0.72f,light};
 }
 
 static Exposure summerLight(Pane s, texture2d<float> canopy) {
-  // The two moving shadow planes modulate sunlight independently.
-  float t = s.time;
-  float2 p = s.p + s.current * 0.023f;
-  float2 shade = canopy.sample(linearSampler,p,level(0)).rg;
-  float2 sun = float2(0.162f,0.146f) + float2(0.145f * sin(t),0.118f * cos(1.29f * t));
-  float shaft = gauss(p.y - 0.79f * p.x + 0.142f * cos(t) + 0.204f * s.current.x,0.27f);
-  float clearing = spot(p - float2(0.624f,0.536f) - 0.155f * s.current, float2(0.234f,0.235f));
-  float yellow = 1 - smoothstep(0.061f,0.459f,length((p - sun) * float2(1.49f,1)) + 0.127f * s.current.y);
-  float haze = smoothstep(0.18f,0.97f,p.x + 0.24f * s.current.x);
-  float sky = saturate(0.58f * shaft + 0.67f * clearing + 0.58f * s.current.y - 0.063f * p.y);
-  float far = 1 - 0.54f * shade.g;
-  float near = 1 - 0.76f * shade.r;
-  float3 dark = mix(float3(0.044f,0.14f,0.075f),float3(0.33f,0.365f,0.178f),
-                    saturate(0.86f - p.y + 0.49f * s.current.x));
-  float3 rgb = mix(dark,float3(0.59f,0.54f,0.468f),haze);
-  rgb = mix(rgb,float3(1.04f,0.856f,0.022f),yellow);
-  rgb = mix(rgb,float3(1.066f,0.977f,0.84f),sky * (1 - 0.73f * yellow));
-  float3 leaf = mix(dark,float3(0.189f,0.287f,0.048f),0.59f * yellow);
-  rgb = mix(leaf * 0.91f,rgb,far);
-  rgb = mix(leaf * 0.69f,rgb,near);
-  // Sunlit holes bring the film into focus at different depths. The far
-  // leaves soften first. The nearer ones still shade the exposed picture
-  // until the branch actually swings out of the way.
-  float z = s.progress;
-  float shadow = 1 - near * far;
-  float sunlit = (0.43f * sky + 0.46f * yellow + 0.29f * haze + 0.39f * s.value) * near * far;
-  float opening = z * (0.94f + 1.95f * sunlit + 0.34f * s.current.y - 0.39f * shadow);
-  float reveal = smoothstep(0.124f,0.617f,opening);
-  float cover = mix(1.f,0.82f * shadow,reveal);
-  float scatter = (1 - smoothstep(0.19f,0.69f,opening)) * (1 - 0.31f * shadow);
-  float backlight = (1 - smoothstep(0.15f,0.8f,z)) * (sky + yellow) * near * far;
-  float3 transmitted = (1 - 0.68f * shadow) * (1 + float3(0.56f,0.51f,0.14f) * backlight);
-  // The tint and projected shadows share the same glass. Leave daylight
-  // between the leaves instead of painting a neutral background there.
-  float foliage = (1 - haze) * (1 - 0.91f * sky);
-  float opacity = saturate(0.42f * foliage + 0.56f * shadow + 0.45f * yellow + 0.14f * sky);
-  return {rgb,opacity,cover,float2(0),scatter,transmitted};
+  float2 p = s.p;
+  float press = smoothstep(0.f,0.32f,s.progress);
+  float open = smoothstep(0.32f,0.85f,s.progress);
+  float2 parallax = float2(0.036f * cos(s.time),0.032f * sin(1.63f*s.time));
+  float4 leaves = canopy.sample(linearSampler,p,level(0));
+  float4 distant = canopy.sample(linearSampler,p + parallax,level(0));
+  float near = leaves.r;
+  float far = distant.g;
+  float light = (1 - 0.94f * near) * (1 - 0.79f * far);
+  float2 sun = float2(0.18f,0.124f) + float2(0.109f * cos(1.42f*s.time),0.087f * sin(1.71f*s.time));
+  float yellow = 1 - smoothstep(0.035f,0.416f,length((p - sun) * float2(1.28f,1)) + 0.094f * s.current.y);
+  float band = p.y - 0.87f * p.x + 0.21f * s.current.x + 0.084f * sin(s.time);
+  float clearing = spot(p - float2(0.66f,0.57f) - 0.081f * s.current,float2(0.39f,0.27f));
+  float beam = saturate(0.54f * gauss(band,0.19f) + 0.70f * clearing + 0.27f * s.current.y);
+  float canopyDepth = saturate(1 - 0.89f * p.x + 0.24f * s.current.x - 0.29f * beam);
+  float3 forest = mix(float3(0.032f,0.111f,0.074f),float3(0.23f,0.30f,0.109f),
+                       saturate(0.98f - p.y + 0.20f * s.eddy.x));
+  float3 sky = mix(forest,float3(0.87f,0.84f,0.77f),1 - canopyDepth);
+  sky = mix(sky,float3(1.085f,0.984f,0.83f),beam);
+  sky = mix(sky,float3(1.14f,0.972f,0.084f),yellow);
+  float3 leaf = mix(forest,float3(0.26f,0.36f,0.049f),0.45f * yellow);
+  float through = leaves.b * (0.38f + 0.62f * yellow) + 0.15f * distant.b;
+  leaf += float3(0.42f,0.43f,0.047f) * through * (1 - 0.51f * far * near);
+  leaf *= 1 - 0.16f * leaves.a;
+  sky += float3(0.32f,0.24f,0.096f) * beam;
+
+  // Light pierces the canopy along the diagonal gaps first. A blade
+  // still blocks its own piece of the frame until the stem lifts away.
+  float gaps = 0.41f * abs(band) + 0.37f * abs(p.x - 0.59f) + 0.29f * canopyDepth
+             + 0.138f * s.eddy.y + 0.16f * s.current.x - 0.16f * beam - 0.09f * yellow;
+  float cut = gaps + 0.36f - 1.58f * open;
+  float skyCover = smoothstep(-0.052f,0.067f,cut);
+  float cast = 1 - (1 - near) * (1 - 0.84f * far);
+  // Composite each depth once. A partially covered leaf pixel sees
+  // the new picture through it as soon as the sky has opened behind it.
+  float skyAlpha = (1 - cast) * skyCover;
+  float cover = cast + skyAlpha;
+  float3 rgb = (leaf * cast + sky * skyAlpha) / max(cover,0.0001f);
+  float halo = gauss(cut,0.079f) * light;
+  float3 lamp = (1 - 0.39f * cast) * (1 + float3(0.62f,0.51f,0.11f) * halo);
+  float pigment = 0.44f * canopyDepth + 0.55f * cast + 0.59f * yellow + 0.28f * beam;
+  float opacity = mix(saturate(pigment),1.f,press);
+  return {rgb,opacity,cover,parallax * halo,saturate(0.67f * halo + 0.21f * cast),lamp};
 }
 
 // Height and its two spatial derivatives. Long swells carry the short
@@ -457,60 +541,81 @@ static float3 swell(float2 x, float2 k, float steepness, float t) {
   return a * float3(s + 0.21f * s * s, k * c * (1 + 0.42f * s));
 }
 
+// The first standing wave transfers mass between the two walls. A
+// shorter travelling crest rides over it and arrives at the lip later.
 static Exposure sea(Pane s, texture2d<float> flow) {
-  float z = s.progress;
-  float tide = smoothstep(0.f,0.96f,z);
-  float t = s.time + 0.64f * tide;
-  // Intersect an oblique camera ray with the sea, then correct for the
-  // height of the long waves before evaluating the smaller ones.
-  float2 ray = float2((s.p.x - 0.51f) * s.aspect * 0.77f,-1.f);
-  float down = 0.39f + 0.81f * s.p.y;
+  float x = s.p.x, y = s.p.y;
+  float flood = smoothstep(0.f,0.34f,s.progress);
+  float lift = smoothstep(0.32f,1.f,s.progress);
+  float t = s.time + 0.54f * flood + 0.76f * lift;
+  float angle = 2.84f * t + 0.17f * sin(1.73f * t);
+  float slosh = sin(angle);
+  float roll = cos(3.14159f * x);
+  float surge = 4 * flood * (1 - flood);
+  float pitch = 0.164f * roll * slosh;
+  float run = 6.28318f * x - 1.87f * angle;
+  float chop = 0.036f * sin(run) + 0.019f * sin(2.27f * run + angle + 2 * s.current.x);
+  float shore = 0.61f + pitch + chop + 0.027f * s.current.y
+              - (0.054f + 0.072f * abs(slosh)) * exp(-29.f * min(x,1-x));
+  // The leading wave breaks against one wall before the trough fills.
+  float top = mix(shore,-0.17f + 0.28f * pitch,flood)
+            - surge * (0.25f * (x - 0.5f) + 0.14f * sin(5.8f * x - angle));
+  float depth = y - top;
+  float carry = 4 * lift * (1 - lift);
+  float tail = 1.15f - 1.34f * lift + carry *
+      (0.173f * roll * sin(angle - 0.93f) + 0.073f * cos(run - 2.53f) +
+       0.089f * s.current.x + 0.035f * s.eddy.y);
+  float wake = tail - y;
+
+  // See the sky almost edge-on at the moving waterline. Out at depth
+  // the same wave normals refract the warmer light from the bottom.
+  float2 ray = float2((x - 0.52f) * s.aspect * 0.75f,-1.f);
+  float down = 0.38f + 1.06f * max(0.f,depth);
   float2 q = ray / down;
-  float3 wave = swell(q,float2(2.63f,5.82f),0.18f,t)
-              + swell(q,float2(-3.36f,8.31f),0.12f,t)
-              + swell(q,float2(6.75f,13.74f),0.071f,t);
-  float2 p = q * (1 - wave.x) + 0.093f * wave.yz;
+  q.x += 0.14f * cos(angle) + 0.18f * pitch;
+  float3 wave = swell(q,float2(2.63f,5.82f),0.143f,t)
+              + swell(q,float2(-3.36f,8.31f),0.096f,t)
+              + swell(q,float2(6.75f,13.74f),0.051f,t);
+  float2 p = q * (1 - wave.x) + 0.086f * wave.yz;
   float2 crosswind = lightField(flow,p * float2(3.8f,5.3f) - float2(0.34f,0.91f) * t);
   p += 0.066f * crosswind;
-  wave += swell(p,float2(1.32f,23.8f),0.063f,t) + swell(p,float2(-11.72f,27.61f),0.049f,t)
-        + swell(p,float2(15.1f,43.23f),0.041f,t);
+  wave += swell(p,float2(1.32f,23.8f),0.055f,t) + swell(p,float2(-11.72f,27.61f),0.043f,t)
+        + swell(p,float2(15.1f,43.23f),0.029f,t);
   float2 ripples = lightField(flow,p * float2(9.1f,21.f) + 1.72f * crosswind - float2(0,1.36f * t));
   float2 capillary = lightField(flow,p * float2(18.1f,47.f) + 0.8f * ripples - float2(0.31f,2.1f * t));
-  float2 slope = wave.yz + 0.123f * crosswind + 0.103f * ripples + 0.055f * capillary;
+  float2 slope = wave.yz + 0.114f * crosswind + 0.092f * ripples + 0.053f * capillary;
   float3 normal = normalize(float3(-slope,1));
   float3 incident = normalize(float3(ray,-down));
   float3 sky = reflect(incident,normal);
   float grazing = 1 - saturate(-dot(incident,normal));
-  float3 sun = normalize(float3(-0.24f,-1,0.42f));
-  float angle = max(0.f,1 - dot(sky,sun));
-  float warm = exp(-4.5f * angle);
-  float near = smoothstep(0.27f,0.78f,s.p.y);
-  float glitter = (exp(-39.f * angle) + 0.31f * exp(-213.f * angle)) * (1 - 0.93f * near);
-  float light = saturate(0.72f * grazing + 0.57f * warm + 0.11f * s.current.y - 0.42f * near);
-  float3 deep = mix(float3(0.017f,0.069f,0.195f),float3(0.027f,0.254f,0.582f),
-                    saturate(0.56f + 5.2f * wave.x - 0.41f * s.p.y + 0.36f * slope.y));
-  float3 surface = mix(float3(0.25f,0.491f,0.75f),float3(1.f,0.887f,0.732f),warm);
-  float3 water = mix(deep,surface,smoothstep(0.18f,1.f,light));
-  water += float3(0.56f,0.484f,0.391f) * glitter;
-  // The surface turns transparent in the troughs. Refract the picture
-  // through its actual normal until the last rolling reflection settles.
-  float depth = 1 - smoothstep(0.02f,0.99f,z);
-  float transmission = tide * (1.37f + (0.94f - 1.54f * light + 0.49f * s.value) * depth);
-  float cover = 1 - smoothstep(0.098f,1.01f,transmission);
-  cover = max(cover,saturate(0.76f * glitter + 0.52f * grazing) * depth);
-  // Let the same swells that catch the sky define how far up the pane
-  // the water reaches. The glass stays visible between broken crests.
-  float level = s.p.y + 0.45f * (s.p.x - 0.5f) - 0.41f
-              + 1.65f * wave.x + 0.29f * slope.y + 0.067f * sin(1.3f * t + 3.6f * s.p.x);
-  float wet = smoothstep(-0.19f,0.22f,level);
-  float opacity = wet * (0.73f + 0.12f * grazing) + (1 - wet) * 0.47f * saturate(glitter);
-  depth *= wet;
-  float3 rayInWater = refract(incident,normal,0.75188f);
+  float3 sun = normalize(float3(0.22f,-1,0.45f));
+  float angleToSun = max(0.f,1 - dot(sky,sun));
+  float warm = exp(-5.8f * angleToSun);
+  float deep = smoothstep(0.02f,0.64f,depth);
+  float glitter = (exp(-67.f * angleToSun) + 0.31f * exp(-225.f * angleToSun)) * (1 - deep);
+  float light = saturate(0.81f * grazing + 0.66f * warm + 0.09f * s.current.y - 0.43f * deep);
+  float3 cobalt = mix(float3(0.012f,0.055f,0.185f),float3(0.025f,0.298f,0.68f),
+                      saturate(0.74f + 4.1f * wave.x - 0.53f * depth + 0.41f * slope.y));
+  float3 surface = mix(float3(0.19f,0.57f,0.93f),float3(1.04f,0.905f,0.719f),warm);
+  float3 water = mix(cobalt,surface,smoothstep(0.09f,1.f,light));
+  water += float3(0.57f,0.5f,0.46f) * glitter;
+  float meniscus = depth + 0.013f * s.eddy.y;
+  float lip = gauss(meniscus - 0.009f,0.007f) * (0.32f + 0.29f * sin(run) + 0.22f * ripples.x);
+  float ripple = wake + carry * (0.036f * ripples.x + 0.039f * slope.y);
+  float trailing = gauss(ripple - 0.013f,0.022f);
+  water += float3(0.76f,0.94f,1.04f) * (lip + 0.19f * gauss(meniscus,0.055f)
+            + trailing * (0.63f + 0.49f * s.eddy.y));
+  float wet = smoothstep(-0.021f,0.018f,meniscus);
+  float opacity = wet * mix(0.78f + 0.16f * light,1.f,flood);
+  // Only the lower edge of the departing sheet opens the picture.
+  float cover = smoothstep(-0.032f,0.036f,ripple);
+  float hull = gauss(ripple,0.083f) * carry;
+  float3 inWater = refract(incident,normal,0.75188f);
   float3 flat = refract(incident,float3(0,0,1),0.75188f);
-  float2 bend = (rayInWater.xy / rayInWater.z - flat.xy / flat.z) * float2(0.32f / s.aspect,0.32f) * depth;
-  float3 color = mix(float3(1),float3(0.41f,0.76f,1.05f),depth);
-  color += float3(0.77f,0.89f,1.05f) * (glitter + max(0.f,5.f * wave.x)) * depth;
-  return {water,opacity,cover,bend,saturate(0.42f * cover + 0.28f * depth),color};
+  float2 bend = (inWater.xy / inWater.z - flat.xy / flat.z) * float2(0.59f / s.aspect,0.59f);
+  bend += float2(0.009f * sin(run),0.031f);
+  float3 color = 1 + hull * (float3(-0.25f,0.058f,0.26f) + trailing * float3(0.47f,0.67f,0.91f));
+  return {water,opacity,cover,bend * hull,saturate(0.50f * hull + 0.47f * trailing),color};
 }
 
 static Exposure developingLight(float2 uv, float2 size, float2 view, float value, constant Card &card,
@@ -812,34 +917,18 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
     rgb += max(0.f, 1 - rgb) * pigment * prismGlass *
            (pool + 0.095f * pane + 0.073f * bounce);
     specular += prismGlass * pigment * lip * 0.032f * (1 - defocus);
-    // The episode floats above a locally frosted sample of this same frame.
-    float2 episodePoint = p - parallax * float2(4.33f, 2.6f);
-    float width = card.surface.y;
-    float capsule = roundedBox(episodePoint - float2(size.x - min(16.f, inset) - width * 0.5f, 23.f), float2(width * 0.5f, 8), 8);
-    if (width > 0 && capsule < 5 + feather) {
-      float3 frost = frameAt(frame, previous, filmUV, max(4.4f, lod), blend, display);
-      float3 glass = mix(frost, rgb, placeholder) * 0.39f + 0.025f;
-      rgb = mix(rgb, glass, 0.63f * (1 - smoothstep(-feather, feather, capsule)));
-      rgb += 0.03f * (1 - smoothstep(0.f, aa + 0.46f, abs(capsule))) / (1 + blur);
-    }
-    float2 titlePoint = p - parallax * float2(3.47f, 2.13f);
-    float2 textPoint = width > 0 && p.y < 36 ? episodePoint : titlePoint;
-    if (all(textPoint >= 0) && all(textPoint < size)) {
-      // Sample the projected pixel footprint rather than the bevel's distance
-      // gradient. Small type then keeps its weight as the card turns.
-      float typeLOD = max(0.f, log2(mix(2.f, 4.f, retreat) * pixel));
-      float2 a = (dx + dy) * 0.25f, b = (dx - dy) * 0.25f;
-      float glyph = 0.25f * (ink(labels, textPoint - a, typeLOD) + ink(labels, textPoint + a, typeLOD)
-                           + ink(labels, textPoint - b, typeLOD) + ink(labels, textPoint + b, typeLOD));
-      bool episode = width > 0 && textPoint.y < 36;
+    float typeLOD = max(0.f, log2(mix(2.f, 4.f, retreat) * pixel));
+    float2 textPoint = p - parallax * float2(3.47f, 2.13f);
+    if ((card.surface.y == 0 || textPoint.y >= 36) && all(textPoint >= 0) && all(textPoint < size)) {
+      float glyph = labelInk(labels, textPoint, typeLOD, dx, dy);
       bool subtitle = card.surface.z > 0 && textPoint.y >= card.surface.z;
       float shadow = ink(labels, textPoint - float2(0, 1.25f), max(3.1f, typeLOD));
-      rgb *= 1 - (episode ? 0.26f : 0.58f) * shadow;
+      rgb *= 1 - 0.58f * shadow;
       // Keep the light in fine counters as coverage moves between pixels.
       float inkWeight = mix(glyph, sqrt(glyph), 0.36f * retreat);
-      rgb = mix(rgb, float3(1), inkWeight * (episode ? 0.80f : subtitle ? 0.75f : 1.f));
+      rgb = mix(rgb, float3(1), inkWeight * (subtitle ? 0.75f : 1.f));
       whiteMask = glyph;
-      whiteGain = glyph * (episode ? 0.14f : subtitle ? 0.18f : 1.f);
+      whiteGain = glyph * (subtitle ? 0.18f : 1.f);
     }
     // Bright footage already defines the curved edge. A dark inner band
     // there would read as a second outline, especially over pale sky or ice.
@@ -906,6 +995,25 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
     opacity = mix(opacity, 1.f, catchlight);
     opacity = mix(opacity, 1.f, whiteMask);
     result = over(result, rgb * (1 - 0.24f * defocus), (1 - smoothstep(-feather, feather, sd)) * opacity);
+
+    // The episode sits on the front of the pane. Composite the backing
+    // and ink separately so neither inherits the moving material's alpha.
+    float width = card.surface.y;
+    if (width > 0 && p.y < 38) {
+      float2 point = p - parallax * float2(4.33f, 2.6f);
+      float2 center = float2(size.x - min(16.f, inset) - width * 0.5f, 23.f);
+      float capsule = roundedBox(point - center, float2(width * 0.5f, 9), 9);
+      if (capsule < feather) {
+        float backing = (1 - smoothstep(-feather, feather, capsule)) * (0.78f - 0.19f * opacity);
+        float3 frost = frameAt(frame, previous, filmUV, max(4.4f, lod), blend, display);
+        float3 tint = min(mix(frost, rgb, placeholder), 1.f) * 0.19f + 0.021f;
+        float glyph = labelInk(labels, point, typeLOD, dx, dy);
+        result = over(result, tint, backing);
+        result = over(result, float3(1.f - 0.24f * defocus), glyph);
+        whiteGain = 0.8f * glyph;
+        specular *= 1 - backing;
+      }
+    }
   }
   if (tip.x >= 0 && defocus < 1 && abs(sd) < 15 && p.y > size.y - radius - 32) {
     float2 edge = edgeSpace(p, size, radius, sd);

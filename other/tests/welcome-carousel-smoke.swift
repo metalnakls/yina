@@ -100,14 +100,26 @@ import simd
       for material in ShowCarouselRenderer.Exposure.allCases {
         card.exposure = material
         let held = sample(time: 1.3, progress: 0)
-        let middle = sample(time: 1.3, progress: 0.42)
+        let filled = sample(time: 1.3, progress: 0.35)
+        let middle = sample(time: 1.3, progress: 0.63)
         let loaded = sample(time: 1.3, progress: 1)
         let alpha = stride(from: 3, to: held.count, by: 4)
         precondition(alpha.contains { held[$0] < 128 }, "\(material) hid the glass")
+        precondition(alpha.allSatisfy { filled[$0] >= 254 }, "\(material) missed part of the pane")
         precondition(alpha.allSatisfy { loaded[$0] == 255 }, "Desktop leaked through the picture")
         precondition(distinct(held, sample(time: 0, progress: 0)), "\(material) stayed still")
-        precondition(distinct(held, middle), "\(material) did not begin resolving")
-        precondition(distinct(middle, loaded), "\(material) cut straight to the picture")
+        // A global dissolve changes pixels too. Require a patch of finished
+        // picture and a patch of material in the same intermediate frame.
+        var picture = 0, covered = 0
+        for i in stride(from: 0, to: held.count, by: 4) {
+          func error(_ pixels: [UInt8]) -> Int {
+            (i...i+2).reduce(0) { $0 + abs(Int(pixels[$1]) - Int(loaded[$1])) }
+          }
+          if error(filled) < 78 { continue }
+          if error(middle) <= 9 { picture += 1 }
+          if error(middle) >= 78 { covered += 1 }
+        }
+        precondition(min(picture, covered) > held.count / 400, "\(material) lost its moving edge")
         print("Rendered \(material) in motion and mid-reveal")
       }
     }

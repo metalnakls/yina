@@ -69,6 +69,7 @@ final class ShowFolderCardView: NSButton {
   private var refreshStart = 0.0
   fileprivate let exposure: ShowCarouselRenderer.Exposure
   private let phase = Float.random(in: 0..<(2 * .pi))
+  fileprivate let rearOffset = SIMD3<Float>.random(in: -1...1)
   private var exposureAge = 0.0
   private var exposureTime = 0.0
   fileprivate var exposureStopped = false
@@ -93,7 +94,7 @@ final class ShowFolderCardView: NSButton {
     super.init(frame: NSRect(origin: .zero, size: initial.size))
     isHidden = true
     backdrop.wantsLayer = true
-    material.style = .regular
+    material.style = .clear
     material.cornerRadius = 26
     material.frame = backdrop.bounds
     material.autoresizingMask = [.width, .height]
@@ -657,6 +658,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
                                     pointer: pointer, attention: attention,
                                     time: drift.time, reduced: instantaneous,
                                     displacement: { cards[$0].spring.offset }, play: { cards[$0].play },
+                                    rearOffset: { cards[$0].rearOffset },
                                     metrics: { cards[$0].metrics })
     var extent = CGRect.null
     var repositioning = false

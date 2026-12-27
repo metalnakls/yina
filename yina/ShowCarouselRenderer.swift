@@ -78,11 +78,11 @@ final class ShowCarouselRenderer {
         return 0.16 + 0.31 * pulse * pulse
       case .sand:
         let wind = 0.5 + 0.5 * cos(0.73 * age + phase + 0.62 * sin(1.21 * age - phase))
-        return 0.13 + 0.44 * wind * wind
+        return 0.21 + 0.51 * wind * wind
       case .canopy:
         let breeze = 0.5 + 0.5 * cos(1.47 * age - phase)
         let gust = 0.5 + 0.5 * sin(1.06 * age + phase + 0.67 * sin(0.72 * age))
-        return 0.074 + 0.114 * breeze + 0.82 * pow(gust, 6)
+        return 0.28 + 0.22 * breeze + 0.85 * pow(gust, 5)
       case .cobalt:
         let swell = 0.5 + 0.5 * sin(0.82 * age + phase + 0.53 * cos(0.57 * age - phase))
         return 0.24 + 0.51 * swell * swell
@@ -91,10 +91,10 @@ final class ShowCarouselRenderer {
 
     var revealDuration: Double {
       switch self {
-      case .fire: return 1.48
-      case .sand: return 1.82
-      case .canopy: return 1.71
-      case .cobalt: return 1.62
+      case .fire: return 2.15
+      case .sand: return 1.94
+      case .canopy: return 2.08
+      case .cobalt: return 1.86
       }
     }
   }
@@ -167,7 +167,7 @@ final class ShowCarouselRenderer {
     blurPipeline = try device.makeRenderPipelineState(descriptor: descriptor)
     descriptor.vertexFunction = library.makeFunction(name: "leafVertex")
     descriptor.fragmentFunction = library.makeFunction(name: "leafShadow")
-    color.pixelFormat = .rg8Unorm
+    color.pixelFormat = .rgba8Unorm
     color.destinationRGBBlendFactor = .oneMinusSourceColor
     foliagePipeline = try device.makeRenderPipelineState(descriptor: descriptor)
     // Two low-frequency displacement fields for the passing light.
@@ -180,6 +180,14 @@ final class ShowCarouselRenderer {
     bytes.withUnsafeMutableBytes { data in
       guard let address = data.baseAddress else { return }
       arc4random_buf(address, data.count)
+      // Adjacent noise slices share a texel so a flame can sample its
+      // depth with one filtered lookup. See volumeNoise in the shader.
+      for y in 0..<desc.height {
+        for x in 0..<desc.width {
+          let next = ((y + 17) % desc.height) * row + 2 * ((x + 37) % desc.width)
+          data[y * row + 2 * x + 1] = data[next]
+        }
+      }
       flow.replace(region: MTLRegionMake2D(0, 0, desc.width, desc.height), mipmapLevel: 0,
                     withBytes: address, bytesPerRow: row)
     }
@@ -340,13 +348,13 @@ final class ShowCarouselRenderer {
                     withAttributes: [.font: subtitleFont, .foregroundColor: NSColor.white, .paragraphStyle: style])
     }
     let episode = caption.number as NSString
-    let episodeFont = NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .regular)
+    let episodeFont = NSFont.monospacedDigitSystemFont(ofSize: narrow ? 10 : 10.5, weight: .semibold)
     var episodeWidth: CGFloat = 0
     if episode.length > 0 {
-      episodeWidth = min(contentWidth, ceil(episode.size(withAttributes: [.font: episodeFont]).width) + 12)
+      episodeWidth = min(contentWidth, ceil(episode.size(withAttributes: [.font: episodeFont]).width) + 14)
       style.alignment = .center
-      episode.draw(in: CGRect(x: size.width - min(16, inset) - episodeWidth + 5, y: size.height - 29.5,
-                              width: episodeWidth - 10, height: 12),
+      episode.draw(in: CGRect(x: size.width - min(16, inset) - episodeWidth + 5, y: size.height - 30,
+                              width: episodeWidth - 10, height: 14),
                    withAttributes: [.font: episodeFont, .foregroundColor: NSColor.white, .paragraphStyle: style])
     }
     guard let texture = Self.upload(bitmap, queue: queue) else { return nil }
@@ -420,12 +428,12 @@ final class ShowCarouselRenderer {
     return buffer.makeRenderCommandEncoder(descriptor: pass)
   }
 
-  // Project branches and leaves at two depths only while a canopy is
-  // visible. Reuse each shadow map on the same queue as the card pass.
+  // Keep the two shadow depths, transmitted sunlight and edge light
+  // separate. Only a visible canopy needs this reusable pass.
   private func leafShadows(_ draw: Draw, slot: Int, buffer: MTLCommandBuffer) -> MTLTexture? {
     if slot == foliage.count {
-      let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg8Unorm,
-        width: 384, height: 240, mipmapped: false)
+      let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm,
+        width: 512, height: 320, mipmapped: false)
       desc.storageMode = .private
       desc.usage = [.renderTarget, .shaderRead]
       guard let map = device.makeTexture(descriptor: desc) else { return nil }
