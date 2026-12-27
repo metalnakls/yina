@@ -9,7 +9,6 @@
 - 2026-12-27 — Measure the delay before Swift main on the first launch after signing. Separate macOS validation and library loading from player startup. · owner: metalnakls
 - 2026-12-27 — Investigate occasional missed presentations at 120 Hz with the desktop backdrop and projected cards. · owner: metalnakls
 - 2026-12-27 — Revisit Welcome show and episode typography later. Keep the current fonts for now. The rounded and New York previews were declined. · owner: metalnakls
-- 2026-12-27 — Soften the constant hazy rim on Welcome cards. Let long edges fade, keep corner depth and preserve the moving highlight and progress light. · owner: metalnakls
 - 2026-12-27 — After the rim pass, preview parallax variants on the same cards. Compare current tilt, the early front-facing motion with separate picture and text, and a gentler blend. · owner: metalnakls
 
 ## Queue
@@ -23,6 +22,9 @@
 - 2026-12-27 — Calm shimmer on returning cards, especially fine credits and episode text, within the existing Metal passes. · owner: metalnakls
 - 2026-12-27 — Make the fullscreen player title bar transparent if possible or black, keeping the filename and window controls. · owner: metalnakls
 - 2026-12-27 — Compare distinct per-card loading materials whose motion reveals the picture from within the texture. · owner: metalnakls
+- 2026-12-27 — Soften the constant hazy rim on Welcome cards. Let long edges fade, keep corner depth and preserve the moving highlight and progress light. · owner: metalnakls
+- 2026-12-27 — Preview colored glass drops opening into the movie shape alongside the full-size loading card. · owner: metalnakls
+- 2026-12-27 — Let the play sphere travel behind the card with a small change in perspective. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
