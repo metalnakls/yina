@@ -3,11 +3,11 @@
 ## Ideas
 
 - 2026-12-27 — Profile time to the first presented Welcome card separately from window sizing and cache writes.
+
+## Queue
 - 2026-12-27 — Defer the color panel until editing a color. Measure launch to first video presentation. · owner: metalnakls
 - 2026-12-27 — Reuse compiled Metal shaders for the first video draw and compare cached launches. · owner: metalnakls
 - 2026-12-27 — Investigate lost video presentations during the initial animated window resize. · owner: metalnakls
-
-## Queue
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
