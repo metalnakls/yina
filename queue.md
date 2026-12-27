@@ -10,6 +10,7 @@
 - 2026-12-27 — Investigate occasional missed presentations at 120 Hz with the desktop backdrop and projected cards. · owner: metalnakls
 - 2026-12-27 — Revisit Welcome show and episode typography later. Keep the current fonts for now. The rounded and New York previews were declined. · owner: metalnakls
 - 2026-12-27 — After the rim pass, preview parallax variants on the same cards. Compare current tilt, the early front-facing motion with separate picture and text, and a gentler blend. · owner: metalnakls
+- 2026-12-27 — Revisit very rounded corners or a drop opening into the movie shape after the loading colors are settled. · owner: metalnakls
 
 ## Queue
 - 2026-12-27 — Preview softer per-card loading colors and stagger simultaneous Welcome arrivals. · owner: metalnakls
@@ -18,13 +19,11 @@
 - 2026-12-27 — Trace Welcome frame freshness, HDR and playback adjustments. Refine the episode treatment in preview. · owner: metalnakls
 - 2026-12-27 — Keep the play sphere and its triangle sharp throughout hover entry and exit. · owner: metalnakls
 - 2026-12-27 — Keep the Welcome surface steady when switching back to yina or reopening the window. · owner: metalnakls
-- 2026-12-27 — Layer white, pastel and saturated smoke in the glass and clear it with a slower circular reveal. · owner: metalnakls
 - 2026-12-27 — Calm shimmer on returning cards, especially fine credits and episode text, within the existing Metal passes. · owner: metalnakls
 - 2026-12-27 — Make the fullscreen player title bar transparent if possible or black, keeping the filename and window controls. · owner: metalnakls
-- 2026-12-27 — Compare distinct per-card loading materials whose motion reveals the picture from within the texture. · owner: metalnakls
 - 2026-12-27 — Soften the constant hazy rim on Welcome cards. Let long edges fade, keep corner depth and preserve the moving highlight and progress light. · owner: metalnakls
-- 2026-12-27 — Preview colored glass drops opening into the movie shape alongside the full-size loading card. · owner: metalnakls
 - 2026-12-27 — Let the play sphere travel behind the card with a small change in perspective. · owner: metalnakls
+- 2026-12-27 — Preview soft overlapping colors in the existing card shape, with per-card palettes and no smoke. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -89,3 +88,6 @@
 - 2026-12-27 — Keep the play sphere intact on exit and loosen short, quick Welcome drags. · owner: metalnakls
 - 2026-12-27 — Compare type for the show and episode titles on actual Welcome cards. · owner: metalnakls
 - 2026-12-27 — Install local yina 12 with quick-drag response and a full sphere fade on pointer exit. · owner: metalnakls
+- 2026-12-27 — Compare distinct per-card loading materials whose motion reveals the picture from within the texture. · owner: metalnakls
+- 2026-12-27 — Preview colored glass drops opening into the movie shape alongside the full-size loading card. · owner: metalnakls
+- 2026-12-27 — Layer white, pastel and saturated smoke in the glass and clear it with a slower circular reveal. · owner: metalnakls
