@@ -4,6 +4,7 @@
 
 
 ## Queue
+- 2026-12-28 — Publish yina 12.1 and verify the released download and both Sparkle feeds · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
