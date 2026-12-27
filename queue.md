@@ -17,7 +17,6 @@
 ## Queue
 - 2026-12-27 — Make the fullscreen player title bar transparent if possible or black, keeping the filename and window controls. · owner: metalnakls
 - 2026-12-27 — Fix the card fading to black and back during fullscreen entry. Keep the picture visible through the handoff. · owner: metalnakls
-- 2026-12-27 — Install the signed local player with clear glass, material reveals and varied rear paths. · owner: metalnakls
 - 2026-12-27 — Check the rear card paths after feedback on the installed build. Keep the front positions unchanged. · owner: metalnakls
 - 2026-12-27 — Refine reveal timing after the install. Carry water and fire through the pane in one continuous motion and tune how the sand clears. · owner: metalnakls
 
@@ -120,3 +119,4 @@
 - 2026-12-27 — Bring episode numbers forward and make each moving material take over the glass before uncovering the movie. · owner: metalnakls
 - 2026-12-27 — Keep regular and clear system glass switchable across all card counts in the Welcome preview. · owner: metalnakls
 - 2026-12-27 — Loosen the path of rear Welcome cards while keeping the front positions stable. · owner: metalnakls
+- 2026-12-27 — Install the signed local player with clear glass, material reveals and varied rear paths. · owner: metalnakls
