@@ -2,6 +2,12 @@
 
 ## Ideas
 
+
+## Queue
+- 2026-12-27 — Make the fullscreen player title bar transparent if possible or black, keeping the filename and window controls. · owner: metalnakls
+- 2026-12-27 — Fix the card fading to black and back during fullscreen entry. Keep the picture visible through the handoff. · owner: metalnakls
+- 2026-12-27 — Check the rear card paths after feedback on the installed build. Keep the front positions unchanged. · owner: metalnakls
+- 2026-12-27 — Refine reveal timing after the install. Carry water and fire through the pane in one continuous motion and tune how the sand clears. · owner: metalnakls
 - 2026-12-27 — Profile time to the first presented Welcome card separately from window sizing and cache writes.
 - 2026-12-27 — Blur cards in and out on arrival and removal, like the subtitle transition. · owner: metalnakls
 - 2026-12-27 — Blur all visible Welcome cards together when quitting from the intro. Bring them into focus together when the intro appears. · owner: metalnakls
@@ -13,12 +19,6 @@
 - 2026-12-27 — Revisit text shadows with the Welcome typography pass. · owner: metalnakls
 - 2026-12-27 — Propose more elemental and non-elemental loading scenes for shelves with more than four cards. · owner: metalnakls
 - 2026-12-27 — Shuffle the loading scenes across all visible cards without repeating a scene while they load. · owner: metalnakls
-
-## Queue
-- 2026-12-27 — Make the fullscreen player title bar transparent if possible or black, keeping the filename and window controls. · owner: metalnakls
-- 2026-12-27 — Fix the card fading to black and back during fullscreen entry. Keep the picture visible through the handoff. · owner: metalnakls
-- 2026-12-27 — Check the rear card paths after feedback on the installed build. Keep the front positions unchanged. · owner: metalnakls
-- 2026-12-27 — Refine reveal timing after the install. Carry water and fire through the pane in one continuous motion and tune how the sand clears. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
