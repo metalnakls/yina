@@ -45,6 +45,44 @@ import Metal
     let target = renderer.device.makeTexture(descriptor: desc)!
     var labels = zip(shows, metrics).map { renderer.labels(for: $0, metrics: $1)! }
     var motion = ShowCarouselMotion()
+    func render(_ draws: [ShowCarouselRenderer.Draw]) {
+      let frame = renderer.encode(draws, size: size, into: target)!
+      frame.commit()
+      frame.waitUntilCompleted()
+      precondition(frame.status == .completed, "\(String(describing: frame.error))")
+    }
+    func checkReveals(_ front: ShowCarouselRenderer.Draw) {
+      // Keep the pose, text and glints fixed. Only the material can move.
+      let bounds = front.pose.frame
+      let area = MTLRegionMake2D(Int(bounds.midX * 2 - bounds.width * 0.7),
+                                 Int(bounds.midY * 2 - bounds.height * 0.7),
+                                 Int(bounds.width * 1.4), Int(bounds.height * 1.4))
+      var card = front
+      func sample(time: Float, progress: Float) -> [UInt8] {
+        card.developing = [time, 0.87, progress, 1]
+        render([card])
+        let row = area.size.width * 4
+        var pixels = [UInt8](repeating: 0, count: row * area.size.height)
+        pixels.withUnsafeMutableBytes {
+          target.getBytes($0.baseAddress!, bytesPerRow: row, from: area, mipmapLevel: 0)
+        }
+        return pixels
+      }
+      func distinct(_ a: [UInt8], _ b: [UInt8]) -> Bool {
+        var changed = 0
+        for i in a.indices where abs(Int(a[i]) - Int(b[i])) > 6 { changed += 1 }
+        return changed > a.count / 40
+      }
+      for material in ShowCarouselRenderer.Exposure.allCases {
+        card.exposure = material
+        let held = sample(time: 1.3, progress: 0)
+        let middle = sample(time: 1.3, progress: 0.42)
+        precondition(distinct(held, sample(time: 0, progress: 0)), "\(material) stayed still")
+        precondition(distinct(held, middle), "\(material) did not begin resolving")
+        precondition(distinct(middle, sample(time: 1.3, progress: 1)), "\(material) cut straight to the picture")
+        print("Rendered \(material) in motion and mid-reveal")
+      }
+    }
     func capture(_ path: String?) {
       let hover = args.contains("--hover")
       let poses = ShowCarouselLayout.poses(count: shows.count, size: size, motion: motion,
@@ -55,10 +93,8 @@ import Metal
           previous: nil, blend: 1, progress: pose.metrics.progressTip(for: shows[pose.index]),
           play: hover && pose.index == motion.selectedIndex(count: shows.count) ? 1 : 0)
       }
-      let frame = renderer.encode(draws, size: size, into: target)!
-      frame.commit()
-      frame.waitUntilCompleted()
-      precondition(frame.status == .completed, "\(String(describing: frame.error))")
+      if args.contains("--reveals") { checkReveals(draws.last!) }
+      render(draws)
       let bitmap = CGContext(data: nil, width: target.width, height: target.height, bitsPerComponent: 8,
         bytesPerRow: target.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
         bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)!

@@ -67,31 +67,34 @@ final class ShowCarouselRenderer {
 
   // Raw values match the four exposures in developingLight.
   enum Exposure: UInt32, CaseIterable {
-    case filmEnd, projection, canopy, cobalt
+    case fire, sand, canopy, cobalt
 
     // Speed is integrated by the card so a change of depth or tempo
     // never skips ahead in the motion.
     func pace(at age: Double, phase: Double) -> Double {
       switch self {
-      case .filmEnd:
-        let pulse = 0.5 + 0.5 * sin(1.14 * age + phase + 0.72 * sin(0.63 * age - phase))
-        return 0.42 + 1.12 * pulse * pulse
-      case .projection:
-        return 0.75 + 0.26 * cos(0.79 * age + phase) + 0.11 * sin(1.56 * age - phase)
+      case .fire:
+        let pulse = 0.5 + 0.5 * sin(1.08 * age + phase + 0.81 * sin(0.61 * age - phase))
+        return 0.16 + 0.31 * pulse * pulse
+      case .sand:
+        let wind = 0.5 + 0.5 * cos(0.73 * age + phase + 0.62 * sin(1.21 * age - phase))
+        return 0.13 + 0.44 * wind * wind
       case .canopy:
-        let gust = 0.5 + 0.5 * sin(1.82 * age + phase + 0.69 * cos(0.91 * age))
-        return 0.59 + 0.74 * gust * gust
+        let breeze = 0.5 + 0.5 * cos(1.47 * age - phase)
+        let gust = 0.5 + 0.5 * sin(1.06 * age + phase + 0.67 * sin(0.72 * age))
+        return 0.074 + 0.114 * breeze + 0.82 * pow(gust, 6)
       case .cobalt:
-        return 1.04 + 0.28 * sin(0.98 * age + phase) + 0.14 * cos(1.39 * age + phase)
+        let swell = 0.5 + 0.5 * sin(0.82 * age + phase + 0.53 * cos(0.57 * age - phase))
+        return 0.24 + 0.51 * swell * swell
       }
     }
 
     var revealDuration: Double {
       switch self {
-      case .filmEnd: return 1.51
-      case .projection: return 1.59
-      case .canopy: return 1.76
-      case .cobalt: return 1.66
+      case .fire: return 1.48
+      case .sand: return 1.82
+      case .canopy: return 1.71
+      case .cobalt: return 1.62
       }
     }
   }
@@ -108,7 +111,7 @@ final class ShowCarouselRenderer {
     var sweeping = false
     var compression: Float = 0
     var developing = SIMD4<Float>(0, 0, 1, 0)
-    var exposure: Exposure = .filmEnd
+    var exposure: Exposure = .fire
     var playBend = SIMD2<Float>.zero
   }
 

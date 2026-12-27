@@ -683,10 +683,9 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       if card.frame != frame { card.frame = frame }
       let draw = card.draw(pose: pose, time: time, ambientTime: drift.time, elapsed: dt,
                            hovered: card === hover && pose.playVisibility > 0, reduced: instantaneous)
-      // The transparent areas need the full behind-window blur, even
-      // when the Metal image itself is far out of focus. Only retire
-      // a rear material under full color, before its picture is visible.
-      let covered = min(1, max(0, ((draw?.developing.z ?? 1) - 0.19) / 0.05))
+      // Keep native glass behind the moving material until the picture
+      // itself can cover the rear pane.
+      let covered = min(1, max(0, ((draw?.developing.z ?? 1) - 0.94) / 0.06))
       let distant = min(1, max(0, (pose.blur - 1.2) / 1.5))
       let materialAlpha = pose.alpha * (1 - covered * distant)
       let blur = backdropEnabled && renderer != nil && materialAlpha > 0.01
@@ -776,7 +775,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     func nextExposure() -> ShowCarouselRenderer.Exposure {
       let options = ShowCarouselRenderer.Exposure.allCases
       let fewest = options.map { uses[$0, default: 0] }.min() ?? 0
-      let next = options.filter { uses[$0, default: 0] == fewest }.randomElement() ?? .filmEnd
+      let next = options.filter { uses[$0, default: 0] == fewest }.randomElement() ?? .fire
       uses[next, default: 0] += 1
       return next
     }
