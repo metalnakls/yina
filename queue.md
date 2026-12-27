@@ -11,6 +11,7 @@
 - 2026-12-27 — Revisit Welcome show and episode typography later. Keep the current fonts for now. The rounded and New York previews were declined. · owner: metalnakls
 - 2026-12-27 — After the rim pass, preview parallax variants on the same cards. Compare current tilt, the early front-facing motion with separate picture and text, and a gentler blend. · owner: metalnakls
 - 2026-12-27 — Revisit very rounded corners or a drop opening into the movie shape after the loading colors are settled. · owner: metalnakls
+- 2026-12-27 — Revisit text shadows with the Welcome typography pass. · owner: metalnakls
 
 ## Queue
 - 2026-12-27 — Preview softer per-card loading colors and stagger simultaneous Welcome arrivals. · owner: metalnakls
@@ -27,6 +28,8 @@
 - 2026-12-27 — Keep desktop blur behind transparent loading cards, including the returning row. · owner: metalnakls
 - 2026-12-27 — Show the play sphere only on sharp front cards. Keep the full card clickable. · owner: metalnakls
 - 2026-12-27 — Generate fresh, distinct loading colors per card with rich coverage and no preset palettes. · owner: metalnakls
+- 2026-12-27 — Use native Liquid Glass underneath the projected Metal cards and follow system transparency. · owner: metalnakls
+- 2026-12-27 — Cover each card with the moving colors before revealing its first frame. Remove the cut edges. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
