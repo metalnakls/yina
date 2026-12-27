@@ -10,6 +10,7 @@
 - 2026-12-27 — Investigate occasional missed presentations at 120 Hz with the desktop backdrop and projected cards. · owner: metalnakls
 
 ## Queue
+- 2026-12-27 — Build and install signed local yina 12 with the neutral jelly sphere, smoother scrolling and 120 fps animation target. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
