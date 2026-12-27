@@ -315,8 +315,8 @@ struct ShowCardPose {
   let cast: SIMD2<Float>
   let radiance: Float
   let depth: Float
-  let blur: Float
-  let alpha: Float
+  var blur: Float
+  var alpha: Float
   var glint: Float = 0
   var orbit = SIMD2<Float>.zero
 
@@ -348,18 +348,22 @@ struct ShowCardPose {
                         glint: glint * remaining, orbit: orbit * remaining)
   }
 
-  /// A card takes a short step back in depth instead of blinking in or out.
-  /// Tilt the same plane that carries its artwork, type and reflection.
+  /// Soften the pane and its lettering together, including cards
+  /// already out of focus at the rear. Never resize the window for this.
+  mutating func defocus(_ amount: Float) {
+    blur += amount * 5.8 / max(scale, 0.25)
+    alpha *= 1 - amount * amount
+  }
+
   func recessed(leaving: Bool) -> ShowCardPose {
     var matrix = projection
-    let shrink: Float = leaving ? 0.82 : 0.85
-    let center = matrix.columns.2
+    let shrink: Float = leaving ? 0.97 : 0.96
     matrix.columns.0 *= shrink
-    matrix.columns.1 = matrix.columns.1 * shrink + center * (leaving ? 0.00024 : -0.00019)
-    matrix.columns.2.y += (leaving ? 19 : 14) * scale
+    matrix.columns.1 *= shrink
+    matrix.columns.2.y += (leaving ? -3 : 4) * scale
     return ShowCardPose(index: index, metrics: metrics, scale: scale * shrink, projection: matrix,
                         parallax: .zero, light: light, cast: cast, radiance: radiance,
-                        depth: depth, blur: max(blur, 3.2), alpha: 0, orbit: orbit)
+                        depth: depth, blur: blur + 5.8 / max(scale, 0.25), alpha: 0, orbit: orbit)
   }
 
   func moving(from origin: ShowCardPose, fraction t: Float) -> ShowCardPose {

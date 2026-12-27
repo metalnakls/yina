@@ -117,6 +117,7 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
   private let snapshotLock = Lock()
   private var pendingSnapshot: SnapshotRequest?
   @Atomic var onNextWelcomeFrame: (() -> Void)? = nil
+  @Atomic private var renderingWelcomeVideo = false
   private lazy var imageContext = CIContext(mtlDevice: metalDevice)
 
   private var metalDevice: MTLDevice {
@@ -252,12 +253,13 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
       failPendingSnapshot()
       return nil
     }
-    let firstFrame = $onNextWelcomeFrame.withLock { callback in
-      defer { callback = nil }
-      return callback
-    }
-    if let firstFrame {
-      drawable.addPresentedHandler { _ in DispatchQueue.main.async { firstFrame() } }
+    if renderingWelcomeVideo, let firstFrame = onNextWelcomeFrame {
+      drawable.addPresentedHandler { item in
+        // A drawable returned to the pool without reaching the screen
+        // must not displace the picture still showing on the card.
+        guard item.presentedTime > 0 else { return }
+        DispatchQueue.main.async { firstFrame() }
+      }
     }
     if let pending, !pending.isFinished {
       drawable.addPresentedHandler { [weak self] _ in
@@ -318,6 +320,20 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
 
         let eligibility = self.presentationEligibility
         let canPresent = eligibility.visible || (snapshotRequest != nil && eligibility.hasTarget)
+        // force-window and forced redraws can both present black before
+        // mpv has submitted a decoded frame. Only arm the swap for video.
+        let watching = canPresent && self.onNextWelcomeFrame != nil
+        if watching {
+          var info = mpv_render_frame_info()
+          withUnsafeMutablePointer(to: &info) { ptr in
+            _ = mpv_render_context_get_info(context, mpv_render_param(type: MPV_RENDER_PARAM_NEXT_FRAME_INFO,
+                                                                     data: ptr))
+          }
+          let present = UInt64(MPV_RENDER_FRAME_INFO_PRESENT.rawValue)
+          let reused = UInt64(MPV_RENDER_FRAME_INFO_REDRAW.rawValue | MPV_RENDER_FRAME_INFO_REPEAT.rawValue)
+          self.renderingWelcomeVideo = info.flags & (present | reused) == present
+        }
+        defer { if watching { self.renderingWelcomeVideo = false } }
         var value: CInt = canPresent ? 0 : 1
         // Only frames going to a presentation target need to wait for their display time.
         var blockForTargetTime: CInt = canPresent ? 1 : 0

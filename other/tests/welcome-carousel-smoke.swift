@@ -52,6 +52,34 @@ import simd
       frame.waitUntilCompleted()
       precondition(frame.status == .completed, "\(String(describing: frame.error))")
     }
+    func checkLoadingDeck() {
+      let shelf = ShowFolderShelfView(frame: CGRect(origin: .zero, size: size))
+      shelf.install(renderer)
+      let deck = (0..<20).map { i -> ShowFolder in
+        let url = URL(fileURLWithPath: "/fixtures/deck/\(i)", isDirectory: true)
+        return ShowFolder(folderURL: url, primaryTitle: "Show \(i)", resumeURL: url.appendingPathComponent("S01E01.mkv"),
+                          secondaryTitle: "S01E01", lastPlayedAt: Date(), position: 0, duration: 900,
+                          thumbnailCacheName: "fixture")
+      }
+      shelf.reload(shows: deck, target: NSApp, openAction: #selector(NSApplication.hide(_:)),
+                   dismissAction: #selector(NSApplication.hide(_:)))
+      var time = CACurrentMediaTime()
+      var previous = [Int: ShowCarouselRenderer.Exposure]()
+      for step in [0, 1, 1, -1, -1, -1, 1] {
+        if step != 0 { shelf.step(step) }
+        for _ in 0..<24 {
+          time += 1.0 / 45
+          let draws = shelf.scene(at: time)
+          let current = Dictionary(uniqueKeysWithValues: draws.map { ($0.pose.index, $0.exposure) })
+          precondition(current.count >= 9 && Set(current.values).count == current.count, "Repeated loading material")
+          for (key, value) in current where previous[key] != nil {
+            precondition(previous[key] == value, "A visible card changed material")
+          }
+          previous = current
+        }
+      }
+    }
+
     func checkReveals(_ front: ShowCarouselRenderer.Draw) {
       // The Metal surface can be fully clear here. Check the actual native
       // blur mask separately, including the curved parts of all four sides.
@@ -81,7 +109,18 @@ import simd
       let area = MTLRegionMake2D(Int(bounds.midX * 2 - bounds.width * 0.7),
                                  Int(bounds.midY * 2 - bounds.height * 0.7),
                                  Int(bounds.width * 1.4), Int(bounds.height * 1.4))
-      var card = front
+      // Check the reveal against actual picture detail even on a clean
+      // profile. A flat black fallback can hide a late cut to the movie.
+      let film = CGContext(data: nil, width: 480, height: 270, bitsPerComponent: 8, bytesPerRow: 0,
+                           space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                           bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+      film.setFillColor(red: 0.12, green: 0.23, blue: 0.39, alpha: 1)
+      film.fill(CGRect(x: 0, y: 0, width: 480, height: 270))
+      film.setFillColor(red: 0.96, green: 0.73, blue: 0.46, alpha: 1)
+      film.fillEllipse(in: CGRect(x: 201, y: 104, width: 142, height: 142))
+      let picture = front.image ?? renderer.artwork(film.makeImage()!)!
+      var card = ShowCarouselRenderer.Draw(pose: front.pose, labels: front.labels, image: picture,
+                                          previous: nil, blend: 1, progress: front.progress, play: front.play)
       func sample(time: Float, progress: Float) -> [UInt8] {
         card.developing = [time, 0.87, progress, 1]
         render([card], backdrop: true)
@@ -100,26 +139,30 @@ import simd
       for material in ShowCarouselRenderer.Exposure.allCases {
         card.exposure = material
         let held = sample(time: 1.3, progress: 0)
-        let filled = sample(time: 1.3, progress: 0.35)
-        let middle = sample(time: 1.3, progress: 0.63)
+        let filled = sample(time: 1.3, progress: 0.42)
         let loaded = sample(time: 1.3, progress: 1)
         let alpha = stride(from: 3, to: held.count, by: 4)
         precondition(alpha.contains { held[$0] < 128 }, "\(material) hid the glass")
         precondition(alpha.allSatisfy { filled[$0] >= 254 }, "\(material) missed part of the pane")
         precondition(alpha.allSatisfy { loaded[$0] == 255 }, "Desktop leaked through the picture")
         precondition(distinct(held, sample(time: 0, progress: 0)), "\(material) stayed still")
+        precondition(!distinct(loaded, sample(time: 1.3, progress: 0.999)), "\(material) cut to the picture")
         // A global dissolve changes pixels too. Require a patch of finished
         // picture and a patch of material in the same intermediate frame.
-        var picture = 0, covered = 0
-        for i in stride(from: 0, to: held.count, by: 4) {
-          func error(_ pixels: [UInt8]) -> Int {
-            (i...i+2).reduce(0) { $0 + abs(Int(pixels[$1]) - Int(loaded[$1])) }
+        let hasMovingEdge = [Float(0.57), 0.64, 0.71].contains { progress in
+          let middle = sample(time: 1.3, progress: progress)
+          var picture = 0, covered = 0
+          for i in stride(from: 0, to: held.count, by: 4) {
+            func error(_ pixels: [UInt8]) -> Int {
+              (i...i+2).reduce(0) { $0 + abs(Int(pixels[$1]) - Int(loaded[$1])) }
+            }
+            if error(filled) < 78 { continue }
+            if error(middle) <= 9 { picture += 1 }
+            if error(middle) >= 78 { covered += 1 }
           }
-          if error(filled) < 78 { continue }
-          if error(middle) <= 9 { picture += 1 }
-          if error(middle) >= 78 { covered += 1 }
+          return min(picture, covered) > held.count / 400
         }
-        precondition(min(picture, covered) > held.count / 400, "\(material) lost its moving edge")
+        precondition(hasMovingEdge, "\(material) lost its moving edge")
         print("Rendered \(material) in motion and mid-reveal")
       }
     }
@@ -154,6 +197,7 @@ import simd
       }
       print("Rendered \(shows.count) show cards with \(images.compactMap { $0 }.count) frames")
     }
+    if args.contains("--reveals") { checkLoadingDeck() }
     capture(args.firstIndex(of: "--render").map { args[$0 + 1] })
     if let option = args.firstIndex(of: "--sample-sheet") {
       let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: args[option+1]) as CFURL, nil)!

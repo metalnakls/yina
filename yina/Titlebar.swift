@@ -22,10 +22,11 @@ class Titlebar: NSView {
   // A registered native accessory lets NSScrollView provide the system's variable blur.
   private let edgeAccessory = NSTitlebarAccessoryViewController()
   private let titlebarAccessory = NSTitlebarAccessoryViewController()
+  private var inFullscreen = false
 
   override var isHidden: Bool {
     didSet {
-      edgeAccessory.isHidden = isHidden
+      edgeAccessory.isHidden = isHidden || inFullscreen
       titlebarAccessory.isHidden = isHidden
     }
   }
@@ -144,6 +145,10 @@ class Titlebar: NSView {
   }
 
   func update(hasOSC: Bool, inFullScreen: Bool) {
+    // In fullscreen the picture reaches the top of the window. Keep
+    // the native filename and traffic lights without the soft edge strip.
+    inFullscreen = inFullScreen
+    edgeAccessory.isHidden = isHidden || inFullScreen
     // when in full screen, the OSC should have a top padding
     topConstraint.constant = inFullScreen ? 8 + fullscreenNotchInset : 0
     // The title remains native. Only the custom time display follows the OSC state.

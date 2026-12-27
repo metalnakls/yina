@@ -67,7 +67,7 @@ final class ShowFolderCardView: NSButton {
   private var uploading = false
   private var revealStart: Double?
   private var refreshStart = 0.0
-  fileprivate let exposure: ShowCarouselRenderer.Exposure
+  fileprivate var exposure: ShowCarouselRenderer.Exposure
   private let phase = Float.random(in: 0..<(2 * .pi))
   fileprivate let rearOffset = SIMD3<Float>.random(in: -1...1)
   private var exposureAge = 0.0
@@ -190,6 +190,21 @@ final class ShowFolderCardView: NSButton {
     guard frameImage != nil, revealStart == nil else { return false }
     revealStart = time
     return true
+  }
+
+  // A card can return from outside the ten visible slots mid-reveal.
+  // Preserve its progress even when the free material runs at another pace.
+  fileprivate func reserveExposure(in taken: inout Set<ShowCarouselRenderer.Exposure>, at time: Double) {
+    guard !taken.insert(exposure).inserted,
+          let next = ShowCarouselRenderer.Exposure.allCases.filter({ !taken.contains($0) }).randomElement() else {
+      return
+    }
+    if let start = revealStart {
+      let progress = (time - start) / exposure.revealDuration
+      revealStart = time - progress * next.revealDuration
+    }
+    exposure = next
+    taken.insert(next)
   }
 
   /// Integrate the speed, preserving the phase even when a swipe reverses.
@@ -317,6 +332,9 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   private var cards: [ShowFolderCardView] = []
   private var arrivalTime = 0.0
   private var revealTime = 0.0
+  private var introStart: Double?
+  private var quitStart: Double?
+  static let quitDuration = 0.21
   private var poses: [ShowCardPose] = []
   private var leaving: [ShowFolderCardView] = []
   var hasDepartures: Bool { !leaving.isEmpty }
@@ -358,6 +376,13 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   }
 
   var openingVideo: Bool { playback != nil }
+
+  func blurForQuit() -> Bool {
+    guard presented, !reduced, link != nil, hasContent, !openingVideo, quitStart == nil else { return false }
+    quitStart = CACurrentMediaTime()
+    requestFrame()
+    return true
+  }
 
   func focusForPlayback(_ url: URL) -> (frame: CGRect, radius: CGFloat)? {
     guard let window, window.isVisible, !reduced, renderer != nil, !isHidden,
@@ -513,6 +538,8 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       }
       renderer?.releaseBlurSurfaces()
       lastTick = 0
+      if cards.isEmpty { introStart = nil }
+      quitStart = nil
       if cards.isEmpty { arrivalTime = 0 }
       revealTime = 0
       scrollExtent = .null
@@ -535,15 +562,9 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     updateDynamicRange()
     if renderer == nil && !preparing && !useNativeFallback {
       preparing = true
-      let url = Bundle.main.url(forResource: "ShowCarousel", withExtension: "metal")
       worker.async { [weak self] in
-        do {
-          let renderer = try url.flatMap { try ShowCarouselRenderer(source: $0) }
-          DispatchQueue.main.async { self?.install(renderer) }
-        } catch {
-          NSLog("Welcome Metal pipeline: %@", error.localizedDescription)
-          DispatchQueue.main.async { self?.install(nil) }
-        }
+        let renderer = ShowCarouselRenderer.welcome
+        DispatchQueue.main.async { self?.install(renderer) }
       }
     }
     if let renderer, link == nil {
@@ -609,11 +630,11 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
                                          backdrop: backdropEnabled, headroom: headroom, expandSDR: expandSDR) else { return }
       buffer.present(drawable)
       buffer.commit()
-      let active = interacting || abs(attention - (inside ? 1 : 0)) > 0.001 ||
+      let active = interacting || introStart != nil || quitStart != nil || abs(attention - (inside ? 1 : 0)) > 0.001 ||
         simd_distance_squared(pointer, aim) > 0.000001 ||
         cards.contains { $0.playMoving } || draws.contains {
           $0.sweeping || $0.blend < 1 ||
-            (!reduced && $0.developing.z < 1 && $0.developing.w > 0 && ($0.image != nil || $0.developing.x < 2))
+            (!reduced && $0.developing.z < 1 && $0.developing.w > 0)
         }
       refreshRate(active: active)
       link.isPaused = reduced && !active
@@ -674,9 +695,40 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       repositioning = true
     }
     if repositioning { poses.sort { $0.scale < $1.scale } }
+    // A whole shelf shares one focus pull. Start at the first drawable,
+    // even when the renderer took longer to prepare than the card data.
+    var unfocused: Float = 0
+    if !instantaneous {
+      if let start = introStart {
+        if start == 0 { introStart = time }
+        // Quitting during arrival should turn around at the current focus.
+        let t = Float(min(1, max(0, ((quitStart ?? time) - (introStart ?? time)) / 0.34)))
+        unfocused = (1 - t) * (1 - t)
+        if t == 1 { introStart = nil }
+      }
+      if let quitStart {
+        let t = Float(min(1, max(0, (time - quitStart) / Self.quitDuration)))
+        unfocused += (1 - unfocused) * t * (2 - t)
+      }
+    } else { introStart = nil }
+    if unfocused > 0 {
+      for i in poses.indices { poses[i].defocus(unfocused) }
+    }
+
+    // In long libraries only the entering card can need a new material.
+    // Keep every visible card's pattern and clock intact on a reversal.
+    if poses.contains(where: { cards[$0.index].presentedPose == nil }) {
+      var taken = Set<ShowCarouselRenderer.Exposure>(poses.compactMap { pose in
+        let card = cards[pose.index]
+        return card.presentedPose == nil ? nil : card.exposure
+      })
+      for pose in poses where cards[pose.index].presentedPose == nil {
+        cards[pose.index].reserveExposure(in: &taken, at: time)
+      }
+    }
     // Draw order is back to front. Give the largest ready pane the next
     // beat, even if all the cache hits arrived in one callback.
-    if !instantaneous, time >= revealTime {
+    if !instantaneous, quitStart == nil, time >= revealTime {
       for pose in poses.reversed() where pose.alpha > 0.05 {
         let card = cards[pose.index]
         if card.beginReveal(at: time) {
@@ -748,7 +800,9 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
           if t < 1 {
             card.move = move
             extent = extent.union(from.frame.integral)
-            if let item = draw(card, from.recessed(leaving: true).moving(from: from, fraction: t)) {
+            var exiting = from.recessed(leaving: true).moving(from: from, fraction: t)
+            if unfocused > 0 { exiting.defocus(unfocused) }
+            if let item = draw(card, exiting) {
               draws.append(item)
             }
             continue
@@ -784,6 +838,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   }
 
   func reload(shows: [ShowFolder], target: AnyObject, openAction: Selector, dismissAction: Selector) {
+    let firstBatch = !hasContent && !shows.isEmpty
     if shows.isEmpty { settledWork = nil; playback = nil }
     let paths = shows.map(\.identityPath)
     let changed = paths != cards.map { $0.show.identityPath }
@@ -794,6 +849,9 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     // the texture and the existing native button. Retirees cannot be clicked.
     for i in leaving.indices.reversed() where paths.contains(leaving[i].show.identityPath) {
       let card = leaving.remove(at: i)
+      // Reserve its material again if the place was filled in the meantime.
+      if let pose = card.presentedPose { card.move = ShowCardMove(from: pose) }
+      card.presentedPose = nil
       existing[card.show.identityPath] = card
     }
     let now = CACurrentMediaTime()
@@ -818,7 +876,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
         addSubview(card.backdrop, positioned: .below, relativeTo: metalHost)
         addSubview(card)
       }
-      if reused == nil {
+      if reused == nil && !firstBatch {
         // Keep a short gap across discovery callbacks as well as within
         // one batch. A long shelf should never wait more than a third second.
         arrivalTime = min(now + 0.32, max(now, arrivalTime + 0.076))
@@ -829,6 +887,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       card.update(show, renderer: renderer)
       return card
     }
+    if firstBatch { introStart = 0 }
     for card in existing.values {
       if presented, renderer != nil, !reduced, let pose = card.presentedPose, pose.alpha > 0.01 {
         card.isHidden = true

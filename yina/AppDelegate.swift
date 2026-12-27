@@ -303,7 +303,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     // handle arguments
     let arguments = ProcessInfo.processInfo.arguments.dropFirst().filter { $0 != "--clean-start" }
-    guard arguments.count > 0 else { return }
+    guard !arguments.isEmpty else {
+      if !resumeOnLaunch, !openFileCalled,
+         Preference.integer(for: .actionAfterLaunch) == Preference.ActionAfterLaunch.welcomeWindow.rawValue {
+        DispatchQueue.global(qos: .userInitiated).async { _ = ShowCarouselRenderer.welcome }
+      }
+      return
+    }
 
     var yinaArgs: [String] = []
     var yinaArgFilenames: [String] = []
@@ -544,7 +550,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     // Close all windows. When a player window is closed it will send a stop command to mpv to stop
     // playback and unload the file.
     Logger.log("Closing all windows")
-    for window in NSApp.windows {
+    let intro = initialWindow?.beginQuitBlur() == true ? initialWindow : nil
+    var waitingForIntro = intro != nil
+    for window in NSApp.windows where window !== intro?.window {
       window.close()
     }
 
@@ -570,7 +578,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     // Usually will have to wait for logout request to complete if logged into an online subtitle
     // provider.
-    var canTerminateNow = allPlayersHaveShutdown && pendingSharedFinal == 0
+    var canTerminateNow = allPlayersHaveShutdown && pendingSharedFinal == 0 && !waitingForIntro
     if OnlineSubtitle.loggedIn {
       canTerminateNow = false
       Logger.log("Waiting for log out of online subtitles provider to complete")
@@ -667,6 +675,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     /// request has completed. If there are no other termination tasks outstanding then this method will instruct AppKit to proceed with
     /// termination.
     func proceedWithTermination() {
+      guard !waitingForIntro else { return }
       if !allPlayersHaveShutdown {
         // If any player has not shutdown then continue waiting.
         for player in PlayerCore.playerCores {
@@ -700,6 +709,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     finishShared = { [weak self] in
       guard self?.timedOut == false else { return }
       proceedWithTermination()
+    }
+    if let intro {
+      // Run alongside the existing shutdown work. A covered window can
+      // stop drawing, so a display link must never gate termination.
+      let closeIntro = Timer(timeInterval: ShowFolderShelfView.quitDuration, repeats: false) { [weak self] _ in
+        guard self?.timedOut == false else { return }
+        intro.close()
+        waitingForIntro = false
+        proceedWithTermination()
+      }
+      RunLoop.main.add(closeIntro, forMode: .common)
     }
 
     // Establish an observer for a player core shutting down.

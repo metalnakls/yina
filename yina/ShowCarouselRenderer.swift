@@ -12,6 +12,17 @@ import simd
 /// Label masks and mipmaps are made on content changes, never on display ticks.
 final class ShowCarouselRenderer {
   static let surfaceFormat = MTLPixelFormat.rgba16Float
+  // Initial launch and later reopens share one Welcome surface. Initialize
+  // on a worker so library compilation can overlap the app launch events.
+  static let welcome: ShowCarouselRenderer? = {
+    guard let source = Bundle.main.url(forResource: "ShowCarousel", withExtension: "metal") else { return nil }
+    do { return try ShowCarouselRenderer(source: source) }
+    catch {
+      NSLog("Welcome Metal pipeline: %@", error.localizedDescription)
+      return nil
+    }
+  }()
+
   /// Nine local swatches in texture order. The fourth component is the
   /// amount of colored light that can reach this part of the glass.
   struct Glass {
@@ -65,9 +76,9 @@ final class ShowCarouselRenderer {
     let subtitleTop: Float
   }
 
-  // Raw values match the four exposures in developingLight.
+  // Raw values match the branches in developingLight.
   enum Exposure: UInt32, CaseIterable {
-    case fire, sand, canopy, cobalt
+    case fire, sand, canopy, cobalt, frost, aurora, ink, silk, projector, prism
 
     // Speed is integrated by the card so a change of depth or tempo
     // never skips ahead in the motion.
@@ -86,15 +97,33 @@ final class ShowCarouselRenderer {
       case .cobalt:
         let swell = 0.5 + 0.5 * sin(0.82 * age + phase + 0.53 * cos(0.57 * age - phase))
         return 0.24 + 0.51 * swell * swell
+      case .frost:
+        return 0.36 + 0.21 * sin(0.84 * age + phase)
+      case .aurora:
+        return 0.42 + 0.26 * sin(1.13 * age - phase + 0.32 * sin(age))
+      case .ink:
+        return 0.25 + 0.14 * cos(1.51 * age + phase)
+      case .silk:
+        return 0.43 + 0.28 * cos(0.82 * age + phase + 0.53 * sin(age))
+      case .projector:
+        return 0.64 + 0.28 * sin(0.62 * age - phase)
+      case .prism:
+        return 0.32 + 0.23 * sin(0.87 * age + phase)
       }
     }
 
     var revealDuration: Double {
       switch self {
-      case .fire: return 2.15
-      case .sand: return 1.94
+      case .fire: return 1.88
+      case .sand: return 1.81
       case .canopy: return 2.08
-      case .cobalt: return 1.86
+      case .cobalt: return 1.63
+      case .frost: return 1.92
+      case .aurora: return 1.74
+      case .ink: return 1.91
+      case .silk: return 1.69
+      case .projector: return 1.52
+      case .prism: return 1.62
       }
     }
   }
@@ -282,6 +311,11 @@ final class ShowCarouselRenderer {
     return Artwork(texture: texture, accent: SIMD4(tint, 1), glass: edges)
   }
 
+  enum Lettering: CaseIterable {
+    case headline, compact, original
+  }
+  @MainActor var lettering: Lettering = .headline
+
   /// Only text is rasterized. Metal builds the play prism inside its glass shell.
   @MainActor func labels(for show: ShowFolder, metrics: ShowFolderCardMetrics) -> Labels? {
     let size = metrics.size
@@ -301,19 +335,28 @@ final class ShowCarouselRenderer {
     let narrow = size.width < 150
     let caption = show.episodeCaption
     let subtitle = caption.title as NSString
-    let subtitleFont = NSFont.systemFont(ofSize: narrow ? 10.5 : 11.5, weight: .regular)
+    let subtitleFont = NSFont.systemFont(ofSize: narrow ? 10.5 : 11.5,
+                                         weight: lettering == .original ? .regular : .medium)
     let hasSubtitle = subtitle.length > 0
-    let bottom: CGFloat = hasSubtitle ? 26 : 16
+    let bottom: CGFloat = hasSubtitle ? (lettering == .headline ? 28 : 26) : 16
     let title = show.primaryTitle as NSString
-    let titleFont = NSFontManager.shared.convert(.preferredFont(forTextStyle: .title2), toHaveTrait: .boldFontMask)
+    let weight: NSFont.Weight = lettering == .compact ? .semibold : .bold
+    let tracking: CGFloat = lettering == .headline ? -0.38 : 0
+    var font: NSFont
+    switch lettering {
+    case .headline: font = .systemFont(ofSize: narrow ? 16 : 19.5, weight: weight)
+    case .compact: font = .systemFont(ofSize: narrow ? 13.5 : 15, weight: weight)
+    case .original:
+      font = NSFontManager.shared.convert(.preferredFont(forTextStyle: .title2), toHaveTrait: .boldFontMask)
+    }
     let style = NSMutableParagraphStyle()
     style.lineBreakMode = .byTruncatingTail
-    var font = titleFont
-    if title.size(withAttributes: [.font: font]).width > contentWidth {
+    if lettering == .original && title.size(withAttributes: [.font: font]).width > contentWidth {
       font = .systemFont(ofSize: narrow ? 14 : 16, weight: .bold)
     }
     while true {
-      let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white, .paragraphStyle: style]
+      let attributes: [NSAttributedString.Key: Any] = [.font: font, .kern: tracking,
+                                                       .foregroundColor: NSColor.white, .paragraphStyle: style]
       let lineHeight = ceil(font.ascender - font.descender + font.leading)
       let top: CGFloat = caption.number.isEmpty ? 12 : 36
       let room = max(1, Int((size.height - bottom - top) / lineHeight))
@@ -329,8 +372,8 @@ final class ShowCarouselRenderer {
         lines.append(line.trimmingCharacters(in: .whitespaces) as NSString)
         start += length
       }
-      if start < title.length, font.pointSize > 12 {
-        font = .systemFont(ofSize: font.pointSize - 1, weight: .bold)
+      if font.pointSize > 12 && (start < title.length || (lines.count > 1 && !narrow && font.pointSize > 16)) {
+        font = .systemFont(ofSize: max(12, font.pointSize - 1), weight: weight)
         continue
       }
       if start < title.length, let last = lines.popLast() {

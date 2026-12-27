@@ -13,6 +13,8 @@ import QuartzCore
   private let frame: CGRect
   private let radius: CGFloat
   private let focusedAt = CACurrentMediaTime()
+  private var outputReady = false
+  private var presentedVideo = false
   private var revealed = false
   private var minimum = NSSize.zero
   private var background: NSColor?
@@ -48,15 +50,23 @@ import QuartzCore
     video.layer?.masksToBounds = true
   }
 
-  func awaitVideo(in controller: MainWindowController) {
-    let layer = controller.videoView.videoLayer
+  // Subscribe before showing the window. A paused movie can present its
+  // only frame before the main thread receives the size notification.
+  func observeVideo(in controller: MainWindowController) {
 #if IINA_ENABLE_METAL_RENDERER
-    layer.onNextWelcomeFrame = { [weak self, weak controller] in
+    controller.videoView.videoLayer.onNextWelcomeFrame = { [weak self, weak controller] in
       guard let self, let controller, controller.welcomePlayback === self else { return }
+      controller.videoView.videoLayer.onNextWelcomeFrame = nil
+      self.presentedVideo = true
       self.reveal(in: controller)
     }
-    layer.update(force: true)
 #endif
+  }
+
+  func awaitVideo(in controller: MainWindowController) {
+    outputReady = true
+    reveal(in: controller)
+    guard !revealed else { return }
     // Audio-only files, an occluded drawable or a stalled decode must never
     // strand the player at the card size with its controls hidden.
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self, weak controller] in
@@ -66,34 +76,29 @@ import QuartzCore
   }
 
   private func reveal(in controller: MainWindowController) {
-    guard !revealed else { return }
+    guard presentedVideo, outputReady, !revealed else { return }
     revealed = true
-    let delay = max(0, focusedAt + 0.14 - CACurrentMediaTime())
+    let delay = max(0, focusedAt + 0.16 - CACurrentMediaTime())
     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak controller] in
       guard let self, let controller, controller.welcomePlayback === self else { return }
-      NSAnimationContext.runAnimationGroup { context in
-        context.duration = 0.12
-        context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        controller.videoViewContainer.animator().alphaValue = 1
-      }
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) { [weak self, weak controller] in
-        guard let self, let controller, controller.welcomePlayback === self else { return }
-        self.beginExpansion(in: controller)
-      }
+      self.beginExpansion(in: controller)
     }
   }
 
   private func beginExpansion(in controller: MainWindowController) {
     guard case .windowed = controller.fsState else { return }
     revealed = true
-    // The WindowServer may still consider Welcome key during the crossfade.
+    // The WindowServer may still consider Welcome key during the handoff.
     // The active open owns this transition until close, replacement or PiP.
     guard let window = controller.window, window.isVisible, !window.isMiniaturized,
           controller.pipStatus == .notInPIP, !NSApp.isHidden else {
       controller.finishWelcomePlayback()
       return
     }
-    controller.videoViewContainer.alphaValue = 1
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = 0
+      controller.videoViewContainer.alphaValue = 1
+    }
     window.animationBehavior = animationBehavior
     controller.toggleWindowFullScreen()
   }
@@ -107,11 +112,7 @@ import QuartzCore
     flatten.timingFunction = ease
     video.layer?.cornerRadius = 0
     video.layer?.add(flatten, forKey: "welcomeCorner")
-    NSAnimationContext.runAnimationGroup { context in
-      context.duration = min(0.16, duration)
-      context.timingFunction = ease
-      welcome?.window?.animator().alphaValue = 0
-    }
+    // Keep the original card underneath until the video has expanded.
   }
 
   func finish(_ window: NSWindow, video: NSView, restore: Bool) {

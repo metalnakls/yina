@@ -354,9 +354,10 @@ static float volumeNoise(texture2d<float> flow, float3 position) {
 // eddies at the base. The radiance peaks in the thin folding flame fronts.
 static Exposure firelight(Pane s, texture2d<float> flow) {
   float x = s.p.x, h = 1 - s.p.y;
-  float surge = smoothstep(0.f,0.34f,s.progress);
-  float burn = saturate((s.progress - 0.35f) / 0.65f);
-  float t = s.time + 0.31f * surge + 0.48f * burn;
+  // A single heat pulse. Ignition and burnout travel at a fixed distance
+  // from one another, with no stop when the leading flame reaches the top.
+  float travel = 2.19f * mix(s.progress,smoothstep(0.f,1.f,s.progress),0.38f);
+  float t = s.time + 0.37f * travel;
   float2 p = float2((x - 0.5f) * s.aspect,h);
   float2 draft = lightField(flow,float2(1.84f * p.x,1.47f*h - t*1.76f));
   float2 curl = lightField(flow,3.92f * p + 1.61f * draft - float2(0,3.8f*t));
@@ -366,7 +367,7 @@ static Exposure firelight(Pane s, texture2d<float> flow) {
   float feed = 0.58f * gauss(x - 0.79f - 0.09f * cos(1.6f*t),0.24f)
              + 0.21f * gauss(x - 0.28f - 0.14f * sin(1.9f*t),0.16f);
   float bed = 0.036f + 0.22f * x + feed;
-  float height = bed + 0.87f * surge;
+  float height = bed + travel;
   float glow = 0, density = 0, ember = 0;
   float3 q = float3(p.x * 3.75f, p.y * 2.38f - 2.71f*t,t * 0.28f);
   for (int i = 0; i < 6; ++i) {
@@ -381,7 +382,7 @@ static Exposure firelight(Pane s, texture2d<float> flow) {
     float flame = height - p.y + detail - 1.12f*z*z;
     float gas = smoothstep(-0.13f,0.21f,flame);
     float lip = gauss(flame - 0.079f,0.075f);
-    float core = saturate(bed - 0.77f * p.y + 0.35f * surge + 0.76f * detail);
+    float core = saturate(bed - 0.77f * p.y + 0.24f * sin(1.51f*travel) + 0.76f * detail);
     float hot = 0.11f * gas + 0.69f * lip + 1.42f * core * core;
     glow += hot * (0.44f + 0.56f * gas);
     density += gas;
@@ -404,16 +405,16 @@ static Exposure firelight(Pane s, texture2d<float> flow) {
   float left = length((charred - float2(0.18f,0.92f)) * float2(0.94f,0.83f)) + 0.12f;
   float top = length((charred - float2(0.51f,0.04f)) * float2(0.91f,0.84f)) + 0.35f;
   float holes = min(right,min(left,top));
-  float active = smoothstep(0.f,0.17f,burn) * (1 - smoothstep(0.77f,1.f,burn));
+  float active = smoothstep(0.58f,1.07f,travel) * (1 - smoothstep(1.78f,2.29f,travel));
   float feedEdge = holes + active * (0.077f * (0.5f - heat) + 0.10f * (0.5f - s.value) + 0.072f * curl.y);
-  float front = feedEdge + 0.10f - 1.16f * burn;
+  float front = feedEdge + 1.11f - travel;
   float boundary = gauss(front,0.047f) * active;
   float hot = gauss(front - 0.035f,0.126f) * active;
   float cover = smoothstep(-0.039f,0.032f,front);
   rgb = mix(rgb,float3(0.61f,0.052f,0.011f),hot * (0.69f - 0.24f * curl.x));
   rgb += float3(0.51f,0.52f,0.18f) * boundary;
   float opacity = saturate(0.15f * halo + 0.89f * body + 0.098f * ember);
-  opacity = mix(opacity,1.f,surge);
+  opacity = mix(opacity,1.f,smoothstep(0.f,0.84f,travel));
   float2 shimmer = float2(0.044f * draft.x,0.043f * curl.y + 0.018f) * hot;
   float3 lamp = 1 + float3(0.84f,0.17f,-0.15f) * hot + float3(0.59f,0.32f,0.04f) * boundary;
   return {rgb,opacity,cover,shimmer,0.5f * hot,lamp};
@@ -423,10 +424,10 @@ static Exposure firelight(Pane s, texture2d<float> flow) {
 // ridges, then carries it much farther than the dense bed can travel.
 static Exposure windblownSand(Pane s, texture2d<float> flow) {
   float2 p = s.p;
-  float squall = smoothstep(0.f,0.35f,s.progress);
-  float scour = smoothstep(0.34f,1.f,s.progress);
-  float t = s.time + 0.22f * squall;
-  float wind = 0.64f * t + 1.73f * squall + 3.82f * scour;
+  float distance = s.progress * (1.22f - 0.22f*s.progress);
+  float scour = saturate((distance - 0.38f) / 0.62f);
+  float t = s.time + 0.38f * distance;
+  float wind = 0.64f * t + 4.94f * distance;
   float x = p.x - 0.031f * sin(0.74f*t) - 0.34f * scour * scour;
   float y = p.y;
   float crest = 0.32f + 0.28f * x + 0.15f * sin(4.97f * x + 0.58f * t)
@@ -465,16 +466,16 @@ static Exposure windblownSand(Pane s, texture2d<float> flow) {
   float2 gust = lightField(flow,windUV);
   float2 wisps = lightField(flow,windUV * float2(2.41f,5.2f) + 2.12f * gust - float2(wind,0));
   float load = 0.39f * gust.x + 0.21f * wisps.y + 0.067f * plume.x + 0.064f * grains;
-  float edge = p.x - 0.22f * y + load;
-  float blown = smoothstep(-0.19f,0.21f,1.96f * squall - 0.51f - edge);
-  float air = smoothstep(-0.12f,0.08f,edge + 0.72f - 2.49f * scour);
+  float edge = p.x - 0.17f * y + 0.175f * tanh(6.f * load);
+  float blown = smoothstep(-0.16f,0.15f,3.70f * distance - 0.37f - edge);
+  float air = smoothstep(-0.12f,0.08f,edge + 2.26f - 3.78f * distance);
   float floorDepth = smoothstep(-0.052f,0.051f,ridge + 0.049f * stream + 0.012f * grains);
   float opacity = max(blown,saturate(0.82f * max(floorDepth,bank) + saltation));
   float blanket = 0.68f + 0.29f * gust.y + 0.21f * wisps.y + 0.22f * grains;
   float3 cloud = mix(ochre * 0.73f,dust,saturate(blanket));
   float3 rgb = mix(dune,cloud,blown * (1 - 0.74f * floorDepth) * air);
   float furrow = p.x + 0.39f * y - 0.37f * ridge + 0.087f * s.current.x + 0.077f * grains;
-  float track = furrow + 0.14f * bank + 0.10f * stream + 0.16f - 1.98f * scour;
+  float track = furrow + 0.14f * bank + 0.10f * stream + 0.62f - 2.53f * scour;
   float dense = smoothstep(-0.027f,0.094f,track);
   float ejected = gauss(track + 0.098f + 0.13f * load,0.135f);
   float flecks = ejected * saturate(0.21f + 0.57f * stream + 0.78f * grains);
@@ -545,32 +546,32 @@ static float3 swell(float2 x, float2 k, float steepness, float t) {
 // shorter travelling crest rides over it and arrives at the lip later.
 static Exposure sea(Pane s, texture2d<float> flow) {
   float x = s.p.x, y = s.p.y;
-  float flood = smoothstep(0.f,0.34f,s.progress);
-  float lift = smoothstep(0.32f,1.f,s.progress);
-  float t = s.time + 0.54f * flood + 0.76f * lift;
+  // One travelling sheet. Measure both lips in its moving coordinates.
+  // The lower lip is already in motion while still below the pane.
+  float lift = mix(s.progress,smoothstep(0.f,1.f,s.progress),0.46f);
+  float travel = 2.29f * lift;
+  float t = s.time + 1.12f * lift;
   float angle = 2.84f * t + 0.17f * sin(1.73f * t);
   float slosh = sin(angle);
   float roll = cos(3.14159f * x);
-  float surge = 4 * flood * (1 - flood);
   float pitch = 0.164f * roll * slosh;
   float run = 6.28318f * x - 1.87f * angle;
   float chop = 0.036f * sin(run) + 0.019f * sin(2.27f * run + angle + 2 * s.current.x);
   float shore = 0.61f + pitch + chop + 0.027f * s.current.y
               - (0.054f + 0.072f * abs(slosh)) * exp(-29.f * min(x,1-x));
   // The leading wave breaks against one wall before the trough fills.
-  float top = mix(shore,-0.17f + 0.28f * pitch,flood)
-            - surge * (0.25f * (x - 0.5f) + 0.14f * sin(5.8f * x - angle));
+  float top = shore - travel;
   float depth = y - top;
   float carry = 4 * lift * (1 - lift);
-  float tail = 1.15f - 1.34f * lift + carry *
-      (0.173f * roll * sin(angle - 0.93f) + 0.073f * cos(run - 2.53f) +
-       0.089f * s.current.x + 0.035f * s.eddy.y);
+  float tail = 2.105f - travel + carry *
+      (0.094f * roll * sin(angle - 0.93f) + 0.041f * cos(run - 2.53f) +
+       0.052f * s.current.x + 0.024f * s.eddy.y);
   float wake = tail - y;
 
   // See the sky almost edge-on at the moving waterline. Out at depth
   // the same wave normals refract the warmer light from the bottom.
   float2 ray = float2((x - 0.52f) * s.aspect * 0.75f,-1.f);
-  float down = 0.38f + 1.06f * max(0.f,depth);
+  float down = 0.38f + 1.06f * max(0.f,depth - 0.71f * lift);
   float2 q = ray / down;
   q.x += 0.14f * cos(angle) + 0.18f * pitch;
   float3 wave = swell(q,float2(2.63f,5.82f),0.143f,t)
@@ -606,7 +607,7 @@ static Exposure sea(Pane s, texture2d<float> flow) {
   water += float3(0.76f,0.94f,1.04f) * (lip + 0.19f * gauss(meniscus,0.055f)
             + trailing * (0.63f + 0.49f * s.eddy.y));
   float wet = smoothstep(-0.021f,0.018f,meniscus);
-  float opacity = wet * mix(0.78f + 0.16f * light,1.f,flood);
+  float opacity = wet * mix(0.78f + 0.16f * light,1.f,saturate(travel / 0.86f));
   // Only the lower edge of the departing sheet opens the picture.
   float cover = smoothstep(-0.032f,0.036f,ripple);
   float hull = gauss(ripple,0.083f) * carry;
@@ -616,6 +617,224 @@ static Exposure sea(Pane s, texture2d<float> flow) {
   bend += float2(0.009f * sin(run),0.031f);
   float3 color = 1 + hull * (float3(-0.25f,0.058f,0.26f) + trailing * float3(0.47f,0.67f,0.91f));
   return {water,opacity,cover,bend * hull,saturate(0.50f * hull + 0.47f * trailing),color};
+}
+
+// Ice grows out from a few inclusions. Each side branch inherits the
+// inclination of its parent and narrows as it reaches the growth front.
+static float2 dendrite(float2 p, float2 axis, float reach, float k) {
+  float u = dot(p,axis), v = abs(dot(p,perpendicular(axis)));
+  float taper = smoothstep(-0.04f,0.04f,u) * (1 - smoothstep(reach - 0.16f,reach,u));
+  float along = u - 0.61f * v;
+  float branch = along * k + 0.27f * sin(along * 19.f) + 0.18f*sin(along*43.f);
+  float n = floor(branch + 0.5f);
+  float size = fract(n * 0.61803f + k);
+  float vein = abs(branch - n) / k;
+  float barb = abs(fract((v - 0.58f * vein) * (k * 1.93f)) - 0.5f) / (k*1.93f);
+  float width = 0.037f + (0.064f + 0.19f * size) * sin(3.14159f * saturate(u/reach));
+  float end = (1 - smoothstep(0.02f,width,v)) * taper;
+  float needles = gauss(vein,0.004f) + 0.76f * gauss(barb,0.0043f) * gauss(vein,0.02f);
+  return float2(end,(0.73f * needles + 0.45f * gauss(v,0.009f)) * end);
+}
+
+static Exposure frost(Pane s, texture2d<float> flow) {
+  float f = smoothstep(0.f,1.f,s.progress), t = s.time;
+  float2 p = float2(s.p.x * s.aspect,s.p.y);
+  float2 cut = p + 0.034f * s.current + 0.017f * s.eddy;
+  float2 origin = float2(0.77f * s.aspect,1.06f);
+  float2 axis = normalize(float2(-s.aspect,-0.86f));
+  float length1 = 0.82f + 0.21f * sin(1.87f*t) + 1.7f * f;
+  float2 fronds = dendrite(cut-origin,axis,length1,13.5f)
+                + dendrite(cut-origin,normalize(float2(-0.09f,-1)),length1 * 0.82f,19.1f)
+                + dendrite(cut-origin,normalize(float2(0.49f,-1)),length1 * 0.68f,18.7f)
+                + dendrite(cut-float2(-0.07f,0.05f),normalize(float2(1,0.53f)),0.57f + 0.19f * cos(1.6f*t) + f,16.9f);
+  float2 ice = p * float2(6.4f,7.f) + 0.27f * s.eddy;
+  float2 shard = lightField(flow,ice);
+  float2 glints = lightField(flow,ice * 3.76f + 1.78f * shard);
+  float seam = abs(shard.x + 0.38f*glints.y);
+  float sparkle = gauss(seam,0.018f) * smoothstep(-0.3f,0.32f,sin(2.6f * t + 9.f * shard.y));
+  float d = length((cut-origin)*float2(1.12f / s.aspect,0.86f)) + 0.127f*shard.y - 0.081f * fronds.x;
+  float cold = 1 - smoothstep(0.20f,0.69f,d - 3.34f * f - 0.079f * sin(1.23f*t));
+  float2 direction = normalize(float2(0.84f,0.61f));
+  float thickness = dot(p - origin,direction) + 0.26f*shard.x + 0.19f*s.current.y;
+  float edge = 0.60f + 0.54f * (s.p.y - 0.62f * s.p.x) + 0.16f * fronds.x
+             + 0.16f * shard.y + 0.069f * glints.x - (f - 0.42f) * 2.81f;
+  float thaw = gauss(edge,0.069f);
+  float facet = smoothstep(-0.04f,0.06f,shard.x);
+  float3 color = mix(float3(0.052f,0.18f,0.28f),float3(0.58f,0.83f,0.94f),
+                     saturate(0.51f + 0.38f*thickness + 0.26f*facet + 0.45f*shard.y));
+  color += float3(0.27f,0.39f,0.43f) * (0.26f * fronds.x + 0.92f * fronds.y + 0.56f * sparkle);
+  color += float3(0.56f,0.41f,0.27f) * (thaw + 0.69f * gauss(thickness + 1.2f - 0.38f*sin(t),0.28f));
+  float opacity = saturate(cold + 0.65f*fronds.x + 0.81f*fronds.y + 0.23f*sparkle);
+  float3 lamp = 1 + float3(0.46f,0.68f,0.94f)*thaw;
+  return {color,opacity,smoothstep(-0.044f,0.036f,edge),0.081f * shard * thaw,0.57f * thaw,lamp};
+}
+
+// Look obliquely through folds of auroral light. The thin lower folds
+// have a sharp green edge and cast long, violet rays away from the pole.
+static Exposure aurora(Pane s, texture2d<float> flow) {
+  float f = smoothstep(0.f,1.f,s.progress);
+  float t = s.time + 1.24f * f;
+  float x = s.p.x, y = s.p.y;
+  float2 q = float2((x - 0.57f) * s.aspect, y);
+  float arch = 0.61f - 0.27f * q.x + 0.097f * sin(3.6f*q.x + t);
+  float3 light = 0;
+  float veil = 0;
+  for (int i = 0; i < 6; ++i) {
+    float z = float(i) / 5.f;
+    float u = q.x + z * (0.047f + 0.15f*q.x) - 0.064f * t;
+    float2 wind = lightField(flow,float2(3.1f*u + 0.49f*t,z + 0.28f*t));
+    float pleat = sin(9.71f*u + 4.91f * wind.x + 2.1f * z + t);
+    float line = arch + 0.23f * wind.x + 0.079f * pleat - 0.18f * z;
+    float depth = line - y;
+    float2 rays = lightField(flow,float2(79.f * (u + 0.15f * depth),t + z));
+    float strand = (0.67f + 0.66f*rays.y) * smoothstep(-0.025f,0.039f,depth) * exp(-4.25f * max(0.f,depth));
+    float tail = gauss(depth - 0.021f,0.038f) * (0.56f + 0.77f*wind.y);
+    float3 tint = mix(float3(0.025f,0.92f,0.68f),float3(0.54f,0.16f,0.89f),smoothstep(0.08f,0.53f,depth+0.16f*z));
+    light += tint * strand * 0.46f + float3(0.36f,0.93f,0.58f) * tail * 0.34f;
+    veil += 0.37f * strand + 0.31f * tail;
+  }
+  float sky = 1 - smoothstep(-0.17f,0.21f,y - arch - 2.38f*f);
+  float wave = y - arch + 0.18f * s.current.x + 0.16f * veil;
+  // Finish the fold past the lower corners even on a wide cinema crop.
+  float slit = abs(wave + 0.16f) - 1.87f * (f - 0.435f) - 0.32f * smoothstep(0.71f,1.f,f);
+  float ribbon = gauss(slit,0.069f);
+  float3 color = mix(float3(0.022f,0.041f,0.136f),float3(0.17f,0.069f,0.34f),saturate(0.16f + 0.63f*x + 0.31f*s.current.y));
+  color += 1 - exp(-1.35f * light);
+  color += float3(0.32f,0.82f,0.71f) * ribbon;
+  float opacity = saturate(0.78f * sky + 0.58f * veil + 0.27f * saturate(f*3));
+  return {color,opacity,smoothstep(-0.047f,0.079f,slit),float2(0.012f,0.064f)*s.current*ribbon,
+          0.42f * ribbon, 1 + float3(0.33f,0.83f,0.69f) * ribbon};
+}
+
+static float2 spiral(float2 p, float2 center, float angle) {
+  float2 q = p - center;
+  float a = angle * exp(-5.8f * dot(q,q));
+  return center + cos(a)*q + sin(a)*perpendicular(q);
+}
+
+// Two opposing currents pull the boundary of a pool of ink into fine
+// filaments. The paper shows first between the stretching tendrils.
+static Exposure inkWash(Pane s, texture2d<float> flow) {
+  float f = smoothstep(0.f,1.f,s.progress);
+  float t = s.time + 1.11f * f;
+  float2 p = s.p;
+  p.x = (p.x - 0.5f) * s.aspect;
+  float2 q = spiral(p,float2(0.26f*sin(t),0.57f),3.7f + 1.65f*cos(t));
+  q = spiral(q,float2(-0.38f,0.33f + 0.107f*sin(1.4f*t)),-3.4f + 1.7f*sin(t));
+  q = spiral(q,float2(0.53f,0.13f + 0.119f*cos(t)),2.67f + 0.94f*cos(t));
+  float2 curl = lightField(flow,q*3.91f + float2(-0.43f*t,0.11f*t));
+  float2 eddy = lightField(flow,q*10.31f + 1.67f * curl + 0.47f*t);
+  float2 pigment = lightField(flow,q*27.83f + 4.26f*curl + 1.17f*eddy);
+  float field = 0.66f + 0.29f * q.x - q.y + 0.39f * curl.y + 0.137f * eddy.x + 0.046f * pigment.y;
+  float core = smoothstep(-0.22f,0.23f,field);
+  // The inner spiral can squeeze a thread below one pixel. Spread its
+  // energy across the pixel footprint instead of producing a dotted rim.
+  float width = clamp(0.61f * fwidth(field),0.021f,0.16f);
+  float edge = gauss(field + 0.05f,width) * (0.021f / width)
+             + 0.49f * gauss(field - 0.04f,max(width,0.051f)) * min(1.f,0.051f / width);
+  float wash = saturate(0.53f + curl.x + 0.37f*eddy.y + 0.14f * pigment.x);
+  float3 dye = mix(float3(0.26f,0.076f,0.31f),float3(0.93f,0.21f,0.17f),wash);
+  float3 blue = mix(float3(0.014f,0.023f,0.12f),float3(0.088f,0.29f,0.84f),wash);
+  float3 color = mix(dye,blue,core) + float3(0.74f,0.63f,0.47f) * edge;
+  float front = 0.47f + 0.43f * field + 0.24f * core + 0.12f * curl.y + 0.096f * pigment.x;
+  float distance = clamp(front,0.047f,1.17f) - 2.95f * (f - 0.43f);
+  float fringe = gauss(distance,0.045f);
+  float opacity = smoothstep(-0.125f,0.22f,field + 3.67f*f);
+  color += float3(0.74f,0.52f,0.28f) * fringe;
+  return {color,opacity,smoothstep(-0.041f,0.057f,distance),0.051f*fringe*curl,
+          0.67f * fringe,1 + float3(0.28f,0.23f,0.56f)*fringe};
+}
+
+// A satin hem is being pulled from the upper right. Light runs across
+// the folds much faster than the cloth travels through the fingers.
+static Exposure silk(Pane s) {
+  float f = smoothstep(0.f,1.f,s.progress);
+  float t = s.time + f;
+  float2 p = s.p;
+  float bow = sin(2.41f * p.y - t) + 0.48f * sin(4.9f*p.y + 1.34f*t);
+  float gather = 1.32f - 0.52f*p.y + 0.094f * cos(t);
+  float u = ((p.x - 0.56f) + 0.14f * bow) * gather + 0.29f*p.y + 0.38f * f;
+  float a = 11.3f * u + 0.74f * sin(5.8f * u - t) - 0.63f*t;
+  float b = 18.6f * u + 0.84f * sin(1.43f*p.y + t) + 0.96f*t;
+  float fold = 0.76f * sin(a) + 0.34f * sin(b);
+  float slope = 1.41f * cos(a) + 0.77f * cos(b) + 0.14f * s.current.y;
+  float3 n = normalize(float3(-slope,0.43f*slope + 0.55f * cos(2.7f*p.y - t),1));
+  float3 key = normalize(float3(0.51f,-0.52f,0.65f));
+  float sheen = dot(n,key);
+  float lobe = gauss(slope + 0.44f + 0.22f*sin(4.f*p.y+t),0.47f);
+  float back = gauss(slope - 0.79f,0.39f) * (0.55f + 0.44f * cos(2.f*p.y - t));
+  float3 shade = mix(float3(0.135f,0.021f,0.071f),float3(0.76f,0.138f,0.29f),saturate(0.39f + 0.31f*fold + 0.28f*sheen));
+  float3 color = shade + float3(0.43f,0.32f,0.25f) * lobe + float3(0.18f,0.14f,0.38f) * back;
+  color += float3(0.63f,0.58f,0.47f) * powr(saturate(sheen),18.f) * (0.57f + 0.39f * fold);
+  float hem = p.x + 0.29f*p.y + 0.14f*bow + 0.047f*fold;
+  float opacity = smoothstep(-0.04f,0.027f,0.68f + 2.98f * f - hem) * mix(0.86f,1.f,saturate(f * 4));
+  float tail = 1.65f + hem - 3.38f * f;
+  float shadow = gauss(tail+0.061f,0.088f);
+  color += float3(0.39f,0.27f,0.23f) * gauss(tail - 0.017f,0.019f);
+  return {color,opacity,smoothstep(-0.014f,0.023f,tail),float2(0),0.29f*shadow,
+          float3(1 - 0.44f*shadow)};
+}
+
+// Projector light through a pair of moving gate blades. The picture
+// grows out of the horizontal line of light between them.
+static Exposure projector(Pane s, texture2d<float> flow) {
+  float f = smoothstep(0.f,1.f,s.progress);
+  float t = s.time + 0.71f*f;
+  float2 p = s.p;
+  float2 lens = float2(1.21f + 0.085f * cos(t),0.29f + 0.072f * sin(t*1.39f));
+  float2 ray = lens - p;
+  float angle = ray.y / max(0.11f,ray.x) + 0.17f + 0.12f*sin(0.84f*t);
+  float2 plume = lightField(flow,float2(3.8f*angle - t*0.28f,1.03f*ray.x + t*0.39f));
+  float2 threads = lightField(flow,float2(38.f*angle + 0.86f * plume.x,1.9f*ray.x - t*0.55f));
+  float field = angle + 0.063f * plume.y;
+  float beam = gauss(field,0.39f) * (0.89f + 0.31f*plume.x + 0.16f*threads.y);
+  float hot = gauss(field - 0.16f,0.097f) + 0.61f*gauss(field + 0.26f,0.092f);
+  float source = exp(-1.38f * dot(ray,ray));
+  float3 color = mix(float3(0.078f,0.125f,0.129f),float3(0.42f,0.34f,0.21f),
+                     saturate(0.81f * source + 0.21f * s.current.x + 0.32f * beam));
+  color += float3(1.19f,0.87f,0.46f) * (0.24f + 0.79f*source) * (beam + 0.26f*hot);
+  color += float3(0.28f,0.32f,0.43f) * beam * beam * source;
+  float opacity = saturate(0.28f + 0.21f*source + 0.72f*beam + 2.01f*f);
+  float center = 0.47f + 0.046f * sin(t) + 0.029f * (p.x - 0.5f);
+  float gate = abs(p.y - center) + 0.073f*(1 - p.x) - 1.54f * (f - 0.439f);
+  float edge = gauss(gate,0.064f);
+  color += float3(1.f,0.71f,0.35f) * edge;
+  return {color,opacity,smoothstep(-0.022f,0.034f,gate),float2(0,0.006f*edge),0.77f*edge,
+          1 + float3(0.89f,0.58f,0.31f) * edge};
+}
+
+static float3 dispersion(float d, float width) {
+  float3 delta = (d + float3(-width,0,width)) / width;
+  return exp(-delta*delta);
+}
+
+// Three cut faces turn around one axis. A separate ray is bent by each
+// one. The last facet carries a small displaced slice of the photograph.
+static Exposure prism(Pane s) {
+  float f = smoothstep(0.f,1.f,s.progress);
+  float t = s.time + 1.15f*f;
+  float2 p = (s.p - 0.5f) * float2(s.aspect,1);
+  float angle = 0.42f + 0.22f*sin(1.23f*t) - 0.35f*f;
+  float2 n = float2(cos(angle),sin(angle));
+  float u = dot(n,p) / s.aspect + 0.061f * sin(t);
+  float v = dot(perpendicular(n),p);
+  float edge = u - 0.12f * sin(0.68f*t);
+  float left = edge + 0.26f + 0.31f * v;
+  float right = edge - 0.33f + 0.28f * v;
+  float facet = smoothstep(-0.016f,0.016f,edge) - smoothstep(-0.009f,0.009f,right);
+  float ray = 0.34f * v + edge + 0.11f * cos(1.62f*t) + 0.29f*facet;
+  float glint = gauss(ray - 0.15f,0.127f);
+  float3 color = mix(float3(0.087f,0.177f,0.325f),float3(0.36f,0.81f,0.896f),
+                     saturate(0.39f + 0.61f * v + 0.37f * cos(7.f*ray)));
+  color = mix(color,float3(0.54f,0.31f,0.62f),0.63f * facet);
+  color += float3(0.97f,0.76f,0.56f) * glint;
+  color += 0.54f*dispersion(left,0.022f) + 0.59f*dispersion(right,0.041f) + 0.74f*dispersion(edge,0.012f);
+  float opacity = saturate(0.15f + 0.76f*glint + 0.48f*facet + 0.57f*gauss(left,0.23f) + 2.29f*f);
+  float blade = clamp(0.61f - u + 0.16f*facet,0.084f,1.26f) - 2.77f * (f - 0.421f);
+  float cut = gauss(blade,0.11f);
+  color += 0.84f * dispersion(blade - 0.024f,0.024f);
+  return {color,opacity,smoothstep(-0.063f,0.07f,blade),n * (0.037f + 0.042f * facet) * cut,
+          0.31f*cut,1 + 0.66f * dispersion(blade + 0.043f,0.035f)};
 }
 
 static Exposure developingLight(float2 uv, float2 size, float2 view, float value, constant Card &card,
@@ -641,7 +860,13 @@ static Exposure developingLight(float2 uv, float2 size, float2 view, float value
   if (card.exposure == 0) light = firelight(pane,flow);
   else if (card.exposure == 1) light = windblownSand(pane,flow);
   else if (card.exposure == 2) light = summerLight(pane,canopy);
-  else light = sea(pane,flow);
+  else if (card.exposure == 3) light = sea(pane,flow);
+  else if (card.exposure == 4) light = frost(pane,flow);
+  else if (card.exposure == 5) light = aurora(pane,flow);
+  else if (card.exposure == 6) light = inkWash(pane,flow);
+  else if (card.exposure == 7) light = silk(pane);
+  else if (card.exposure == 8) light = projector(pane,flow);
+  else light = prism(pane);
   light.color *= 0.96f + 0.07f * strength;
   light.color *= float3(1 + 0.04f * sin(seed),1,1 - 0.08f * sin(seed));
   float peak = max(light.color.r,max(light.color.g,light.color.b));
@@ -781,7 +1006,6 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
   float4 result = 0;
   float3 specular = 0;
   float4 display = card.display;
-  float whiteMask = 0;
   float whiteGain = 0;
 
   // Recover the tilt of the actual plane. Its back surface is a little
@@ -917,19 +1141,6 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
     rgb += max(0.f, 1 - rgb) * pigment * prismGlass *
            (pool + 0.095f * pane + 0.073f * bounce);
     specular += prismGlass * pigment * lip * 0.032f * (1 - defocus);
-    float typeLOD = max(0.f, log2(mix(2.f, 4.f, retreat) * pixel));
-    float2 textPoint = p - parallax * float2(3.47f, 2.13f);
-    if ((card.surface.y == 0 || textPoint.y >= 36) && all(textPoint >= 0) && all(textPoint < size)) {
-      float glyph = labelInk(labels, textPoint, typeLOD, dx, dy);
-      bool subtitle = card.surface.z > 0 && textPoint.y >= card.surface.z;
-      float shadow = ink(labels, textPoint - float2(0, 1.25f), max(3.1f, typeLOD));
-      rgb *= 1 - 0.58f * shadow;
-      // Keep the light in fine counters as coverage moves between pixels.
-      float inkWeight = mix(glyph, sqrt(glyph), 0.36f * retreat);
-      rgb = mix(rgb, float3(1), inkWeight * (subtitle ? 0.75f : 1.f));
-      whiteMask = glyph;
-      whiteGain = glyph * (subtitle ? 0.18f : 1.f);
-    }
     // Bright footage already defines the curved edge. A dark inner band
     // there would read as a second outline, especially over pale sky or ice.
     float bright = smoothstep(0.26f, 0.58f, dot(rgb, float3(0.2126f, 0.7152f, 0.0722f)));
@@ -990,28 +1201,52 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
       float shine = light * (1 - defocus) * spot(ray, float2(15, 5.6f));
       rgb += max(0.f, 1 - rgb) * accent * shine * 0.42f;
     }
-    // The bevel and type sit on the surface above the translucent dye.
+    // Composite the bevel before laying down the type. Its light cannot
+    // wash out a letter, even in a bright reflection on bare glass.
     float catchlight = min(0.54f, 1.6f * max(specular.r, max(specular.g,specular.b)));
     opacity = mix(opacity, 1.f, catchlight);
-    opacity = mix(opacity, 1.f, whiteMask);
     result = over(result, rgb * (1 - 0.24f * defocus), (1 - smoothstep(-feather, feather, sd)) * opacity);
+
+    float typeLOD = max(0.f, log2(mix(2.f, 4.f, retreat) * pixel));
+    // While a small pane grows into its final shape the mask already has
+    // its final dimensions. Anchor the lines to the bottom and the number
+    // to the right. Let the glass make room before showing either.
+    float2 maskSize = float2(labels.get_width(), labels.get_height()) * 0.25f;
+    float2 gap = max(maskSize - size, 0.f);
+    float typeAlpha = 1 - smoothstep(0.f, 0.13f * min(size.x,size.y), max(gap.x,gap.y));
+    float2 textPoint = p + float2(0,gap.y) - parallax * float2(3.47f, 2.13f);
+    if (typeAlpha > 0 && (card.surface.y == 0 || textPoint.y >= 36) && all(textPoint >= 0) && all(textPoint < maskSize)) {
+      float glyph = labelInk(labels, textPoint, typeLOD, dx, dy) * typeAlpha;
+      bool subtitle = card.surface.z > 0 && textPoint.y >= card.surface.z;
+      // A small contact shadow and a softer cast follow the glyph mask.
+      // Let them carry more contrast on a light or transparent background.
+      float contact = ink(labels,textPoint - float2(0,0.73f),max(2.34f,typeLOD));
+      float cast = ink(labels,textPoint - float2(0,1.48f),max(3.93f,typeLOD));
+      float need = max(1 - opacity,bright);
+      float shade = saturate((0.52f * contact + 0.68f * cast) * (0.6f + 0.75f * need)) * typeAlpha;
+      float inkWeight = mix(glyph, sqrt(glyph), 0.29f * retreat);
+      result = over(result, float3(0.014f,0.011f,0.017f), shade * (1 - defocus));
+      result = over(result, float3((subtitle ? 0.959f : 1.f) * (1 - 0.24f * defocus)), inkWeight);
+      specular *= (1 - inkWeight) * (1 - shade);
+      whiteGain = glyph * (subtitle ? 0.39f : 1.f);
+    }
 
     // The episode sits on the front of the pane. Composite the backing
     // and ink separately so neither inherits the moving material's alpha.
     float width = card.surface.y;
-    if (width > 0 && p.y < 38) {
+    if (typeAlpha > 0 && width > 0 && p.y < 38) {
       float2 point = p - parallax * float2(4.33f, 2.6f);
       float2 center = float2(size.x - min(16.f, inset) - width * 0.5f, 23.f);
       float capsule = roundedBox(point - center, float2(width * 0.5f, 9), 9);
       if (capsule < feather) {
-        float backing = (1 - smoothstep(-feather, feather, capsule)) * (0.78f - 0.19f * opacity);
+        float backing = (1 - smoothstep(-feather, feather, capsule)) * (0.79f - 0.29f * opacity + 0.17f * bright * opacity);
         float3 frost = frameAt(frame, previous, filmUV, max(4.4f, lod), blend, display);
         float3 tint = min(mix(frost, rgb, placeholder), 1.f) * 0.19f + 0.021f;
-        float glyph = labelInk(labels, point, typeLOD, dx, dy);
-        result = over(result, tint, backing);
+        float glyph = labelInk(labels, point + float2(gap.x,0), typeLOD, dx, dy) * typeAlpha;
+        result = over(result, tint, backing * typeAlpha);
         result = over(result, float3(1.f - 0.24f * defocus), glyph);
         whiteGain = 0.8f * glyph;
-        specular *= 1 - backing;
+        specular *= 1 - backing * typeAlpha;
       }
     }
   }

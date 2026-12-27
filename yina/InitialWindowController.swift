@@ -198,6 +198,13 @@ class InitialWindowController: NSWindowController {
     super.close()
   }
 
+  func beginQuitBlur() -> Bool {
+    guard isShowingWelcome, let window, window.isVisible, window.occlusionState.contains(.visible),
+          !window.isMiniaturized, showFolderShelf.blurForQuit() else { return false }
+    window.ignoresMouseEvents = true
+    return true
+  }
+
   private func centerWelcomeComposition() {
     guard let window, let screen = window.screen ?? NSScreen.main else { return }
     let rect = screen.visibleFrame

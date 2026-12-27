@@ -943,6 +943,8 @@ class MainWindowController: PlayerWindowController {
       window.toolbarStyle = .unified
       window.toolbar?.displayMode = .iconOnly
     }
+    window.titlebarAppearsTransparent = true
+    window.titlebarSeparatorStyle = .none
   }
 
   /// Returns the position in seconds for the given percent of the total duration of the video the percentage represents.
@@ -1904,6 +1906,7 @@ class MainWindowController: PlayerWindowController {
     playerOverlayView.alphaValue = 0
     fadeableViews.update()
     source.prepare(window, video: videoViewContainer)
+    source.observeVideo(in: self)
   }
 
   func finishWelcomePlayback() {

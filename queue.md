@@ -6,19 +6,11 @@
 ## Queue
 - 2026-12-27 — Make the fullscreen player title bar transparent if possible or black, keeping the filename and window controls. · owner: metalnakls
 - 2026-12-27 — Fix the card fading to black and back during fullscreen entry. Keep the picture visible through the handoff. · owner: metalnakls
-- 2026-12-27 — Check the rear card paths after feedback on the installed build. Keep the front positions unchanged. · owner: metalnakls
-- 2026-12-27 — Refine reveal timing after the install. Carry water and fire through the pane in one continuous motion and tune how the sand clears. · owner: metalnakls
 - 2026-12-27 — Profile time to the first presented Welcome card separately from window sizing and cache writes.
-- 2026-12-27 — Blur cards in and out on arrival and removal, like the subtitle transition. · owner: metalnakls
 - 2026-12-27 — Blur all visible Welcome cards together when quitting from the intro. Bring them into focus together when the intro appears. · owner: metalnakls
 - 2026-12-27 — Measure the delay before Swift main on the first launch after signing. Separate macOS validation and library loading from player startup. · owner: metalnakls
 - 2026-12-27 — Investigate occasional missed presentations at 120 Hz with the desktop backdrop and projected cards. · owner: metalnakls
-- 2026-12-27 — Revisit Welcome show and episode typography later. Keep the current fonts for now. The rounded and New York previews were declined. · owner: metalnakls
-- 2026-12-27 — After the rim pass, preview parallax variants on the same cards. Compare current tilt, the early front-facing motion with separate picture and text, and a gentler blend. · owner: metalnakls
-- 2026-12-27 — Revisit very rounded corners or a drop opening into the movie shape after the loading colors are settled. · owner: metalnakls
-- 2026-12-27 — Revisit text shadows with the Welcome typography pass. · owner: metalnakls
-- 2026-12-27 — Propose more elemental and non-elemental loading scenes for shelves with more than four cards. · owner: metalnakls
-- 2026-12-27 — Shuffle the loading scenes across all visible cards without repeating a scene while they load. · owner: metalnakls
+- 2026-12-27 — Install the local signed yina 12 build with the new card shaders, type and playback handoff after the live checks. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -120,3 +112,12 @@
 - 2026-12-27 — Keep regular and clear system glass switchable across all card counts in the Welcome preview. · owner: metalnakls
 - 2026-12-27 — Loosen the path of rear Welcome cards while keeping the front positions stable. · owner: metalnakls
 - 2026-12-27 — Install the signed local player with clear glass, material reveals and varied rear paths. · owner: metalnakls
+- 2026-12-27 — Check the rear card paths after feedback on the installed build. Keep the front positions unchanged. · owner: metalnakls
+- 2026-12-27 — Refine reveal timing after the install. Carry water and fire through the pane in one continuous motion and tune how the sand clears. · owner: metalnakls
+- 2026-12-27 — Blur cards in and out on arrival and removal, like the subtitle transition. · owner: metalnakls
+- 2026-12-27 — Revisit Welcome show and episode typography later. Keep the current fonts for now. The rounded and New York previews were declined. · owner: metalnakls
+- 2026-12-27 — After the rim pass, preview parallax variants on the same cards. Compare current tilt, the early front-facing motion with separate picture and text, and a gentler blend. · owner: metalnakls
+- 2026-12-27 — Revisit very rounded corners or a drop opening into the movie shape after the loading colors are settled. · owner: metalnakls
+- 2026-12-27 — Revisit text shadows with the Welcome typography pass. · owner: metalnakls
+- 2026-12-27 — Propose more elemental and non-elemental loading scenes for shelves with more than four cards. · owner: metalnakls
+- 2026-12-27 — Shuffle the loading scenes across all visible cards without repeating a scene while they load. · owner: metalnakls
