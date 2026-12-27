@@ -45,8 +45,8 @@ import Metal
     let target = renderer.device.makeTexture(descriptor: desc)!
     var labels = zip(shows, metrics).map { renderer.labels(for: $0, metrics: $1)! }
     var motion = ShowCarouselMotion()
-    func render(_ draws: [ShowCarouselRenderer.Draw]) {
-      let frame = renderer.encode(draws, size: size, into: target)!
+    func render(_ draws: [ShowCarouselRenderer.Draw], backdrop: Bool = false) {
+      let frame = renderer.encode(draws, size: size, into: target, backdrop: backdrop)!
       frame.commit()
       frame.waitUntilCompleted()
       precondition(frame.status == .completed, "\(String(describing: frame.error))")
@@ -60,7 +60,7 @@ import Metal
       var card = front
       func sample(time: Float, progress: Float) -> [UInt8] {
         card.developing = [time, 0.87, progress, 1]
-        render([card])
+        render([card], backdrop: true)
         let row = area.size.width * 4
         var pixels = [UInt8](repeating: 0, count: row * area.size.height)
         pixels.withUnsafeMutableBytes {
@@ -77,9 +77,13 @@ import Metal
         card.exposure = material
         let held = sample(time: 1.3, progress: 0)
         let middle = sample(time: 1.3, progress: 0.42)
+        let loaded = sample(time: 1.3, progress: 1)
+        let alpha = stride(from: 3, to: held.count, by: 4)
+        precondition(alpha.contains { held[$0] < 128 }, "\(material) hid the glass")
+        precondition(alpha.allSatisfy { loaded[$0] == 255 }, "Desktop leaked through the picture")
         precondition(distinct(held, sample(time: 0, progress: 0)), "\(material) stayed still")
         precondition(distinct(held, middle), "\(material) did not begin resolving")
-        precondition(distinct(middle, sample(time: 1.3, progress: 1)), "\(material) cut straight to the picture")
+        precondition(distinct(middle, loaded), "\(material) cut straight to the picture")
         print("Rendered \(material) in motion and mid-reveal")
       }
     }

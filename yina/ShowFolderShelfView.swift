@@ -269,6 +269,30 @@ final class ShowFolderCardView: NSButton {
 final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   // Match the visible card area of the borderless preview.
   static let preferredSize = CGSize(width: 800, height: 450)
+
+  // This pane has no movie, artwork request or display link. The entire
+  // glass is a native button, including when the shelf has just emptied.
+  static func installEmptyCard(_ glass: NSGlassEffectView, in parent: NSView, target: AnyObject?, action: Selector) {
+    let metrics = ShowFolderCardMetrics.standard
+    let button = NSButton(title: "", target: target, action: action)
+    button.isBordered = false
+    button.keyEquivalent = "\r"
+    button.setAccessibilityLabel(NSLocalizedString("alert.choose_media_file.title", value: "Choose Media File",
+                                                  comment: "Choose Media File"))
+    glass.contentView = button
+    glass.style = .clear
+    glass.cornerRadius = CGFloat(metrics.radius) * 0.69
+    glass.translatesAutoresizingMaskIntoConstraints = false
+    glass.isHidden = true
+    parent.addSubview(glass)
+    NSLayoutConstraint.activate([
+      glass.widthAnchor.constraint(equalToConstant: metrics.size.width),
+      glass.heightAnchor.constraint(equalToConstant: metrics.size.height),
+      glass.centerXAnchor.constraint(equalTo: parent.centerXAnchor),
+      glass.centerYAnchor.constraint(equalTo: parent.centerYAnchor)
+    ])
+  }
+
   private let metalHost = NSView()
   private var surface = CAMetalLayer()
   private let worker = DispatchQueue(label: "YINAWelcomeMetal", qos: .userInitiated)

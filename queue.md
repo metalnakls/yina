@@ -4,7 +4,6 @@
 
 - 2026-12-27 — Profile time to the first presented Welcome card separately from window sizing and cache writes.
 - 2026-12-27 — Blur cards in and out on arrival and removal, like the subtitle transition. · owner: metalnakls
-- 2026-12-27 — Show one empty, clear glass card without text. Clicking it opens the file picker. · owner: metalnakls
 - 2026-12-27 — Blur all visible Welcome cards together when quitting from the intro. Bring them into focus together when the intro appears. · owner: metalnakls
 - 2026-12-27 — Measure the delay before Swift main on the first launch after signing. Separate macOS validation and library loading from player startup. · owner: metalnakls
 - 2026-12-27 — Investigate occasional missed presentations at 120 Hz with the desktop backdrop and projected cards. · owner: metalnakls
@@ -17,9 +16,7 @@
 
 ## Queue
 - 2026-12-27 — Make the fullscreen player title bar transparent if possible or black, keeping the filename and window controls. · owner: metalnakls
-- 2026-12-27 — Restore translucent Welcome glass, soften its shadows and brighten the jelly play piece · owner: metalnakls
 - 2026-12-27 — Feather the edge of the refracted card inside the play sphere. Keep the sphere and jelly silhouette sharp. · owner: metalnakls
-- 2026-12-27 — Use 0 for empty Welcome glass and 1 through 9 for card counts in the motion preview. Keep loaded pictures opaque to the rim. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -109,6 +106,9 @@
 - 2026-12-27 — Ease the loading light through irregular slow motion per card, with much slower rear exposures. · owner: metalnakls
 - 2026-12-27 — Give the film burn, projector, canopy and cobalt separate frame reveals under full cover. · owner: metalnakls
 - 2026-12-27 — Stagger ready Welcome pictures by 550 ms. Keep their moving shadows and material textures under clear glass. · owner: metalnakls
-- 2026-12-27 — Small fixes — Remove the four rendered Welcome preview movies. · owner: metalnakls
+- 2026-12-27 — Small fixes — Remove the four rendered Welcome preview movies. · Check loading transparency and picture opacity against the native glass backdrop. · owner: metalnakls
 - 2026-12-27 — Resolve full-pane flame, windblown sand, moving leaf shadows and ocean swells through one glass rim. Check motion with the card held still. · owner: metalnakls
 - 2026-12-27 — Match Welcome reveals to the light and shadows in each glass card · owner: metalnakls
+- 2026-12-27 — Show one empty, clear glass card without text. Clicking it opens the file picker. · owner: metalnakls
+- 2026-12-27 — Restore translucent Welcome glass, soften its shadows and brighten the jelly play piece · owner: metalnakls
+- 2026-12-27 — Use 0 for empty Welcome glass and 1 through 9 for card counts in the motion preview. Keep loaded pictures opaque to the rim. · owner: metalnakls

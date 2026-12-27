@@ -11,7 +11,7 @@ struct Card {
   float4 viewport;       // width, height, opacity, blur in card points
   float4 layers;         // artwork/label parallax, glass highlight position
   float4 progress;       // tip position, outward normal. Negative x means hidden.
-  float4 lighting;       // projected light offset, brightness, reflection
+  float4 lighting;       // projected light offset, brightness, contact shadow
   float4 surface;        // preview blend, episode width, subtitle top, hover or scroll
   float4 tint;           // artwork accent, native desktop material available
   float4 geometry;       // face width, height, cubic corner radius, text inset
@@ -32,7 +32,7 @@ struct Vertex {
 };
 
 vertex Vertex carouselVertex(uint index [[vertex_id]], constant Card &card [[buffer(0)]]) {
-  // Leave room for the light, contact shadow and reflected color.
+  // Leave room for the progress light, play sphere and contact shadow.
   float2 halfSize = card.geometry.xy * 0.5f;
   float2 p = float2((index & 1) ? halfSize.x + 50 : -halfSize.x - 50,
                     (index & 2) ? halfSize.y + 52 : -halfSize.y - 50);
@@ -53,7 +53,7 @@ fragment float4 groupShadowFragment(Vertex in [[stage_in]], constant float &opac
   float2 q = in.point * in.point;
   float r2 = q.x + q.y - 0.52f * q.x * q.y;
   float density = (1 - smoothstep(0.f, 1.f, r2)) * (1 - 0.42f * r2);
-  return float4(0, 0, 0, 0.245f * opacity * density);
+  return float4(0, 0, 0, 0.16f * opacity * density);
 }
 
 constexpr sampler linearSampler(coord::normalized, address::clamp_to_edge,
@@ -349,7 +349,9 @@ static Exposure firelight(Pane s, texture2d<float> flow) {
   float afterglow = gauss(inlet - 0.16f,0.29f) * (0.48f + 0.59f * halo) * (1 - lift);
   float2 shimmer = float2(0.019f,0.057f) * turbulence * afterglow;
   float3 lamp = 1 + float3(1.31f,0.29f,-0.38f) * afterglow;
-  return {rgb,0.94f + 0.06f * heat,cover,shimmer,0.64f * cover + 0.24f * afterglow,lamp};
+  // The cooler air is bare glass. Only hot gas and its halo emit light.
+  float opacity = 0.13f * halo + 0.81f * smoothstep(0.06f,0.74f,heat);
+  return {rgb,opacity,cover,shimmer,0.64f * cover + 0.24f * afterglow,lamp};
 }
 
 // Across the dune the ground moves slowly. Above the ridge a much
@@ -374,7 +376,6 @@ static Exposure windblownSand(Pane s, texture2d<float> flow) {
   float slope = smoothstep(-0.027f,0.024f,ridge + 0.011f * s.fiber);
   float3 earth = mix(float3(0.145f,0.132f,0.108f),float3(0.63f,0.492f,0.318f),
                      saturate(0.76f * p.x + 0.23f * light + 0.17f * s.current.x));
-  earth += 0.062f * s.fiber + 0.017f * backslope;
   float3 sun = mix(float3(0.72f,0.48f,0.26f),float3(1.04f,0.842f,0.56f),light);
   float3 sand = mix(float3(0.34f,0.244f,0.166f),sun,gauss(ridge,0.187f + 0.18f * light));
   float3 dune = mix(earth,sand,slope);
@@ -399,8 +400,11 @@ static Exposure windblownSand(Pane s, texture2d<float> flow) {
   float cover = max(max(top,bank * bed),veil);
   float3 transmitted = 1 + float3(0.52f,0.25f,-0.27f) * veil;
   float2 shear = float2(0.031f,0.008f) * (rake.y + drift.x) * veil;
-  return {rgb,saturate(0.946f + 0.05f * max(bank,slope) + 0.12f * veil),cover,shear,
-          saturate(0.68f * top + 0.48f * veil),transmitted};
+  // The wind lifts a translucent veil off a denser bank. Keep the air
+  // above the drifting grains open to the desktop.
+  float sandDepth = smoothstep(-0.11f,0.13f,ridge + 0.07f * airborne);
+  float opacity = 0.81f * sandDepth + (1 - sandDepth) * 0.68f * veil;
+  return {rgb,opacity,cover,shear,saturate(0.68f * top + 0.48f * veil),transmitted};
 }
 
 static Exposure summerLight(Pane s, texture2d<float> canopy) {
@@ -436,7 +440,10 @@ static Exposure summerLight(Pane s, texture2d<float> canopy) {
   float scatter = (1 - smoothstep(0.19f,0.69f,opening)) * (1 - 0.31f * shadow);
   float backlight = (1 - smoothstep(0.15f,0.8f,z)) * (sky + yellow) * near * far;
   float3 transmitted = (1 - 0.68f * shadow) * (1 + float3(0.56f,0.51f,0.14f) * backlight);
-  float opacity = saturate(0.74f - 0.49f * haze + 0.32f * shadow + 0.40f * yellow + 0.23f * sky);
+  // The tint and projected shadows share the same glass. Leave daylight
+  // between the leaves instead of painting a neutral background there.
+  float foliage = (1 - haze) * (1 - 0.91f * sky);
+  float opacity = saturate(0.42f * foliage + 0.56f * shadow + 0.45f * yellow + 0.14f * sky);
   return {rgb,opacity,cover,float2(0),scatter,transmitted};
 }
 
@@ -491,12 +498,19 @@ static Exposure sea(Pane s, texture2d<float> flow) {
   float transmission = tide * (1.37f + (0.94f - 1.54f * light + 0.49f * s.value) * depth);
   float cover = 1 - smoothstep(0.098f,1.01f,transmission);
   cover = max(cover,saturate(0.76f * glitter + 0.52f * grazing) * depth);
+  // Let the same swells that catch the sky define how far up the pane
+  // the water reaches. The glass stays visible between broken crests.
+  float level = s.p.y + 0.45f * (s.p.x - 0.5f) - 0.41f
+              + 1.65f * wave.x + 0.29f * slope.y + 0.067f * sin(1.3f * t + 3.6f * s.p.x);
+  float wet = smoothstep(-0.19f,0.22f,level);
+  float opacity = wet * (0.73f + 0.12f * grazing) + (1 - wet) * 0.47f * saturate(glitter);
+  depth *= wet;
   float3 rayInWater = refract(incident,normal,0.75188f);
   float3 flat = refract(incident,float3(0,0,1),0.75188f);
   float2 bend = (rayInWater.xy / rayInWater.z - flat.xy / flat.z) * float2(0.32f / s.aspect,0.32f) * depth;
   float3 color = mix(float3(1),float3(0.41f,0.76f,1.05f),depth);
   color += float3(0.77f,0.89f,1.05f) * (glitter + max(0.f,5.f * wave.x)) * depth;
-  return {water,0.96f,cover,bend,saturate(0.42f * cover + 0.28f * depth),color};
+  return {water,opacity,cover,bend,saturate(0.42f * cover + 0.28f * depth),color};
 }
 
 static Exposure developingLight(float2 uv, float2 size, float2 view, float value, constant Card &card,
@@ -615,12 +629,13 @@ static float4 playJelly(float3 water, float3 innerPoint, float2 view, float phas
   float plume = gauss(fold - 0.018f,0.066f) * gauss(near.x + 0.14f,0.19f);
   float diffuse = saturate(0.46f + 0.54f * dot(key,normal));
   float glimmer = powr(saturate(dot(reflection,key)), 4.f);
-  float density = smoothstep(0.18f,0.94f,facing);
-  float milk = (0.965f - 0.105f * cloud + 0.079f * plume) * (0.80f + 0.21f * diffuse);
-  // Let the film carry through thin areas without drawing an outline.
-  float transmission = (0.20f - 0.1f * diffuse) * (1 - density);
-  float3 solid = mix(float3(milk), transmitted, transmission) + 0.15f * glimmer;
-  white = 0.04f * density * (1 - 0.42f * cloud) + 0.082f * glimmer + 0.033f * plume;
+  float density = smoothstep(0.32f,1.f,facing);
+  // The lit fold reaches title white. Let a little refracted color
+  // through the core and more through the thin, curved edges.
+  float milk = (1.091f - 0.124f * cloud + 0.092f * plume) * (0.754f + 0.28f * diffuse);
+  float transmission = 0.094f + 0.061f * cloud + (0.208f - 0.085f * diffuse) * (1 - density);
+  float3 solid = mix(float3(milk), transmitted, transmission) + 0.14f * glimmer;
+  white = saturate(0.11f + 0.90f * density - 0.18f * cloud + 0.12f * glimmer + 0.13f * plume);
   return float4(solid, coverage);
 }
 
@@ -687,50 +702,23 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
   float2 bend = (0.9f * bevel) * rim * (ray.xy / max(-ray.z, 0.35f) + 0.67f * eye.xy);
   float2 lensUV = filmUV + bend / size;
 
-  // Project the same moving field through the foot of the glass. The
-  // shadow sees a wider patch of the light, never a copy of the movie.
+  // The loading material belongs to the pane. Leave the space below
+  // the glass neutral so it cannot mirror either the shader or the film.
   Exposure print = {float3(0), 1, 0, float2(0), 0, float3(1)};
-  float footprint = 1 - smoothstep(14.f, 36.f, sd);
-  if (card.developing.z < 1 && footprint > 0) {
-    float2 projected = lensUV - max(0.f, sd) * (outward * 1.45f + float2(0,0.32f)) / size;
+  if (card.developing.z < 1 && sd < 6 + feather) {
     float value = 0;
     if (card.developing.z > 0) {
-      float3 local = frameAt(frame, previous, projected, max(lod,3.4f), blend, display);
+      float3 local = frameAt(frame, previous, lensUV, max(lod,3.4f), blend, display);
       value = saturate(dot(local,float3(0.2126f,0.7152f,0.0722f)));
     }
-    print = developingLight(saturate(projected), size, parallax - tilt, value, card, flow, canopy);
+    print = developingLight(saturate(lensUV), size, parallax - tilt, value, card, flow, canopy);
   }
   if (sd > -feather) {
-    float lift = 1 - 0.5f * defocus;
-    float2 offset = float2(-0.36f * card.lighting.x, 10 + 12 * lift - 0.26f * card.lighting.y);
-    float shadow = cardDistance(centered - offset, size * 0.5f - float2(15, 9), radius - 6);
-    float contact = cardDistance(centered - 0.36f * offset, size * 0.5f - 4, radius - 3);
-    float lit = dot(print.color, float3(0.2126f,0.7152f,0.0722f));
-    float through = print.cover * footprint;
-    float clear = (1 - print.opacity) * 0.29f + 0.41f * smoothstep(0.35f, 1.f, lit);
-    result.a = (0.34f * gauss(max(shadow, 0.f), 16 + 11 * lift)
-              + 0.102f * gauss(max(contact, 0.f), 9.5f)) * (1 - through * clear);
-    result.a *= 1 - smoothstep(36.f,50.f,sd);
-    // Only the passing light escapes the bevel. Let the photo take over
-    // its own section of the reflection as the last shadow clears.
-    float below = p.y - size.y;
-    if (below > 0 && below < 42 && defocus < 1) {
-      float x = (centered.x - offset.x * (0.6f + below * 0.06f)) / size.x;
-      float gap = 5.8f + 14.f * x * x;
-      float fade = smoothstep(0.f, gap, below) * gauss(below - gap, 11.f);
-      float width = 1 - smoothstep(0.16f, 0.51f, abs(x));
-      float2 source = float2(x + 0.5f, 0.96f - below * 0.004f);
-      float3 color = frameAt(frame, previous, source, 5.2f + below * 0.074f, blend, display);
-      float3 spill = mix(color, pigment, 0.18f) + 0.085f * pearl;
-      float photo = card.developing.z > 0 ? 1 - print.cover : 0;
-      float power = card.lighting.w * width * fade * (1 - defocus);
-      result = over(result, spill, power * photo);
-    }
-    if (through > 0 && defocus < 1) {
-      float fan = 0.17f + 0.83f * saturate(outward.y);
-      float beam = gauss(sd - 4, 6 + 12 * fan) * smoothstep(0.f, 3.f, sd);
-      result = over(result, print.color, 0.24f * through * fan * beam * lit * (1 - defocus));
-    }
+    float2 offset = float2(0, 12 - 4 * defocus) - 0.21f * card.lighting.xy;
+    float shadow = cardDistance(centered - offset, size * 0.5f - float2(9, 6), radius - 5);
+    float contact = cardDistance(centered - 0.31f * offset, size * 0.5f - 3, radius - 2);
+    float penumbra = gauss(max(shadow,0.f),21 - 4 * defocus) + 0.38f * gauss(max(contact,0.f),6.f);
+    result.a = card.lighting.w * penumbra * (1 - smoothstep(33.f,49.f,sd));
   }
 
   float light = card.lighting.z * card.light.x;
@@ -790,7 +778,12 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
       rgb.r = frameAt(frame, previous, focusUV + separation, focusLOD, blend, display).r;
       rgb.b = frameAt(frame, previous, focusUV - separation, focusLOD, blend, display).b;
     }
-    rgb = develop(rgb, print);
+    // Cover controls when a movie pixel appears. Only the remaining
+    // material transmits the desktop. A revealed picture is opaque.
+    float material = mix(1.f, print.opacity, card.tint.a);
+    float opacity = mix(1.f, material, placeholder);
+    float visibleFilm = (1 - placeholder) / max(opacity,0.0001f);
+    rgb = mix(print.color, rgb * print.illumination, visibleFilm);
     float vignette = smoothstep(0.51f, 1.f, uv.y) * (1 - placeholder);
     rgb *= 1 - vignette * (0.36f + 0.26f * (1 - uv.x));
     // The broad window reflection travels across the face separately
@@ -908,19 +901,9 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
       float shine = light * (1 - defocus) * spot(ray, float2(15, 5.6f));
       rgb += max(0.f, 1 - rgb) * accent * shine * 0.42f;
     }
-    // The desktop is sampled by a masked NSGlassEffectView under this
-    // plane. Preserve the title contrast and open the glass up at the lip.
-    float transmission = 0.2f - 0.15f * vignette + (0.026f + 0.089f * turn) * rim * (1 - bright) + 0.095f * placeholder;
-    // Defocus darkens the returning cards, never fading the desktop blur
-    // and artwork together. At full depth there is no raw desktop leakage.
-    float opacity = 1 - card.tint.a * transmission * (1 - smoothstep(0.5f, 1.8f, blur)) * smoothstep(0.f, 4.f, -sd);
-    if (placeholder > 0 && card.tint.a > 0) {
-      // Only the local reflection should make a clear lip opaque. A
-      // constant alpha ramp here turns the neutral glass into a white ring.
-      float catchlight = min(0.54f, 1.6f * max(specular.r, max(specular.g,specular.b)));
-      float cover = mix(print.opacity, 1.f, catchlight);
-      opacity = mix(opacity, cover, placeholder);
-    }
+    // The bevel and type sit on the surface above the translucent dye.
+    float catchlight = min(0.54f, 1.6f * max(specular.r, max(specular.g,specular.b)));
+    opacity = mix(opacity, 1.f, catchlight);
     opacity = mix(opacity, 1.f, whiteMask);
     result = over(result, rgb * (1 - 0.24f * defocus), (1 - smoothstep(-feather, feather, sd)) * opacity);
   }

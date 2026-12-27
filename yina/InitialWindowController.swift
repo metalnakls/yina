@@ -120,7 +120,8 @@ class InitialWindowController: NSWindowController {
     showFolderShelf.didFinishLastRemoval = { [weak self] in self?.updateEmptyState(animated: true) }
     showFolderShelf.isHidden = true
     mainView.addSubview(showFolderShelf)
-    configureEmptyState()
+    ShowFolderShelfView.installEmptyCard(emptyState, in: mainView, target: NSApp.delegate,
+                                         action: #selector(AppDelegate.openFile(_:)))
 
     setMaterial(Preference.enum(for: .themeMaterial))
 
@@ -138,38 +139,6 @@ class InitialWindowController: NSWindowController {
                                                       name: NSWorkspace.didMountNotification, object: nil)
     NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(availabilityDidChange),
                                                       name: NSWorkspace.didUnmountNotification, object: nil)
-  }
-
-  private func configureEmptyState() {
-    let icon = NSImageView(image: NSImage(systemSymbolName: "play.circle", accessibilityDescription: nil)
-      ?? NSImage(named: NSImage.applicationIconName)!)
-    icon.contentTintColor = .secondaryLabelColor
-    icon.imageScaling = .scaleProportionallyUpOrDown
-    icon.translatesAutoresizingMaskIntoConstraints = false
-    icon.setAccessibilityElement(false)
-    let title = NSTextField(labelWithString: NSLocalizedString("welcome.play_something", value: "play something", comment: "Empty welcome window"))
-    title.font = .systemFont(ofSize: 22, weight: .medium)
-    title.textColor = .secondaryLabelColor
-    title.alignment = .center
-    let stack = NSStackView(views: [icon, title])
-    stack.orientation = .vertical
-    stack.alignment = .centerX
-    stack.spacing = 12
-    stack.edgeInsets = NSEdgeInsets(top: 20, left: 40, bottom: 20, right: 40)
-    emptyState.contentView = stack
-    emptyState.cornerRadius = 32
-    emptyState.style = .regular
-    emptyState.translatesAutoresizingMaskIntoConstraints = false
-    emptyState.isHidden = true
-    mainView.addSubview(emptyState)
-    NSLayoutConstraint.activate([
-      icon.widthAnchor.constraint(equalToConstant: 56),
-      icon.heightAnchor.constraint(equalToConstant: 56),
-      emptyState.widthAnchor.constraint(greaterThanOrEqualToConstant: ShowFolderCardMetrics.standard.size.width),
-      emptyState.heightAnchor.constraint(greaterThanOrEqualToConstant: ShowFolderCardMetrics.standard.size.height),
-      emptyState.centerXAnchor.constraint(equalTo: mainView.centerXAnchor),
-      emptyState.centerYAnchor.constraint(equalTo: mainView.centerYAnchor),
-    ])
   }
 
   override func showWindow(_ sender: Any?) {
@@ -246,7 +215,7 @@ class InitialWindowController: NSWindowController {
     let canvas = showFolderShelf
     // Leave room for the trailing cards while the drag owns the window.
     var crop = faces.insetBy(dx: -35, dy: -30)
-    crop.size.height += 22  // soft reflection below the lowest face
+    crop.size.height += 22  // contact shadow and progress light
     let visible = canvas.convert(mainView.bounds, from: mainView)
     // Let ambient motion breathe inside the padding. Avoid a synchronous
     // WindowServer resize on every display-link tick.

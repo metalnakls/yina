@@ -1,6 +1,6 @@
 # Welcome cards
 
-Welcome displays one card per resumable show and up to three suggestions for unopened movies. There is no file list. History and the system recent documents menu retain their own data. When there are no cards, the existing “play something” prompt appears in the center. File drops use the global open policy.
+Welcome displays one card per resumable show and up to three suggestions for unopened movies. There is no file list. History and the system recent documents menu retain their own data. When there are no movies or shows, `ShowFolderShelfView.installEmptyCard` provides one clear glass button without text or an icon. Clicking it invokes the existing `AppDelegate.openFile` picker. File drops use the global open policy.
 
 ## Presentation and input
 
@@ -10,7 +10,7 @@ Each card has a native button and a masked `NSGlassEffectView`. The mask uses th
 
 Front cards draw directly to the window. For each returning card, `ShowCarouselRenderer` draws the picture, labels, glass and reflections together into a separate region at display resolution. `ShowCarousel.metal` applies a horizontal Gaussian blur there and a vertical blur during back-to-front compositing. The radius follows depth. Transparent margins let the image soften past the rounded outline without mixing in a neighbor. The renderer reuses the two intermediate textures until the shelf closes or empties. Generate SDR image mipmaps in linear light and use the projected pixel footprint for rear photographs and text. Generate the label mask at 4× when the text or card size changes.
 
-`ShowCarouselRenderer` draws one soft shadow beneath the whole group in the final pass. Its bounds follow the projected faces and shrink as outer cards fade away. Each pane casts a softer shadow below its contact edge. During loading, `developingLight` projects the light at the glass edge into that shadow. As the pane clears, the reflection below it picks up progressively softer levels of the artwork texture.
+`ShowCarouselRenderer` draws one soft shadow beneath the whole group in the final pass. Its bounds follow the projected faces and shrink as outer cards fade away. Each pane casts a short neutral contact shadow. Keep the movie and loading colors inside the bevel. The progress tip casts its own light.
 
 Drag any card or the space between cards to move the window. A card click becomes a native window drag after three points. During the drag, the display link samples the pointer in screen coordinates. Each card follows the filtered velocity on a separate damped spring. The grabbed card stays closest to the pointer. The other cards trail farther and take longer to settle. The spring also drives a slight tilt and stretch in the projected plane. The window keeps its crop until the springs settle. The logical layout stays fixed as the window changes size.
 
@@ -30,7 +30,7 @@ Hovering over a sharp front card turns it slightly left. `ShowCardPose.playVisib
 
 The shelf targets 120 fps for all visible animation, including the ambient drift. The display's maximum refresh rate caps the request. In Low Power Mode the shelf requests 15 Hz at rest and up to 60 Hz during interaction. To measure actual presentation, count positive `MTLDrawable.presentedTime` samples during a visible swipe. A display-link callback alone does not establish that a frame reached the screen.
 
-The shader traces rays through water and glass to the movie image. Keep the image beyond the focal plane so detail survives in the center. The soft play triangle sits just behind the sphere's equator. Its neutral, milky layers scatter light at different depths. The front window reflection travels across the triangle and a faint reflection bends along the lower wall. The sphere's silhouette picks up light only from the illuminated directions.
+The shader traces rays through water and glass to the movie image. Keep the image beyond the focal plane so detail survives in the center. The soft play triangle sits just behind the sphere's equator. Its lit fold reaches the same white as the title. The thin outer curves transmit more of the picture than the milky core. The front window reflection travels across the triangle and a faint reflection bends along the lower wall. The sphere's silhouette picks up light only from the illuminated directions.
 
 `ShowCarousel.metal` takes four subpixel samples inside the visible sphere and resolves their premultiplied colors in linear light. This smooths the triangle, refraction and outer edge together. Keep the sampling pattern fixed relative to the display pixel as the card turns. The movie, labels and other cards retain their normal sampling cost.
 
@@ -66,7 +66,7 @@ For each visible loading canopy, `leafVertex` bends the branches and rotates lea
 
 The artwork upload only marks the picture ready. On a display tick, `ShowFolderShelfView.scene` starts the largest visible ready card. The next reveal can start 550 ms later. Cards waiting their turn keep moving. A newer frame for the same episode and shape replaces queued artwork in place or crossfades over two seconds if the reveal has started. That refresh has its own clock.
 
-In `ShowCarousel.metal`, `Exposure.opacity` controls desktop transmission independently of the picture. `Exposure.cover` holds the picture back until the card gets its turn. The moving material then lights, refracts and focuses the incoming frame according to its local brightness. Fire, sand and water fill the face. Leave the gaps between branches clear.
+In `ShowCarousel.metal`, `Exposure.opacity` controls how much of the native glass shows through each material. `Exposure.cover` holds the picture back until the card gets its turn. The moving material then lights, refracts and focuses the incoming frame according to its local brightness. Clear areas reveal the native glass while waiting. The movie becomes opaque to the rim as the material clears, even on a bright desktop.
 
 - Fire lifts from the lower edge. The picture appears in the cooler folds while the last tongues of flame rise through the glass.
 - Wind carries sand off the lit ridge before the nearer bank clears.
@@ -101,6 +101,8 @@ xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$scratch/Mod
 "$scratch/carousel" --clean-start --reveals --hover --render "$scratch/carousel.png"
 ```
 
-The default fixture uses synthetic shows. It does not open a window or play media. `--reveals` holds the front card still and compares interior pixels at two loading times, partway through each reveal and after it clears. The optional PNG shows the settled Metal pass. In the live window, load four cached pictures together and check that the largest ready card starts first and the others keep moving between starts. Desktop blur, live input, hardware feedback and accessibility need a running window. The same source list with `welcome-shelf-dismiss-smoke.swift` as the last input covers the native button and menu paths.
+The default fixture uses synthetic shows. It does not open a window or play media. `--reveals` holds the front card still and compares interior pixels at two loading times, partway through each reveal and after it clears. With the backdrop enabled it checks for clear glass during loading and an opaque picture at the end. The optional PNG shows the settled Metal pass. In the live window, load four cached pictures together and check that the largest ready card starts first and the others keep moving between starts. Desktop blur, live input, hardware feedback and accessibility need a running window. The same source list with `welcome-shelf-dismiss-smoke.swift` as the last input covers the native button and menu paths.
 
 For standalone interactive previews such as Jelly Play, include `other/tests/welcome-preview-controls.swift` and call `installWelcomePreviewMenus(for:)` after setting the window title. Give the window close and minimize support. Leave modified keystrokes to AppKit so the standard app and window commands work even in a borderless preview.
+
+In Clear Cards, `welcomePreviewCount(for:)` maps 0 to the shared empty glass and 1–9 to the card count. Preserve each remaining card and its light when resizing the shelf. Reuse cached artwork under distinct preview identities for larger counts. Scroll to browse, press S to hold the materials and Space to reveal the pictures. Keep these shortcuts in the preview window.

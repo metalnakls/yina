@@ -1,5 +1,34 @@
 import AppKit
 
+/// Number keys change only the size of the preview. Keep modified
+/// shortcuts in AppKit and accept the number pad on extended keyboards.
+func welcomePreviewCount(for event: NSEvent) -> Int? {
+  guard event.type == .keyDown,
+        event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { return nil }
+  let row: [UInt16] = [29, 18, 19, 20, 21, 23, 22, 26, 28, 25]
+  let pad: [UInt16] = [82, 83, 84, 85, 86, 87, 88, 89, 91, 92]
+  return row.firstIndex(of: event.keyCode) ?? pad.firstIndex(of: event.keyCode)
+}
+
+/// Build the preview deck once. Repeating artwork can then share a CGImage
+/// while each card keeps a stable identity, phase and position across counts.
+func welcomePreviewDeck(_ saved: [(show: ShowFolder, art: ShowFolderCardArtwork)])
+  -> [(show: ShowFolder, art: ShowFolderCardArtwork)] {
+  guard !saved.isEmpty else { return [] }
+  var deck = Array(saved.prefix(9))
+  while deck.count < 9 {
+    let (source, artwork) = saved[deck.count % saved.count]
+    let folder = URL(fileURLWithPath: "/fixtures/welcome/\(deck.count)", isDirectory: true)
+    let card = ShowFolder(folderURL: folder, primaryTitle: source.primaryTitle, resumeURL: source.resumeURL,
+                          secondaryTitle: source.secondaryTitle, lastPlayedAt: source.lastPlayedAt,
+                          position: source.position, duration: source.duration,
+                          thumbnailCacheName: source.thumbnailCacheName,
+                          movieIdentity: source.isMovie ? folder.path : nil)
+    deck.append((card, artwork))
+  }
+  return deck
+}
+
 /// Standalone Welcome previews have no main nib to supply the app menus.
 @MainActor
 func installWelcomePreviewMenus(for window: NSWindow) {

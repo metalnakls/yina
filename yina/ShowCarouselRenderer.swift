@@ -538,7 +538,7 @@ final class ShowCarouselRenderer {
         viewport: SIMD4(Float(size.width), Float(size.height), p.alpha, p.blur),
         layers: SIMD4(p.parallax.x, p.parallax.y, p.light.x, p.light.y),
         progress: draw.progress,
-        lighting: SIMD4(p.cast.x, p.cast.y, p.radiance * (1 - 0.92 * p.depth), 0.19 * (1 - p.depth)),
+        lighting: SIMD4(p.cast.x, p.cast.y, p.radiance * (1 - 0.92 * p.depth), 0.16 * (1 - 0.46 * p.depth)),
         surface: SIMD4(draw.blend, draw.labels.episodeWidth, draw.labels.subtitleTop, p.glint),
         tint: accent, geometry: p.metrics.dimensions,
         display: SIMD4(range, image.texture.pixelFormat == .rgba16Float ? 1 : 0,
