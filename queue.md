@@ -29,7 +29,7 @@
 - 2026-12-27 — Generate fresh, distinct loading colors per card with rich coverage and no preset palettes. · owner: metalnakls
 - 2026-12-27 — Use native Liquid Glass underneath the projected Metal cards and follow system transparency. · owner: metalnakls
 - 2026-12-27 — Cover each card with the moving colors before revealing its first frame. Remove the cut edges. · owner: metalnakls
-- 2026-12-27 — Select the loading treatment from the film burn, defocused night lights and projector studies. Keep the native glass and full-coverage reveal. · owner: metalnakls
+- 2026-12-27 — Choose photographic lighting for the loading cards from the burn, night and daylight image studies. Keep the earlier shader studies out of the app. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
