@@ -4,7 +4,6 @@
 
 
 ## Queue
-- 2026-12-28 — Publish yina 12.1 and verify the released download and both Sparkle feeds · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -132,3 +131,4 @@
 - 2026-12-27 — Explore twelve quieter yina icon directions using material, light and simple shapes · owner: metalnakls
 - 2026-12-28 — Build six SVG Icon Composer studies · owner: metalnakls
 - 2026-12-28 — Explore six more layered SVG icons for yina · owner: metalnakls
+- 2026-12-28 — Publish yina 12.1 and verify the released download and both Sparkle feeds · owner: metalnakls
