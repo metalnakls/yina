@@ -5,6 +5,7 @@
 - 2026-12-27 — Profile time to the first presented Welcome card separately from window sizing and cache writes.
 - 2026-12-27 — Blur cards in and out on arrival and removal, like the subtitle transition. · owner: metalnakls
 - 2026-12-27 — Show one empty, clear glass card without text. Clicking it opens the file picker. · owner: metalnakls
+- 2026-12-27 — Blur all visible Welcome cards together when quitting from the intro. Bring them into focus together when the intro appears. · owner: metalnakls
 
 ## Queue
 - 2026-12-27 — Defer the color panel until editing a color. Measure launch to first video presentation. · owner: metalnakls
