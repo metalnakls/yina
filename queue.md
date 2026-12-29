@@ -13,7 +13,6 @@
 - 2026-12-29 — Fix Welcome fullscreen stalls and windowed fallback. Remove the gray toolbar over video. Verify a real resume by recording the handoff · owner: metalnakls
 - 2026-12-29 — Coordinate local installs for yina 13. Use isolated libmpv from bc21041a for the next build to keep SDR black at zero at full lift. Other threads install only for explicitly requested tests. · owner: metalnakls
 - 2026-12-29 — Investigate dark HDR and Dolby Vision playback · owner: metalnakls
-- 2026-12-29 — Exercise HDR screenshots and midtone response in Metal · owner: metalnakls
 - 2026-12-29 — Match Dolby Vision and SDR card pictures to the first playback frame · owner: metalnakls
 
 ## Completed
@@ -147,7 +146,7 @@
 - 2026-12-29 — Preserve HDR in player screenshots and clipboard · owner: metalnakls
 - 2026-12-29 — Subtitle styles and Garamond availability · owner: metalnakls
 - 2026-12-29 — Restore cached Welcome pictures on launch and preserve the last watched frame on quit with source HDR and bounded work · owner: metalnakls
-- 2026-12-29 — Small fixes — Show the local finish time by default on the playback timeline. · owner: metalnakls
+- 2026-12-29 — Small fixes — Show the local finish time by default on the playback timeline. · Exclude only the disposable playback fixture from Time Machine and verify the parent remains included · owner: metalnakls
 - 2026-12-29 — Compare the merged Garamond in mpv and Core Text at 1× and 2× on SDR and HDR. Check sharpness and contrast on bright scenes before changing libass. · owner: metalnakls
 - 2026-12-29 — Check Dolby Vision reshaping in software screenshots · owner: metalnakls
 - 2026-12-29 — Match the player midtone control on Welcome cards without changing cached pixels · owner: metalnakls
@@ -158,3 +157,4 @@
 - 2026-12-29 — Preserve SDR black at full midtone lift · owner: metalnakls
 - 2026-12-29 — Install and verify the signed yina 13 test build through e6546097 with cached frames, subtitle styles, native PQ, Dolby Vision screenshots and per-video Midtones · owner: metalnakls
 - 2026-12-29 — Keep Garamond at 0.42 blur. Compare adaptive contrast on bright scenes in motion. · owner: metalnakls
+- 2026-12-29 — Exercise HDR screenshots and midtone response in Metal · owner: metalnakls
