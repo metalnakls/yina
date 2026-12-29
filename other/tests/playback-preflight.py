@@ -17,6 +17,9 @@ if app.parent.name != "Release" or app.parents[1].name != "Products" or app.pare
 if not subprocess.check_output(["tmutil", "isexcluded", derived], text=True).startswith("[Excluded]"):
     raise SystemExit("Use excluded DerivedData for playback checks")
 frameworks = contents / "Frameworks"
+resources = contents / "Resources"
+if not (resources / "default.metallib").is_file() or (resources / "ShowCarousel.metal").exists():
+    raise SystemExit("Package only the compiled Welcome shader library")
 lib = frameworks / "libmpv.2.dylib"
 info = plistlib.loads((contents / "Info.plist").read_bytes())
 defaults = plistlib.loads((contents / "Resources/DefaultPreferences.plist").read_bytes())

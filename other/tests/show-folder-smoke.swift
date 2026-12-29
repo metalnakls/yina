@@ -121,6 +121,27 @@ import Foundation
     defaults.set(try! PropertyListSerialization.data(fromPropertyList: records, format: .binary, options: 0),
                  forKey: key)
     precondition(ShowFolderSnapshotStore.loadCards(now: now, defaults: defaults) == shows)
+    func launch(_ stamp: Date) -> [ShowFolder] {
+      ShowFolderSnapshotStore.loadCards(now: now, matching: stamp, defaults: defaults)
+    }
+    let updated = now.addingTimeInterval(1)
+    precondition(launch(now).isEmpty, "Unverified legacy snapshot")
+    let next = item("S03E12.mkv", ageDays: 0)
+    let stop = ShowFolder.episodeCard(folderURL: root, latest: item("S03E12.mkv", ageDays: 0, position: 72))
+    for checkpointFirst in [true, false] {
+      ShowFolderSnapshotStore.save(shows, historyDate: now, defaults: defaults)
+      precondition(launch(now) == shows && launch(updated).isEmpty)
+      if checkpointFirst {
+        ShowFolderSnapshotStore.checkpoint(stop, defaults: defaults)
+        precondition(launch(now).isEmpty, "New episode published against old history")
+      }
+      ShowFolderSnapshotStore.reconcile([next], historyDate: updated, dismissals: [:], defaults: defaults)
+      if !checkpointFirst { ShowFolderSnapshotStore.checkpoint(stop, defaults: defaults) }
+      precondition(launch(updated) == [stop], "Archive and checkpoint writes have to commute")
+      ShowFolderSnapshotStore.reconcile([next], historyDate: updated, dismissals: [root.path: now], defaults: defaults)
+      ShowFolderSnapshotStore.checkpoint(stop, defaults: defaults)
+      precondition(launch(updated).isEmpty, "Late close revived a dismissed episode")
+    }
     print("PASS: only episode-pattern folders become shows; cards use the correct hierarchy and resume progress.")
   }
 }

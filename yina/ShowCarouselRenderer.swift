@@ -12,11 +12,10 @@ import simd
 /// Label masks and mipmaps are made on content changes, never on display ticks.
 final class ShowCarouselRenderer {
   static let surfaceFormat = MTLPixelFormat.rgba16Float
-  // Initial launch and later reopens share one Welcome surface. Initialize
-  // on a worker so library compilation can overlap the app launch events.
+  // Xcode compiles the shaders into the app. Create device-specific
+  // pipelines off main once and reuse them across Welcome windows.
   static let welcome: ShowCarouselRenderer? = {
-    guard let source = Bundle.main.url(forResource: "ShowCarousel", withExtension: "metal") else { return nil }
-    do { return try ShowCarouselRenderer(source: source) }
+    do { return try ShowCarouselRenderer() }
     catch {
       NSLog("Welcome Metal pipeline: %@", error.localizedDescription)
       return nil
@@ -91,13 +90,14 @@ final class ShowCarouselRenderer {
       (sourceHDR ? hdr : sdr) ? 203 / 100 : 1
     }
 
-    /// Only the clicked picture needs to leave Metal. Match the units of
-    /// the film underneath it without changing the source cache.
-    func cover(_ image: CGImage) -> CGImage {
+    /// Match the player on the native launch surface and the playback cover.
+    /// A picture already processed by Metal needs only the white point.
+    func cover(_ image: CGImage, midtones: Int = 0) -> CGImage {
       let sourceHDR = image.colorSpace?.isHDR() == true || image.contentHeadroom > 1 ||
         image.bitmapInfo.contains(.floatComponents)
       let scale = scale(forHDR: sourceHDR)
-      guard scale != 1, let space = CGColorSpace(name: CGColorSpace.extendedLinearSRGB) else { return image }
+      guard scale != 1 || midtones > 0,
+            let space = CGColorSpace(name: CGColorSpace.extendedLinearSRGB) else { return image }
       let format = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue)
         .union([.floatComponents, .byteOrder32Little])
       guard let bitmap = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 32,
@@ -106,8 +106,21 @@ final class ShowCarouselRenderer {
       bitmap.setEDRTargetHeadroom(0)
       bitmap.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
       let pixels = data.assumingMemoryBound(to: SIMD4<Float>.self)
-      let rgb = SIMD4(scale, scale, scale, 1)
-      for index in 0..<(image.width * image.height) { pixels[index] *= rgb }
+      let knee: Float = sourceHDR ? 600 : 203
+      let lift = 0.015 * Float(min(100, midtones))
+      for index in 0..<(image.width * image.height) {
+        var gain = scale
+        if lift > 0 {
+          // Same linear-light shoulder as cardMidtones in ShowCarousel.metal.
+          let p = pixels[index]
+          let peak = max(p.x, p.y, p.z) * 203
+          if peak > 0 && peak < knee {
+            let room = 1 - peak / knee
+            gain *= 1 + lift * peak / (peak + 0.5) * room * room
+          }
+        }
+        pixels[index] *= SIMD4(gain, gain, gain, 1)
+      }
       guard let result = bitmap.makeImage() else { return image }
       return CGImageCreateCopyWithContentHeadroom(scale * max(1, image.contentHeadroom), result) ?? result
     }
@@ -117,6 +130,31 @@ final class ShowCarouselRenderer {
     let texture: MTLTexture
     let episodeWidth: Float
     let subtitleTop: Float
+  }
+
+  struct LabelMask {
+    let bitmap: CGContext
+    let episodeWidth: Float
+    let subtitleTop: Float
+
+    func overlay(inset: CGFloat) -> CGImage? {
+      guard let mask = bitmap.makeImage(),
+            let text = CGContext(data: nil, width: bitmap.width / 2, height: bitmap.height / 2,
+                                 bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+      let bounds = CGRect(x: 0, y: 0, width: text.width, height: text.height)
+      if episodeWidth > 0 {
+        let w = CGFloat(episodeWidth) * 2
+        let pill = CGRect(x: bounds.width - 2 * min(16, inset) - w, y: bounds.height - 64, width: w, height: 36)
+        text.addPath(CGPath(roundedRect: pill, cornerWidth: 18, cornerHeight: 18, transform: nil))
+        text.setFillColor(gray: 0.06, alpha: 0.55)
+        text.fillPath()
+      }
+      text.clip(to: bounds, mask: mask)
+      text.setFillColor(gray: 1, alpha: 1)
+      text.fill(bounds)
+      return text.makeImage()
+    }
   }
 
   // Raw values match the branches in developingLight.
@@ -219,9 +257,17 @@ final class ShowCarouselRenderer {
   private let foliagePipeline: MTLRenderPipelineState
   private var foliage: [MTLTexture] = []
 
-  init?(source: URL, pixelFormat: MTLPixelFormat = ShowCarouselRenderer.surfaceFormat) throws {
+  init?(source: URL? = nil, pixelFormat: MTLPixelFormat = ShowCarouselRenderer.surfaceFormat) throws {
     guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
-    let library = try device.makeLibrary(source: String(contentsOf: source, encoding: .utf8), options: nil)
+    let library: MTLLibrary
+    if let source {
+      // Standalone rendering fixtures can use the built library or a source file.
+      library = source.pathExtension == "metallib"
+        ? try device.makeLibrary(URL: source)
+        : try device.makeLibrary(source: String(contentsOf: source, encoding: .utf8), options: nil)
+    } else {
+      library = try device.makeDefaultLibrary(bundle: .main)
+    }
     self.library = library
     let descriptor = MTLRenderPipelineDescriptor()
     descriptor.vertexFunction = library.makeFunction(name: "carouselVertex")
@@ -386,6 +432,17 @@ final class ShowCarouselRenderer {
 
   /// Only text is rasterized. Metal builds the play prism inside its glass shell.
   @MainActor func labels(for show: ShowFolder, metrics: ShowFolderCardMetrics) -> Labels? {
+    guard let mask = Self.labelMask(for: show, metrics: metrics, lettering: lettering) else { return nil }
+    return labels(from: mask)
+  }
+
+  func labels(from mask: LabelMask) -> Labels? {
+    guard let texture = Self.upload(mask.bitmap, queue: queue) else { return nil }
+    return Labels(texture: texture, episodeWidth: mask.episodeWidth, subtitleTop: mask.subtitleTop)
+  }
+
+  @MainActor static func labelMask(for show: ShowFolder, metrics: ShowFolderCardMetrics,
+                                   lettering: Lettering = .headline) -> LabelMask? {
     let size = metrics.size
     // A 4x single-channel mask costs the same as the previous 2x RGBA
     // texture and preserves small counters when the card tilts on Retina.
@@ -468,9 +525,8 @@ final class ShowCarouselRenderer {
                               width: episodeWidth - 10, height: 14),
                    withAttributes: [.font: episodeFont, .foregroundColor: NSColor.white, .paragraphStyle: style])
     }
-    guard let texture = Self.upload(bitmap, queue: queue) else { return nil }
-    return Labels(texture: texture, episodeWidth: Float(episodeWidth),
-                  subtitleTop: hasSubtitle ? Float(size.height - 29) : 0)
+    return LabelMask(bitmap: bitmap, episodeWidth: Float(episodeWidth),
+                     subtitleTop: hasSubtitle ? Float(size.height - 29) : 0)
   }
 
   // Only nonzero defocus needs intermediate pixels. Each tile holds one

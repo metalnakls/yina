@@ -188,6 +188,8 @@ struct ShowFolder: Equatable {
 enum ShowFolderSnapshotStore {
   private static let key = "YINAWelcomeShelfSnapshotV1"
   private static let cardsKey = "YINAWelcomeShelfCardsV1"
+  private static let lock = NSLock()
+  static let limit = 20
 
   private struct Card: Codable {
     let isFolder: Bool
@@ -199,8 +201,11 @@ enum ShowFolderSnapshotStore {
     let position: Double
     let duration: Double
     let thumbnailCacheName: String
+    // Older snapshots remain useful for classification, but cannot be
+    // shown on their own until reconciled with the local history archive.
+    let historyDate: Date?
 
-    init(_ show: ShowFolder) {
+    init(_ show: ShowFolder, historyDate: Date?) {
       isFolder = true
       folderURL = show.folderURL.absoluteString
       primaryTitle = show.primaryTitle
@@ -210,6 +215,7 @@ enum ShowFolderSnapshotStore {
       position = show.position
       duration = show.duration
       thumbnailCacheName = show.thumbnailCacheName
+      self.historyDate = historyDate
     }
 
     var show: ShowFolder? {
@@ -235,21 +241,73 @@ enum ShowFolderSnapshotStore {
     defaults.set(folderPaths.sorted(), forKey: key)
   }
 
-  static func loadCards(now: Date = Date(), defaults: UserDefaults = AppEnvironment.defaults) -> [ShowFolder] {
+  private static func read(_ defaults: UserDefaults) -> [Card] {
     guard let data = defaults.data(forKey: cardsKey),
           let cards = try? PropertyListDecoder().decode([Card].self, from: data) else { return [] }
-    return cards.compactMap(\.show).filter {
+    return cards
+  }
+
+  static func loadCards(now: Date = Date(), matching historyDate: Date? = nil,
+                        defaults: UserDefaults = AppEnvironment.defaults) -> [ShowFolder] {
+    read(defaults).compactMap { card in
+      historyDate == nil || historyDate == card.historyDate ? card.show : nil
+    }.filter {
       now.timeIntervalSince($0.lastPlayedAt) <= ShowFolder.inactivityInterval
     }
   }
 
-  static func save(_ shows: [ShowFolder], defaults: UserDefaults = AppEnvironment.defaults) {
+  static func save(_ shows: [ShowFolder], historyDate: Date? = nil, defaults: UserDefaults = AppEnvironment.defaults) {
+    lock.withLock { write(shows, historyDate: historyDate, defaults: defaults) }
+  }
+
+  private static func write(_ shows: [ShowFolder], historyDate: Date?, defaults: UserDefaults) {
     let shows = shows.filter { !$0.isMovie }
-    let cards = shows.map(Card.init)
+    let cards = shows.map { Card($0, historyDate: historyDate) }
     if let data = try? PropertyListEncoder().encode(cards) {
       defaults.set(data, forKey: cardsKey)
     }
     save(Set(shows.map(\.identityPath)), defaults: defaults)
+  }
+
+  static func historyDate(at url: URL) -> Date? {
+    (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+  }
+
+  // History writes and final playback checkpoints can arrive in either order.
+  // Preserve a newer position only for the same episode. Never add a folder
+  // that discovery hasn't classified or resurrect a removed history entry.
+  static func reconcile(_ recent: [ShowFolderHistoryItem], historyDate: Date?,
+                        dismissals: [String: Date], defaults: UserDefaults = AppEnvironment.defaults) {
+    lock.withLock {
+      let known = loadCards(defaults: defaults)
+      let items = recent.map { item -> ShowFolderHistoryItem in
+        guard let saved = known.first(where: { $0.resumeURL == item.url && $0.thumbnailCacheName == item.thumbnailCacheName })
+        else { return item }
+        return ShowFolderHistoryItem(url: item.url, lastPlayedAt: item.lastPlayedAt, position: saved.position,
+                                     duration: item.duration, thumbnailCacheName: item.thumbnailCacheName)
+      }
+      let shows = ShowFolder.restoredCards(known, history: items, dismissals: dismissals)
+      write(shows, historyDate: historyDate, defaults: defaults)
+    }
+  }
+
+  static func checkpoint(_ show: ShowFolder, defaults: UserDefaults = AppEnvironment.defaults) {
+    lock.withLock {
+      let cards = read(defaults)
+      var shows = cards.compactMap(\.show)
+      guard let index = shows.firstIndex(where: { $0.identityPath == show.identityPath }),
+            shows[index].lastPlayedAt <= show.lastPlayedAt else { return }
+      let previous = shows[index]
+      let same = previous.resumeURL == show.resumeURL && previous.thumbnailCacheName == show.thumbnailCacheName
+      // The play date is the history entry's timestamp, independent of the
+      // final position. Keeping it avoids an unnecessary second cache lookup.
+      let item = ShowFolderHistoryItem(url: show.resumeURL, lastPlayedAt: same ? previous.lastPlayedAt : show.lastPlayedAt,
+                                       position: show.position, duration: same ? previous.duration : show.duration,
+                                       thumbnailCacheName: show.thumbnailCacheName)
+      shows[index] = ShowFolder.episodeCard(folderURL: show.folderURL, latest: item)
+      // A different episode has to match the history writer before publication.
+      write(shows, historyDate: same ? cards.first?.historyDate : nil, defaults: defaults)
+    }
   }
 }
 

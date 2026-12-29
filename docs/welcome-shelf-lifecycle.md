@@ -22,7 +22,7 @@ Scroll with a mouse or trackpad, or use the arrow keys to change the selection. 
 
 The spring predicts one destination from release velocity and ignores the system momentum tail. A fast flick can coast up to six additional card positions before rounding. The window can grow during a swipe and shrinks to fit once the cards settle. Small rows keep their order, four shows share the front and back equally, and larger libraries follow a looping path. There are at most ten visible cards. Direction changes can interrupt a snap. Each card keeps a random offset for its return path. `ShowCarouselLayout.poses` varies the spacing, height, size and tilt only at the back. The offset drops to zero at the front and under Reduce Motion.
 
-The first batch comes into focus together over 340 ms from the first draw. A visible Welcome window quitting with cards pulls them out of focus together over 210 ms while shutdown work proceeds. Empty, hidden and reduced-motion windows skip this wait.
+Xcode builds `ShowCarousel.metal` into `default.metallib`. The shelf prepares the device pipelines on a worker when Welcome opens. A local picture can appear on the native button before Metal is ready. Both paths use the same projection and text mask. Keep the still until the matching drawable has a positive presentation time. Cache hits skip the 340 ms focus pull. A visible Welcome window quitting with cards pulls them out of focus together over 210 ms while shutdown work proceeds. Empty, hidden and reduced-motion windows skip this wait.
 
 Later arrivals and departures blur the whole card, including the lettering. Keep the last presented pose of each surviving identity. `ShowCardMove` interpolates the projected corners to the new layout, including changes in aspect ratio. Removed cards leave hit testing immediately. The final departing card keeps the surface visible until the empty prompt can fade in. A quick reversal reuses the same native button and texture.
 
@@ -52,7 +52,7 @@ AppKit sizes the window once during entry. Core Animation expands the video cont
 
 ## Episode resume
 
-On launch and reopen, the shelf uses saved folder identities and the newest matching entries in local playback history. Ignore standalone file entries in older snapshots. A dedicated history queue can publish the episode, target, progress and artwork key while the availability queue is blocked on a volume. The media worker resolves the selected Finder bookmark. Full validation handles moved files and newly discovered shows, then saves the shelf. Both passes reject obsolete generations.
+The shelf can display the compact local snapshot before decoding history when the archive modification date matches. The history writer updates the episode list. The last checkpoint updates the position. Filter expiry and dismissals before presentation. An early click reserves the selection until the history worker confirms its episode. Older snapshots wait for that worker. The media worker resolves the selected Finder bookmark. Availability checks handle moved files and newly discovered shows separately. Each pass rejects obsolete generations.
 
 Run `python3 other/tests/welcome-episode-resume-smoke.py` for first display, dismissal, selection and renamed media. Run `python3 other/tests/welcome-open-io-smoke.py` for rapid selections while media workers are blocked.
 

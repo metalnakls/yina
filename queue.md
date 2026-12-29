@@ -15,8 +15,6 @@
 ## Queue
 - 2026-12-29 — Coordinate local installs for yina 13. Keep the integrated libmpv from 2b49116b or its verified successor. Other threads install only for explicitly requested tests. · owner: metalnakls
 - 2026-12-29 — Show a current cached card with working input before Metal finishes. Preserve its pose until the first matching presentation. Measure launch and first hit separately. · owner: metalnakls
-- 2026-12-29 — Precompile the Welcome Metal library and measure the installed and compressed size change · owner: metalnakls
-- 2026-12-29 — Record a cold launch to the first visible interactive Welcome card and playback · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -149,7 +147,7 @@
 - 2026-12-29 — Preserve HDR in player screenshots and clipboard · owner: metalnakls
 - 2026-12-29 — Subtitle styles and Garamond availability · owner: metalnakls
 - 2026-12-29 — Restore cached Welcome pictures on launch and preserve the last watched frame on quit with source HDR and bounded work · owner: metalnakls
-- 2026-12-29 — Small fixes — Show the local finish time by default on the playback timeline. · Exclude only the disposable playback fixture from Time Machine and verify the parent remains included · owner: metalnakls
+- 2026-12-29 — Small fixes — Show the local finish time by default on the playback timeline. · Exclude only the disposable playback fixture from Time Machine and verify the parent remains included · Retire the finished playback fixture · owner: metalnakls
 - 2026-12-29 — Compare the merged Garamond in mpv and Core Text at 1× and 2× on SDR and HDR. Check sharpness and contrast on bright scenes before changing libass. · owner: metalnakls
 - 2026-12-29 — Check Dolby Vision reshaping in software screenshots · owner: metalnakls
 - 2026-12-29 — Match the player midtone control on Welcome cards without changing cached pixels · owner: metalnakls
@@ -176,3 +174,5 @@
 - 2026-12-29 — Show Welcome on a non-default launch with no open request · owner: metalnakls
 - 2026-12-29 — Let Auto HDR highlights move across Garamond over half a second without switching to gray. · owner: metalnakls
 - 2026-12-29 — Keep the native fullscreen title bar thick without a gray strip over the video · owner: metalnakls
+- 2026-12-29 — Precompile the Welcome Metal library and measure the installed and compressed size change · owner: metalnakls
+- 2026-12-29 — Record a cold launch to the first visible interactive Welcome card and playback · owner: metalnakls

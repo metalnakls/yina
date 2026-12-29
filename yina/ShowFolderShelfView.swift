@@ -14,6 +14,10 @@ final class ShowFolderCardView: NSButton {
   let backdrop = NSView()
   private let material = NSGlassEffectView()
   private let silhouette = CAShapeLayer()
+  private var mask: ShowCarouselRenderer.LabelMask?
+  private var still: CALayer?
+  private var stillPicture: CGImage?
+  fileprivate var hasStill: Bool { still != nil }
 
   // Match cardDistance in ShowCarousel.metal all the way to the rim.
   // The mask clips the blur. The glass itself supplies the translucency.
@@ -50,6 +54,68 @@ final class ShowFolderCardView: NSButton {
       m21: -CGFloat(y.x), m22: CGFloat(y.y), m23: 0, m24: -CGFloat(b.z),
       m31: 0, m32: 0, m33: 1, m34: 0,
       m41: 0, m42: 0, m43: 0, m44: 1)
+    if let still {
+      still.position = silhouette.position
+      still.transform = silhouette.transform
+      for overlay in still.sublayers ?? [] { overlay.opacity = pose.labelOpacity }
+    }
+  }
+
+  // A cached face uses the same button, projection, silhouette and text mask
+  // as the moving card. Only its backing changes at the first presentation.
+  fileprivate func placeStill() {
+    guard still == nil, let stillPicture, let layer = backdrop.layer else { return }
+    let face = CALayer()
+    face.actions = ["position": NSNull(), "transform": NSNull(), "zPosition": NSNull(), "opacity": NSNull()]
+    face.bounds = silhouette.bounds
+    face.contents = stillPicture
+    face.contentsGravity = .resizeAspectFill
+    face.preferredDynamicRange = .high
+    face.masksToBounds = true
+    let shade = CAGradientLayer()
+    shade.frame = face.bounds
+    shade.actions = ["opacity": NSNull()]
+    shade.colors = [NSColor.black.withAlphaComponent(0.48).cgColor, NSColor.clear.cgColor]
+    shade.startPoint = CGPoint(x: 0.5, y: 0)
+    shade.endPoint = CGPoint(x: 0.5, y: 0.5)
+    face.addSublayer(shade)
+    if mask == nil { mask = ShowCarouselRenderer.labelMask(for: show, metrics: metrics) }
+    let title = CALayer()
+    title.actions = ["opacity": NSNull()]
+    title.frame = face.bounds
+    title.contents = mask?.overlay(inset: metrics.inset)
+    title.shadowOpacity = 0.65
+    title.shadowRadius = 1
+    title.shadowOffset = CGSize(width: 0, height: -0.5)
+    face.addSublayer(title)
+    let rim = CAShapeLayer()
+    rim.frame = face.bounds
+    rim.path = silhouette.path
+    rim.fillColor = nil
+    rim.strokeColor = NSColor.white.withAlphaComponent(0.23).cgColor
+    rim.lineWidth = 1.65
+    rim.contentsScale = silhouette.contentsScale
+    face.addSublayer(rim)
+    layer.addSublayer(face)
+    still = face
+  }
+
+  fileprivate func retireStill() {
+    still?.removeFromSuperlayer()
+    still = nil
+    stillPicture = nil
+    mask = nil
+  }
+
+  fileprivate func retireStill(whenPresented drawable: CAMetalDrawable, image: ShowCarouselRenderer.Artwork?) {
+    guard let still, let image, image.texture === frameImage?.texture else { return }
+    drawable.addPresentedHandler { [weak self, weak still] frame in
+      guard frame.presentedTime > 0 else { return }
+      DispatchQueue.main.async {
+        guard let self, let still, still === self.still else { return }
+        self.retireStill()
+      }
+    }
   }
 
   private(set) var metrics = ShowFolderCardMetrics.standard
@@ -64,11 +130,12 @@ final class ShowFolderCardView: NSButton {
   private var frameImage: ShowCarouselRenderer.Artwork?
   private var previous: ShowCarouselRenderer.Artwork?
   private var picture = ShowCardPicture()
-  fileprivate var playbackPicture: CGImage? {
+  fileprivate func playbackPicture(_ white: ShowCarouselRenderer.VideoWhite) -> CGImage? {
     // Neutral cards can pass the original 960px image straight to the
     // player. Otherwise carry the corrections already applied to the face.
-    if picture == ShowCardPicture() { return source }
-    return frameImage?.picture() ?? source
+    if let stillPicture { return stillPicture }
+    if picture == ShowCardPicture() { return source.map { white.cover($0) } }
+    return (frameImage?.picture() ?? source).map { white.cover($0) }
   }
   private var uploading = false
   private var revealStart: Double?
@@ -124,12 +191,14 @@ final class ShowFolderCardView: NSButton {
     dismiss.representedObject = show.identityPath
     context.addItem(dismiss)
     menu = context
-    update(show, renderer: nil)
+    isBordered = false
+    title = ""
+    update(show)
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-  func update(_ next: ShowFolder, renderer: ShowCarouselRenderer?) {
+  func update(_ next: ShowFolder) {
     if next.resumeURL != show.resumeURL || next.thumbnailCacheName != show.thumbnailCacheName ||
         !next.matchesArtwork(show.artworkTime) {
       // Episodes from the same show often share an aspect. Keep it until
@@ -139,27 +208,39 @@ final class ShowFolderCardView: NSButton {
       exposureAge = 0
       exposureStopped = false
       source = nil
+      retireStill()
       frameImage = nil
       uploading = false
       previous = nil
       revealStart = nil
       restoringArtwork = false
     }
-    if labels == nil || next.primaryTitle != show.primaryTitle || next.secondaryTitle != show.secondaryTitle {
-      labels = renderer?.labels(for: next, metrics: metrics)
+    if next.primaryTitle != show.primaryTitle || next.secondaryTitle != show.secondaryTitle {
+      labels = nil
+      mask = nil
+      still?.removeFromSuperlayer()
+      still = nil
     }
     show = next
     progress = metrics.progressTip(for: next)
     setAccessibilityLabel(show.resumeActionLabel)
     setAccessibilityHelp(show.resumeActionHelp)
-    // A working native button also covers machines without a Metal device.
-    isBordered = labels == nil
-    title = labels == nil ? show.primaryTitle : ""
+  }
+
+  fileprivate func prepareLabels(_ renderer: ShowCarouselRenderer) {
+    guard labels == nil else { return }
+    if let mask {
+      labels = renderer.labels(from: mask)
+      self.mask = nil
+    } else {
+      labels = renderer.labels(for: show, metrics: metrics)
+    }
   }
 
   func load(_ image: CGImage, with renderer: ShowCarouselRenderer?, on worker: DispatchQueue) {
     let settings = ShowCardPicture.saved[show.thumbnailCacheName] ?? .configured
     guard source !== image || picture != settings || (renderer != nil && frameImage == nil && !uploading) else { return }
+    let fresh = source !== image || picture != settings
     source = image
     picture = settings
     exposureStopped = false
@@ -169,10 +250,25 @@ final class ShowFolderCardView: NSButton {
       metrics = next
       updateSilhouette()
       labels = nil
-      update(show, renderer: renderer)
+      mask = nil
+      update(show)
       frameImage = nil
       previous = nil
       revealStart = nil
+    }
+    if fresh, renderer == nil, let shelf {
+      let white = shelf.videoWhite
+      worker.async { [weak self] in
+        let adjusted = settings.applying(to: image)
+        let photo = white.cover(adjusted, midtones: settings.midtones ?? 0)
+        DispatchQueue.main.async {
+          guard let self, self.source === image, self.picture == settings, self.frameImage == nil,
+                let shelf = self.shelf else { return }
+          self.retireStill()
+          self.stillPicture = photo
+          shelf.requestFrame()
+        }
+      }
     }
     guard let renderer else { return }
     uploading = true
@@ -336,6 +432,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   private let worker = DispatchQueue(label: "YINAWelcomeMetal", qos: .userInitiated)
   private var renderer: ShowCarouselRenderer?
   private var link: CAMetalDisplayLink?
+  private var focusLink: CADisplayLink?
   private var preparing = false
   private var useNativeFallback = false
   private var presented = false
@@ -344,7 +441,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   private var backdropEnabled = true
   private var hdrEnabled = true
   private var toneMapping = false
-  private var videoWhite: ShowCarouselRenderer.VideoWhite {
+  fileprivate var videoWhite: ShowCarouselRenderer.VideoWhite {
     let edr = surface.wantsExtendedDynamicRangeContent
     return ShowCarouselRenderer.VideoWhite(hdr: edr, sdr: edr && toneMapping && !lowPower)
   }
@@ -407,11 +504,19 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   }
 
   func focusForPlayback(_ url: URL) -> (frame: CGRect, radius: CGFloat, picture: CGImage?)? {
-    guard let window, window.isVisible, !reduced, renderer != nil, !isHidden,
+    guard let window, window.isVisible, !reduced, !isHidden,
           let from = poses.first(where: { cards[$0.index].show.resumeURL == url }) else { return nil }
     let to = from.playbackTarget(in: bounds)
     fitWindow?(poses.reduce(to.frame.integral) { $0.union($1.frame.integral) })
     playback = (from, to, CACurrentMediaTime())
+    if renderer == nil {
+      // Hand off an immediate click on the native still on the same 160 ms
+      // clock. This short link exists only until Metal takes over or we land.
+      focusLink?.invalidate()
+      let focus = displayLink(target: self, selector: #selector(advanceNativeFocus(_:)))
+      focusLink = focus
+      focus.add(to: .main, forMode: .common)
+    }
     inside = false
     settledWork = nil
     requestFrame()
@@ -420,7 +525,16 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     let radius = CGFloat(to.metrics.radius * to.scale) * 0.69
     let card = cards[from.index]
     return (frame.insetBy(dx: 1.5, dy: 1.5).integral, max(0, radius - 1.5),
-            card.playbackPicture.map(videoWhite.cover))
+            card.playbackPicture(videoWhite))
+  }
+
+  @objc private func advanceNativeFocus(_ link: CADisplayLink) {
+    if presented, renderer == nil, let playback {
+      _ = scene(at: link.targetTimestamp)
+      if link.targetTimestamp < playback.start + ShowCardPose.focusDuration { return }
+    }
+    link.invalidate()
+    focusLink = nil
   }
 
   /// Merge only the latest discovery batch, after the gesture finishes.
@@ -528,8 +642,21 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     requestFrame()
   }
 
+  func prepareRenderer() {
+    guard renderer == nil, !preparing, !useNativeFallback else { return }
+    preparing = true
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      let renderer = ShowCarouselRenderer.welcome
+      DispatchQueue.main.async { self?.install(renderer) }
+    }
+  }
+
   func setPresented(_ visible: Bool) {
     presented = visible
+    if !visible || !hasContent || renderer != nil {
+      focusLink?.invalidate()
+      focusLink = nil
+    }
     // Switching apps or Spaces can cover the window for just one tick.
     // Leave the last drawable and its EDR mode in place until we resume.
     if !visible, !cards.isEmpty, let link {
@@ -584,13 +711,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       return
     }
     updateDynamicRange()
-    if renderer == nil && !preparing && !useNativeFallback {
-      preparing = true
-      worker.async { [weak self] in
-        let renderer = ShowCarouselRenderer.welcome
-        DispatchQueue.main.async { self?.install(renderer) }
-      }
-    }
+    prepareRenderer()
     if let renderer, link == nil {
       surface.device = renderer.device
       updateSurface()
@@ -609,7 +730,6 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     useNativeFallback = renderer == nil
     self.renderer = renderer
     for card in cards {
-      card.update(card.show, renderer: renderer)
       if let image = card.source { card.load(image, with: renderer, on: worker) }
     }
     setPresented(presented)
@@ -628,7 +748,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   }
 
   fileprivate func requestFrame() {
-    guard presented, hasContent, !preparing else { return }
+    guard presented, hasContent else { return }
     if renderer == nil {
       _ = scene(at: CACurrentMediaTime())
       return
@@ -652,6 +772,10 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       let headroom = Float(range)
       guard let buffer = renderer.encode(draws, size: bounds.size, into: drawable.texture,
                                          backdrop: backdropEnabled, headroom: headroom, videoWhite: videoWhite) else { return }
+      for draw in draws where cards.indices.contains(draw.pose.index) {
+        let card = cards[draw.pose.index]
+        if card.hasStill { card.retireStill(whenPresented: drawable, image: draw.image) }
+      }
       buffer.present(drawable)
       buffer.commit()
       let active = interacting || introStart != nil || quitStart != nil || abs(attention - (inside ? 1 : 0)) > 0.001 ||
@@ -701,7 +825,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     attention += ((inside ? 1 : 0) - attention) * response
     poses = ShowCarouselLayout.poses(count: cards.count, size: bounds.size, motion: motion,
                                     pointer: pointer, attention: attention,
-                                    time: drift.time, reduced: instantaneous,
+                                    time: drift.time, reduced: reduced || useNativeFallback,
                                     displacement: { cards[$0].spring.offset }, play: { cards[$0].play },
                                     rearOffset: { cards[$0].rearOffset },
                                     metrics: { cards[$0].metrics })
@@ -788,10 +912,18 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       let frame = pose.frame.integral
       if pose.alpha > 0.01 { extent = extent.union(frame) }
       if card.frame != frame { card.frame = frame }
-      if card.restoringArtwork, renderer != nil {
-        card.backdrop.isHidden = true
+      if renderer == nil || card.restoringArtwork {
+        card.placeStill()
+        card.backdrop.isHidden = !card.hasStill
+        if card.hasStill {
+          card.placeBackdrop(pose, in: frame)
+          card.backdrop.alphaValue = CGFloat(pose.alpha)
+        }
+        card.title = useNativeFallback && !card.hasStill ? card.show.primaryTitle : ""
+        card.isBordered = !card.title.isEmpty
         return nil
       }
+      if let renderer { card.prepareLabels(renderer) }
       let draw = card.draw(pose: pose, time: time, ambientTime: drift.time, elapsed: dt,
                            hovered: card === hover && pose.playVisibility > 0, reduced: instantaneous)
       // Keep native glass behind the moving material until the picture
@@ -799,11 +931,11 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       let covered = min(1, max(0, ((draw?.developing.z ?? 1) - 0.94) / 0.06))
       let distant = min(1, max(0, (pose.blur - 1.2) / 1.5))
       let materialAlpha = pose.alpha * (1 - covered * distant)
-      let blur = backdropEnabled && renderer != nil && materialAlpha > 0.01
+      let blur = card.hasStill || (backdropEnabled && materialAlpha > 0.01)
       if card.backdrop.isHidden == blur { card.backdrop.isHidden = !blur }
       if blur {
         card.placeBackdrop(pose, in: frame)
-        let opacity = CGFloat(materialAlpha)
+        let opacity = CGFloat(card.hasStill ? pose.alpha : materialAlpha)
         if card.backdrop.alphaValue != opacity { card.backdrop.alphaValue = opacity }
       }
       return draw
@@ -912,7 +1044,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       } else if changed, let pose = card.presentedPose, pose.alpha > 0.02 {
         card.move = ShowCardMove(from: pose)
       }
-      card.update(show, renderer: renderer)
+      card.update(show)
       return card
     }
     if firstBatch { introStart = 0 }
@@ -946,6 +1078,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
 
   func setThumbnail(_ artwork: ShowFolderCardArtwork, for show: ShowFolder) {
     guard let card = cards.first(where: { $0.show == show }) else { return }
+    if card.restoringArtwork, introStart == 0 { introStart = nil }
     let key = show.framingID
     if !artwork.isDark || ShowCardFraming.saved[key] == nil {
       ShowCardFraming.saved[key] = artwork.framing

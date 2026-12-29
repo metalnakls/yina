@@ -22,6 +22,10 @@ if [[ "$ROOT_PATH" == */Build/Products/*/yina.app ]]; then
     plutil -remove CFBundleIconFile "$plist"
   fi
   rm -f -- "$ROOT_PATH/Contents/Resources/AppIcon.icns"
+  # Xcode can leave the old resource in a reused build after moving it to Sources.
+  if [[ -s "$ROOT_PATH/Contents/Resources/default.metallib" ]]; then
+    rm -f -- "$ROOT_PATH/Contents/Resources/ShowCarousel.metal"
+  fi
 fi
 
 modernize_macho() {

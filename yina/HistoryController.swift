@@ -96,6 +96,7 @@ class HistoryController: NSObject {
         do {
           let data = try PlaybackHistory.encodeArchive(snapshot)
           try data.write(to: plistURL, options: [.atomic])
+          ShowFolderSnapshotStore.historySaved(snapshot, at: plistURL)
           log("Saved \(snapshot.count) playback history entries")
         } catch {
           log("Failed to save playback history to file \(plistURL.path): \(error)", level: .error)
@@ -173,6 +174,7 @@ class HistoryController: NSObject {
     }
     ShowCardPicture.saved.clear()
     ShowCardFraming.saved.clear()
+    ShowFolderSnapshotStore.clearCards()
     WelcomeMovieDiscovery.forgetPlayback()
     NotificationCenter.default.post(Notification(name: .yinaHistoryUpdated))
     requestSave()

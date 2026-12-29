@@ -16,9 +16,26 @@ private final class WelcomeWindow: CommonWindow {
   override func performClose(_ sender: Any?) { close() }
 }
 
+extension ShowFolderSnapshotStore {
+  // The same serial writer owns the archive and its compact launch index.
+  // Never resolve a bookmark or read watch-later files on this path.
+  static func historySaved(_ history: [PlaybackHistory], at url: URL) {
+    let recent = history.prefix(limit).compactMap { entry -> ShowFolderHistoryItem? in
+      guard entry.url.isFileURL, Utility.playableFileExt.contains(entry.url.pathExtension.lowercased()) else { return nil }
+      return ShowFolderHistoryItem(url: entry.url, lastPlayedAt: entry.addedDate, position: 0,
+                                   duration: entry.duration.second, thumbnailCacheName: entry.mpvMd5)
+    }
+    reconcile(recent, historyDate: historyDate(at: url), dismissals: ShowFolderDismissalStore.dismissedAtByFolder())
+  }
+
+  static func clearCards() {
+    save([ShowFolder]())
+  }
+}
+
 class InitialWindowController: NSWindowController {
 
-  private static let maximumShowFolderCount = 20
+  private static let maximumShowFolderCount = ShowFolderSnapshotStore.limit
 
   // No playback engine is needed while browsing. Reuse the same reservation
   // for rapid clicks until this presentation of Welcome closes.
@@ -41,7 +58,7 @@ class InitialWindowController: NSWindowController {
   private let observedPrefKeys: [Preference.Key] = [.themeMaterial, .recordPlaybackHistory]
   private let historyQueue = DispatchQueue(label: "YINAWelcomeHistory", qos: .userInitiated)
   private let availabilityQueue = DispatchQueue(label: "YINAInitialWindowAvailability", qos: .utility)
-  private let artworkQueue = DispatchQueue(label: "YINAInitialWindowArtwork", qos: .utility)
+  private let artworkQueue = DispatchQueue(label: "YINAInitialWindowArtwork", qos: .userInitiated)
   private let mediaOpenQueue: OperationQueue = {
     let queue = OperationQueue()
     queue.name = "YINAWelcomeMediaOpen"
@@ -149,6 +166,7 @@ class InitialWindowController: NSWindowController {
     // A reused window must not expose its previous episode before history loads.
     isShowingWelcome = true
     emptyState.isHidden = true
+    showFolderShelf.prepareRenderer()
     centerWelcomeComposition()
     super.showWindow(sender)
     reloadData()
@@ -291,9 +309,26 @@ class InitialWindowController: NSWindowController {
 
   private func reloadShowFolders(cachedCards: [ShowFolder]) {
     let generation = coordinator.currentGeneration
+    let firstBatch = showFolders.isEmpty && !cachedCards.isEmpty && Preference.bool(for: .recordPlaybackHistory)
     historyQueue.async { [weak self] in
       guard let self else { return }
       let now = Date()
+      let archive = ShowFolderSnapshotStore.historyDate(at: Utility.playbackHistoryURL)
+      let dismissals = ShowFolderDismissalStore.dismissedAtByFolder()
+      if firstBatch, let archive {
+        let current = ShowFolderSnapshotStore.loadCards(now: now, matching: archive).filter {
+          $0.lastPlayedAt > (dismissals[$0.identityPath] ?? .distantPast)
+        }
+        if !current.isEmpty {
+          DispatchQueue.main.async { [weak self] in
+            guard let self, self.coordinator.isCurrent(generation), self.isShowingWelcome,
+                  Preference.bool(for: .recordPlaybackHistory) else { return }
+            // Keep the generation pending. A click is reserved immediately
+            // and resolved against the latest episode by publishShelf.
+            self.displayShowFolders(self.combinedCards(shows: current, movies: self.showFolders.filter(\.isMovie)))
+          }
+        }
+      }
       let cutoffDate = now.addingTimeInterval(-ShowFolder.inactivityInterval)
       let history: [PlaybackHistory] = HistoryController.shared.$history.withLock { entries in
         entries.lazy.filter { $0.addedDate >= cutoffDate }
@@ -301,7 +336,6 @@ class InitialWindowController: NSWindowController {
       }
       let lastURL = Preference.url(for: .iinaLastPlayedFilePath)
       let lastPosition = Preference.double(for: .iinaLastPlayedFilePosition)
-      let dismissals = ShowFolderDismissalStore.dismissedAtByFolder()
       let cachedFolderPaths = ShowFolderSnapshotStore.load()
       let items: @Sendable (Bool) -> [ShowFolderHistoryItem] = { resolving in
         history.compactMap { entry in
@@ -330,7 +364,7 @@ class InitialWindowController: NSWindowController {
           guard let self, self.coordinator.isCurrent(generation) else { return }
           for (key, frame) in hints where ShowCardFraming.saved[key] == nil { ShowCardFraming.saved[key] = frame }
           self.episodeHistory = entries
-          self.publishShelf(early, generation: generation, validated: false)
+          self.publishShelf(early, generation: generation, validated: false, historyDate: archive)
         }
       }
       self.availabilityQueue.async { [weak self] in
@@ -368,16 +402,20 @@ class InitialWindowController: NSWindowController {
         DispatchQueue.main.async { [weak self] in
           guard let self, self.coordinator.isCurrent(generation) else { return }
           self.episodeHistory = entries
-          self.publishShelf(cards, generation: generation, validated: true)
+          self.publishShelf(cards, generation: generation, validated: true, historyDate: archive)
         }
       }
     }
   }
 
-  private func publishShelf(_ cards: [ShowFolder], generation: Int, validated: Bool) {
+  private func publishShelf(_ cards: [ShowFolder], generation: Int, validated: Bool, historyDate: Date? = nil) {
     let combined = combinedCards(shows: cards, movies: showFolders.filter(\.isMovie))
     if combined != showFolders || showFolderGeneration != generation { displayShowFolders(combined) }
-    if validated { ShowFolderSnapshotStore.save(cards) }
+    // A user can start playback before the source drive responds. Keep the
+    // local index current even when that cancels the later availability pass.
+    if validated || (!cards.isEmpty && Set(cards.map(\.identityPath)) == ShowFolderSnapshotStore.load()) {
+      ShowFolderSnapshotStore.save(cards, historyDate: historyDate)
+    }
     self.showFolderGeneration = generation
     if let identity = self.pendingShowFolderResume {
       self.pendingShowFolderResume = nil
@@ -792,6 +830,7 @@ final class WelcomeArtworkRequest: NSObject, FFmpegControllerDelegate {
     let item = ShowFolderHistoryItem(url: url, lastPlayedAt: Date(), position: position,
                                      duration: duration ?? 0, thumbnailCacheName: key)
     let show = ShowFolder.episodeCard(folderURL: url.deletingLastPathComponent(), latest: item)
+    ShowFolderSnapshotStore.checkpoint(show)
     let name = show.artworkCacheName
     if let previous = closing[name] {
       guard !previous.show.matchesArtwork(position) else { return }

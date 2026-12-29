@@ -39,6 +39,11 @@ final class CardMemory {
 }
 enum ShowCardFraming { static let saved = CardMemory() }
 enum ShowCardPicture { static let saved = CardMemory() }
+enum ShowFolderSnapshotStore {
+  static var episodes: [String] = []
+  static func historySaved(_ entries: [PlaybackHistory], at url: URL) { episodes = entries.map(\.mpvMd5) }
+  static func clearCards() { episodes = [] }
+}
 enum Logger {
   enum Sub {}
   enum Level { case debug, error, verbose }
@@ -59,10 +64,12 @@ extension Notification.Name {
     let url = Utility.playbackHistoryURL
     defer { try? FileManager.default.removeItem(at: url) }
     let controller = HistoryController(plistFileURL: url)
+    ShowFolderSnapshotStore.episodes = ["old"]
     controller.history = [PlaybackHistory(url: url, duration: 0, title: nil, mpvMd5: "old")]
     controller.add(URL(fileURLWithPath: "/fixture/queued.mp4"), duration: 1, title: nil, false)
     precondition(Utility.entered.wait(timeout: .now() + 30) == .success)
     controller.removeAll()
+    precondition(ShowFolderSnapshotStore.episodes.isEmpty)
     precondition(ShowCardFraming.saved.cleared && ShowCardPicture.saved.cleared)
     precondition(controller.history.isEmpty, "clear updates in-memory history")
     Utility.proceed.signal()
@@ -78,6 +85,7 @@ extension Notification.Name {
     controller.add(URL(fileURLWithPath: "/fixture/new.mp4"), duration: 1, title: nil, false)
     drain()
     precondition(controller.history.map(\.mpvMd5) == ["new.mp4"])
+    precondition(ShowFolderSnapshotStore.episodes == ["new.mp4"])
     let reopened = HistoryController(plistFileURL: url)
     precondition(reopened.history.map(\.mpvMd5) == ["new.mp4"], "later save does not resurrect cleared history")
     controller.history = (0..<5_000).map { PlaybackHistory(url: url, duration: 0, title: nil, mpvMd5: "entry-\($0)") }
