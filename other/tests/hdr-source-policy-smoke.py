@@ -71,10 +71,13 @@ for (gamma, primaries) in [("pq", "bt.2020"), ("pq", "bt.709"),
   // Simulate a previous SDR-to-EDR source, then switch to native HDR.
   probe.player.mpv!.options = ["inverse": "yes", "peak": "1600", "algorithm": "reinhard"]
   probe.setToneMappingForHDR(passthrough: true)
-  precondition(probe.player.mpv!.options == ["inverse": "no", "peak": "default", "algorithm": "default"])
+  let nativePQ = ["inverse": "no", "peak": "auto", "algorithm": "clip"]
+  precondition(probe.player.mpv!.options == (gamma == "pq" ? nativePQ :
+    ["inverse": "no", "peak": "default", "algorithm": "default"]))
   probe.lowPowerMode = true
   probe.setToneMappingForHDR(passthrough: true)
-  precondition(probe.player.mpv!.options == ["inverse": "no", "peak": "auto", "algorithm": "auto"])
+  precondition(probe.player.mpv!.options == (gamma == "pq" ? nativePQ :
+    ["inverse": "no", "peak": "auto", "algorithm": "auto"]))
   probe.applyTransfer()
   precondition(probe.player.mpv!.options["transfer"] == gamma, "Metal needs an explicit source PQ/HLG transfer")
 }
@@ -109,6 +112,6 @@ with tempfile.TemporaryDirectory(prefix="yina-hdr-policy-") as directory:
     swift = root / "main.swift"
     binary = root / "probe"
     swift.write_text(classification + harness)
-    subprocess.run(["xcrun", "swiftc", "-module-cache-path", str(root / "modules"),
+    subprocess.run(["xcrun", "swiftc", "-D", "IINA_ENABLE_METAL_RENDERER", "-module-cache-path", str(root / "modules"),
                     str(swift), "-o", str(binary)], check=True)
     subprocess.run([str(binary)], check=True)

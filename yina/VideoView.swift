@@ -664,8 +664,16 @@ extension VideoView {
   private func setToneMappingForHDR(passthrough: Bool) {
     guard player.mpv != nil else { return }
     setRenderFlag(MPVOption.GPURendererOptions.inverseToneMapping, false)
-    // Native HDR uses source metadata. Do not remap it to an inferred display
-    // peak here and then have ColorSync map that output to the display again.
+    // Native PQ has the full 0–10,000 nit output range. With an automatic
+    // target, "clip" passes those codes through without libplacebo stretching
+    // the mastering black point down to zero. ColorSync maps to the display.
+#if IINA_ENABLE_METAL_RENDERER
+    if passthrough && edrSourceMetadata[MPVProperty.videoParamsGamma] == "pq" {
+      setRenderString(MPVOption.GPURendererOptions.targetPeak, "auto")
+      setRenderString(MPVOption.GPURendererOptions.toneMapping, "clip")
+      return
+    }
+#endif
     if lowPowerMode {
       setRenderString(MPVOption.GPURendererOptions.targetPeak, "auto")
       setRenderString(MPVOption.GPURendererOptions.toneMapping, "auto")
