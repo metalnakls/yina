@@ -10,6 +10,7 @@
 - 2026-12-29 — Check SDR expansion with Reinhard. The renderer held SDR white at 203 nits despite a 1600 nit target. Compare an inverse-capable curve before changing defaults. · owner: metalnakls
 - 2026-12-29 — Compare native PQ precision and bandwidth on RGB10A2 and BGRA10_XR. Check dark ramps and display compatibility. · owner: metalnakls
 - 2026-12-29 — Trace FFmpeg's duplicate Dolby Vision RPU warning when precise seeks skip frames. A full decode reached the same picture without the warning. · owner: metalnakls
+- 2026-12-29 — Show a current cached card with working input before Metal finishes. Preserve its pose until the first matching presentation. Measure launch and first hit separately. · owner: metalnakls
 
 
 ## Queue
@@ -162,3 +163,5 @@
 - 2026-12-29 — Keep Garamond at 0.42 blur. Compare adaptive contrast on bright scenes in motion. · owner: metalnakls
 - 2026-12-29 — Exercise HDR screenshots and midtone response in Metal · owner: metalnakls
 - 2026-12-29 — Investigate dark HDR and Dolby Vision playback · owner: metalnakls
+- 2026-12-29 — Compare chroma filters on native 4K Dolby Vision frames · owner: metalnakls
+- 2026-12-29 — Identify the fastest path to interactive cached Welcome cards · owner: metalnakls

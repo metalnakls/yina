@@ -28,9 +28,10 @@ On macOS 27.4 with the existing configuration the following happened.
 The last test passed each decoded pixel buffer directly into
 `CMSampleBufferCreateReadyWithImageBuffer` at a paused timebase.
 The offscreen renderer returned no displayed buffer for comparison.
-Internal copies and panel output remain unknown. The interactive
-comparison's Apple view used the matching MP4 frames from AVAssetReader.
-Neither check measures energy or tests continuous playback.
+The visible Apple view used the matching MP4 frames from AVAssetReader.
+On both observed selections its renderer reported active rendering and
+returned a displayed pixel buffer. The checks did not establish whether
+macOS copied pixels internally or how much power continuous playback uses.
 
 ### What would ship well
 
