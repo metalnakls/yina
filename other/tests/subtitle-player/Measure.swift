@@ -1,0 +1,176 @@
+import AppKit
+import Metal
+import QuartzCore
+
+// Only enabled by --measure. The interactive path has no GPU completion
+// handler, image capture, frame counter or polling timer.
+final class FrameProbe {
+  var sawText = false
+  private var frame = 0
+  private let warmup = 48, block = 144
+  private let order = [false,true,true,false,true,false,false,true]
+  private var count: Int { order.count * block }
+  private var recorded: [(Bool,Double)] = []
+  private var failed = ""
+  private var began = 0.0, cpu = 0.0, elapsed = 0.0, consumed = 0.0
+  private var previousDrops: [String:Int64] = [:]
+  private var drops: [String:Int64] = [:]
+  private var previousCPU = 0.0
+  private var sampledCPU = [false:0.0,true:0.0]
+  private var enabled = true
+  private var snapshot: String?
+  private var captured = 0
+  private var total = 0
+  private var lastFormat: MTLPixelFormat?
+  private var draws = 0
+
+  // The VO counter is local to each loop. Count only observed increments
+  // and start a new baseline at each reset.
+  func counter(_ key:String, _ value:Int64) {
+    if let last = previousDrops[key], began > 0, recorded.count < count {
+      drops[key,default:0] += value >= last ? value-last : value
+    }
+    previousDrops[key] = value
+  }
+
+  private func usage() -> Double {
+    var r = rusage()
+    getrusage(RUSAGE_SELF,&r)
+    return Double(r.ru_utime.tv_sec+r.ru_stime.tv_sec) +
+           Double(r.ru_utime.tv_usec+r.ru_stime.tv_usec)/1e6
+  }
+
+  func beginFrame(_ light:Light) {
+    sawText = false
+    guard enabled, frame < warmup + count else { return }
+    let phase = frame-warmup
+    let adapt = phase < 0 ? frame >= warmup/2 : order[phase / block]
+    if adapt != light.adaptive { light.adaptive = adapt }
+  }
+
+  func present(_ cmd:MTLCommandBuffer, _ target:MTLTexture, adapted:Bool) {
+    if let path = snapshot {
+      snapshot = nil
+      capture(cmd,target,path:path)
+      return
+    }
+    guard enabled else { return }
+    total += 1
+    lastFormat = target.pixelFormat
+    guard sawText, frame < warmup+count else {return}
+    if adapted { draws += 1 }
+    let index = frame-warmup
+    frame += 1
+    if index < 0 { return }
+    if index == 0 {
+      DispatchQueue.main.async {
+        self.began=CACurrentMediaTime()
+        self.cpu=self.usage()
+        self.previousCPU=self.cpu
+      }
+    }
+    let expected = order[index / block]
+    cmd.addCompletedHandler { cb in
+      let span = (cb.gpuEndTime - cb.gpuStartTime)*1000
+      DispatchQueue.main.async {
+        if cb.status != .completed || !(span>0) || expected != adapted {
+          self.failed="Missing expected GPU work on frame \(index) (adapted \(adapted), duration \(span), \(String(describing:cb.error)))"
+          return
+        }
+        self.recorded.append((adapted,span))
+        if self.recorded.count % self.block == 0 {
+          let next = self.usage()
+          self.sampledCPU[adapted,default:0] += next-self.previousCPU
+          self.previousCPU = next
+        }
+        if self.recorded.count == self.count {
+          self.elapsed = CACurrentMediaTime()-self.began
+          self.consumed = self.usage()-self.cpu
+        }
+      }
+    }
+  }
+
+  // These two snapshots are taken only after timing has ended.
+  private func capture(_ cmd:MTLCommandBuffer,_ tex:MTLTexture,path:String) {
+    let width = tex.width, height = tex.height
+    let pq = tex.pixelFormat == .bgra10_xr
+    let stride = (width*(pq ? 8:4) + 255) & ~255
+    let buffer = tex.device.makeBuffer(length:stride*height, options:.storageModeShared)!
+    let blit = cmd.makeBlitCommandEncoder()!
+    blit.copy(from:tex,sourceSlice:0,sourceLevel:0,sourceOrigin:MTLOrigin(x:0,y:0,z:0),
+              sourceSize:MTLSize(width:width,height:height,depth:1),to:buffer,destinationOffset:0,
+              destinationBytesPerRow:stride,destinationBytesPerImage:stride*height)
+    blit.endEncoding()
+    cmd.addCompletedHandler { cb in
+      guard cb.status == .completed else {return}
+      var table = [UInt8](repeating:0,count:1024)
+      for code in 0..<1024 {
+        let value = max(0,(Double(code)-384)/510)
+        let n = pow(value,32/2523)
+        let light = 1e4*pow(max(0,(4096*n-3424)/(77216-76544*n)),16384/2610)
+        table[code] = UInt8(clamping:Int(255*pow(1.158*light/(light+85),1/2.2)))
+      }
+      let c = CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:width*4,
+                        space:CGColorSpace(name:CGColorSpace.sRGB)!,
+                        bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
+      for y in 0..<height {
+        let dest = c.data!.advanced(by:y*width*4).assumingMemoryBound(to:UInt8.self)
+        let line = buffer.contents().advanced(by:y*stride)
+        for x in 0..<width {
+          for k in 0..<3 {
+            let i = x*4+2-k
+            dest[4*x+k] = pq ? table[Int(line.assumingMemoryBound(to:UInt16.self)[i] >> 6)] :
+                               line.assumingMemoryBound(to:UInt8.self)[i]
+          }
+          dest[4*x+3] = 255
+        }
+      }
+      let file = URL(fileURLWithPath:path)
+      let out = CGImageDestinationCreateWithURL(file as CFURL,"public.png" as CFString,1,nil)!
+      CGImageDestinationAddImage(out,c.makeImage()!,nil)
+      if CGImageDestinationFinalize(out) { DispatchQueue.main.async { self.captured += 1 } }
+    }
+  }
+
+  @MainActor func measure(_ player:Playback, folder:URL) throws {
+    func advance(_ seconds:Double) { RunLoop.main.run(until:Date(timeIntervalSinceNow:seconds)) }
+    let deadline = Date(timeIntervalSinceNow:75)
+    player.report = { self.failed=$0 }
+    player.play()
+    while recorded.count < count && failed.isEmpty && Date() < deadline {
+      advance(0.04)
+    }
+    player.drawQueue.sync {
+      self.enabled = false
+      print("Presented \(self.total), text \(self.frame), adaptive \(self.draws), format \(String(describing:self.lastFormat?.rawValue))")
+    }
+    print("Decoder \(player.string("hwdec-current")) gamma \(player.string("video-params/gamma")) sid \(player.string("sid")) \(player.string("sub-text"))")
+    guard failed.isEmpty, recorded.count == count, lastFormat == .bgra10_xr else {
+      throw PreviewError("Measurement failed after \(recorded.count) samples. \(failed)")
+    }
+    var means = [Double]()
+    for adapt in [false,true] {
+      let values = recorded.filter { $0.0==adapt }.map { $0.1 }.sorted()
+      let avg = values.reduce(0,+)/Double(values.count)
+      means.append(avg)
+      print(adapt ? "Adaptive" : "Original", values.count,
+            String(format:"frames GPU mean %.4f ms median %.4f ms p95 %.4f ms, process CPU %.4f s",avg,
+                   values[values.count/2],values[95*values.count/100],sampledCPU[adapt] ?? 0))
+    }
+    print("Drop counters", previousDrops.keys.sorted().map { "\($0) +\(drops[$0,default:0])" })
+    print(String(format:"Delta %+.4f ms. %.2f s (%.2f s CPU).",means[1]-means[0],elapsed,consumed))
+    player.command("set","pause","yes")
+    player.command("seek","1.83","absolute+exact")
+    advance(0.35)
+    player.drawQueue.sync { player.layer.framebufferOnly = false }
+    for (i,label) in ["Original","Adaptive"].enumerated() {
+      player.setAdaptive(i==1)
+      advance(0.08)
+      player.drawQueue.sync { self.snapshot = folder.appendingPathComponent(label+".png").path }
+      player.setAdaptive(i==1)
+      for _ in 0..<120 where captured <= i { advance(0.02) }
+      if captured <= i { throw PreviewError("Failed to read the paused \(label) frame.") }
+    }
+  }
+}

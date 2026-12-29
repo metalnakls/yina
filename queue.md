@@ -18,7 +18,7 @@
 - 2026-12-29 — Coordinate local installs for yina 13. Use isolated libmpv from bc21041a for the next build to keep SDR black at zero at full lift. Other threads install only for explicitly requested tests. · owner: metalnakls
 - 2026-12-29 — Match Dolby Vision and SDR card pictures to the first playback frame · owner: metalnakls
 - 2026-12-29 — Add two exclusive scene-aware Midtones modes with protected highlights. Controls and engine ready. Verify the coordinated signed installation. · owner: metalnakls
-- 2026-12-29 — Build a native adaptive subtitle prototype and measure continuous playback against the original Garamond. · owner: metalnakls
+- 2026-12-29 — Build a native adaptive subtitle prototype and measure continuous playback against the original Garamond. Renderer working. Refine light falloff and count drops across loops. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
