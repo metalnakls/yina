@@ -1076,18 +1076,20 @@ index 85fa77757..ac378ab54 100644
 +void ao_report_device_drain(struct ao *ao);
 +
 diff --git a/common/global.h b/common/global.h
-index 6cdbea552..1659c539b 100644
+index 6cdbea552..9ad12ea14 100644
 --- a/common/global.h
 +++ b/common/global.h
-@@ -14,0 +15,2 @@ struct mpv_global {
+@@ -14,0 +15,4 @@ struct mpv_global {
 +    // Reject a failed AVPlayer stream on this core until its PCM fallback opens.
 +    _Atomic int native_eac3_failed;
++    // Last successful libmpv GPU Next presentation on this player.
++    _Atomic int midtones_current;
 diff --git a/options/options.c b/options/options.c
-index a43241455..d3353c6cf 100644
+index a43241455..f8969a332 100644
 --- a/options/options.c
 +++ b/options/options.c
 @@ -1179,0 +1180 @@
-+        "midtones",
++        "midtones", "midtones-auto", "midtones-limit",
 diff --git a/player/audio.c b/player/audio.c
 index 553873b6e..46b26d147 100644
 --- a/player/audio.c
@@ -1097,10 +1099,24 @@ index 553873b6e..46b26d147 100644
 +        if (!ao_c->ao || (!ao_is_playing(ao_c->ao) ||
 +                          (opts->gapless_audio && !ao_reports_device_drain(ao_c->ao))))
 diff --git a/player/command.c b/player/command.c
-index 981fe47a4..f8cf4a740 100644
+index 981fe47a4..ea16cea35 100644
 --- a/player/command.c
 +++ b/player/command.c
-@@ -8559,0 +8560,9 @@ void mp_option_run_callback(struct MPContext *mpctx, struct mp_option_callback *
+@@ -52,0 +53 @@
++#include "common/global.h"
+@@ -764,0 +766,7 @@
++static int mp_property_midtones_current(void *ctx, struct m_property *prop,
++                                        int action, void *arg)
++{
++    MPContext *mpctx = ctx;
++    return m_property_int_ro(action, arg, atomic_load(&mpctx->global->midtones_current));
++}
++
+@@ -4788,0 +4797 @@
++    {"midtones-current", mp_property_midtones_current},
+@@ -4942,0 +4952 @@
++      "midtones-current",
+@@ -8559,0 +8570,9 @@ void mp_option_run_callback(struct MPContext *mpctx, struct mp_option_callback *
 +        double resume = MP_NOPTS_VALUE;
 +        if (co && strcmp(co->name, "audio-spdif") == 0 && mpctx->ao &&
 +            strcmp(ao_get_name(mpctx->ao), "avfoundation") == 0 &&
@@ -1110,7 +1126,7 @@ index 981fe47a4..f8cf4a740 100644
 +            resume = get_playback_time(mpctx);
 +            ao_reset(mpctx->ao);
 +        }
-@@ -8561,0 +8571,2 @@ void mp_option_run_callback(struct MPContext *mpctx, struct mp_option_callback *
+@@ -8561,0 +8581,2 @@ void mp_option_run_callback(struct MPContext *mpctx, struct mp_option_callback *
 +        if (resume != MP_NOPTS_VALUE)
 +            queue_seek(mpctx, MPSEEK_ABSOLUTE, resume, MPSEEK_EXACT, 0);
 diff --git a/include/mpv/render.h b/include/mpv/render.h
@@ -1245,17 +1261,23 @@ index b15f310..4ef0d19 100644
 -    headers = ['include/mpv/client.h', 'include/mpv/render.h',
 +    headers = ['include/mpv/render_mtl.h', 'include/mpv/client.h', 'include/mpv/render.h',
 diff --git a/video/out/gpu/video.c b/video/out/gpu/video.c
-index 6122e5142..59be9082a 100644
+index 6122e5142..588c85afc 100644
 --- a/video/out/gpu/video.c
 +++ b/video/out/gpu/video.c
-@@ -444,0 +445 @@
+@@ -364,0 +365 @@
++    .midtones_limit = 50,
+@@ -444,0 +446,3 @@
 +        {"midtones", OPT_INT(midtones), M_RANGE(0, 100)},
++        {"midtones-auto", OPT_INT(midtones_auto), M_RANGE(0, 2)},
++        {"midtones-limit", OPT_INT(midtones_limit), M_RANGE(0, 100)},
 diff --git a/video/out/gpu/video.h b/video/out/gpu/video.h
-index cb4bd16fc..019546714 100644
+index cb4bd16fc..4fa1c51d9 100644
 --- a/video/out/gpu/video.h
 +++ b/video/out/gpu/video.h
-@@ -138,0 +139 @@
+@@ -138,0 +139,3 @@
 +    int midtones;
++    int midtones_auto; // 0 manual, 1 automatic, 2 automatic with a ceiling
++    int midtones_limit;
 diff --git a/video/out/gpu_next/context.c b/video/out/gpu_next/context.c
 index 369921c..8c118b8 100644
 --- a/video/out/gpu_next/context.c
@@ -1396,10 +1418,10 @@ index 0000000..606dd55
 +#endif // HAVE_GL && PL_HAVE_OPENGL
 diff --git a/video/out/gpu_next/libmpv_gpu_next.c b/video/out/gpu_next/libmpv_gpu_next.c
 new file mode 100644
-index 0000000..c9d58bb
+index 0000000..73b8064
 --- /dev/null
 +++ b/video/out/gpu_next/libmpv_gpu_next.c
-@@ -0,0 +1,1044 @@
+@@ -0,0 +1,1213 @@
 +/*
 + * This file is part of mpv.
 + *
@@ -1417,7 +1439,10 @@ index 0000000..c9d58bb
 + * License along with mpv.  If not, see <https://www.gnu.org/licenses/>.
 + */
 +
++#include <math.h>
++#include <stdatomic.h>
 +#include <stdint.h>
++#include <stdlib.h>
 +#include <string.h>
 +
 +#include <libplacebo/options.h>
@@ -1429,6 +1454,9 @@ index 0000000..c9d58bb
 +
 +#include "config.h"
 +#include <libplacebo/config.h>
++#ifdef PL_HAVE_METAL
++#include <CoreVideo/CVPixelBuffer.h>
++#endif
 +#include "mpv_talloc.h"
 +#include "common/common.h"
 +#include "common/global.h"
@@ -1481,6 +1509,15 @@ index 0000000..c9d58bb
 +    struct ra_hwdec_mapper *mapper;
 +};
 +
++// Only presented frames advance adaptation. The result is independent of
++// redraw frequency and the user ceiling can change on a paused frame.
++struct midtone_meter {
++    uint64_t id;
++    double pts;
++    float amount, previous;
++    bool sampled, valid, pending_cut;
++};
++
 +struct priv {
 +    struct libmpv_gpu_next_context *ctx;
 +
@@ -1508,6 +1545,7 @@ index 0000000..c9d58bb
 +
 +    uint64_t last_id;
 +    double last_pts;
++    struct midtone_meter meter;
 +};
 +
 +static bool map_frame(pl_gpu gpu, pl_tex *tex,
@@ -1822,6 +1860,8 @@ index 0000000..c9d58bb
 +    pl_queue_reset(p->queue);
 +    p->last_id  = 0;
 +    p->last_pts = 0;
++    p->meter = (struct midtone_meter){0};
++    atomic_store(&p->ctx->global->midtones_current, 0);
 +}
 +
 +static void reconfig(struct render_backend *ctx, struct mp_image_params *params)
@@ -2078,6 +2118,153 @@ index 0000000..c9d58bb
 +    return p->ctx->fns->get_target_size(p->ctx, params, out_w, out_h);
 +}
 +
++// The input plane is a proxy for perceived brightness, not a replacement
++// for the renderer's color conversion. Meter the unadjusted picture before
++// overlays so neither the applied lift nor white subtitles feed back.
++static float sample_luma(const uint8_t *data, ptrdiff_t stride, int w, int h,
++                         struct mp_imgfmt_desc fmt, bool full)
++{
++    const int pad = fmt.comps[0].pad;
++    const int bits = fmt.bpp[0] - abs(pad);
++    if (!data || w < 1 || h < 1 || (fmt.bpp[0] != 8 && fmt.bpp[0] != 16) ||
++        bits < 8 || llabs(stride) < (int64_t) w * (fmt.bpp[0] / 8))
++        return -1;
++
++    const int black = full ? 0 : 16 << (bits - 8);
++    const float scale = 1.0f / (full ? (1 << bits) - 1 : 219 << (bits - 8));
++    int hist[128] = {0}, count = 0;
++    float sum = 0;
++    // Leave a margin and skip signal black (e.g. letterboxing). Keep actual
++    // shadow detail. The 85th percentile ignores isolated specular lights.
++    for (int y = 0; y < 24; y++) {
++        int row = (2 * y + 3) * h / 52;
++        const uint8_t *line = data + row * stride;
++        for (int x = 0; x < 40; x++) {
++            int col = (2 * x + 5) * w / 88;
++            int sample = line[col];
++            if (fmt.bpp[0] == 16) {
++                uint16_t word;
++                memcpy(&word, line + col * 2, sizeof(word));
++                sample = word >> MPMAX(pad, 0);
++            }
++            float level = (sample - black) * scale;
++            if (level <= 0.008f)
++                continue;
++            sum += MPMIN(level, 1.0f);
++            hist[MPMIN((int)(level * 128), 127)]++;
++            count++;
++        }
++    }
++    if (count < 48)
++        return 0;
++    int bin = 0, rank = count * 85 / 100;
++    while (bin < 127 && rank >= hist[bin])
++        rank -= hist[bin++];
++    return 0.65f * sum / count + 0.35f * (bin + 0.5f) / 128;
++}
++
++static float meter_picture(const struct pl_frame *src)
++{
++    const struct mp_image *img = src->user_data;
++    if (!img)
++        return -1;
++    bool full = src->repr.levels == PL_COLOR_LEVELS_FULL;
++    struct mp_imgfmt_desc fmt = img->params.hw_subfmt
++        ? mp_imgfmt_get_desc(img->params.hw_subfmt) : img->fmt;
++    if (!(fmt.flags & (MP_IMGFLAG_YUV_P | MP_IMGFLAG_YUV_NV)) ||
++        !(fmt.flags & MP_IMGFLAG_NE))
++        return -1;
++
++#ifdef PL_HAVE_METAL
++    if (img->imgfmt == IMGFMT_VIDEOTOOLBOX) {
++        CVPixelBufferRef buf = (CVPixelBufferRef)img->planes[3];
++        if (!buf || !CVPixelBufferIsPlanar(buf) || !CVPixelBufferGetPlaneCount(buf) ||
++            CVPixelBufferLockBaseAddress(buf, kCVPixelBufferLock_ReadOnly))
++            return -1;
++        float level = sample_luma(CVPixelBufferGetBaseAddressOfPlane(buf, 0),
++            CVPixelBufferGetBytesPerRowOfPlane(buf, 0),
++            MPMIN(img->w, (int)CVPixelBufferGetWidthOfPlane(buf, 0)),
++            MPMIN(img->h, (int)CVPixelBufferGetHeightOfPlane(buf, 0)), fmt, full);
++        CVPixelBufferUnlockBaseAddress(buf, kCVPixelBufferLock_ReadOnly);
++        return level;
++    }
++#endif
++    if (img->fmt.flags & MP_IMGFLAG_HWACCEL)
++        return -1;
++    return sample_luma(img->planes[0], img->stride[0], img->w, img->h, fmt, full);
++}
++
++static float desired_midtones(const struct pl_frame *src)
++{
++    enum pl_color_transfer trc = src->color.transfer;
++    float level = meter_picture(src);
++    if (level < 0) {
++        // Unsupported plane layouts may still have scene metadata.
++        level = src->color.hdr.avg_pq_y;
++        if (!(level > 0 && level <= 1))
++            return 0;
++        trc = PL_COLOR_TRC_PQ;
++    }
++    if (level < 0.02f)
++        return -1; // hold through black
++    // Smoothly back off as the broad picture approaches diffuse white.
++    // These bounds are in the source transfer, independent of the output.
++    float dark = 0.10f, light = 0.60f, maximum = 75;
++    if (trc == PL_COLOR_TRC_PQ) {
++        dark = 0.15f;
++        light = 0.49f;
++        maximum = 100;
++    } else if (trc == PL_COLOR_TRC_HLG) {
++        dark = 0.10f;
++        light = 0.58f;
++        maximum = 100;
++    }
++    float x = MPCLAMP((light - level) / (light - dark), 0, 1);
++    return maximum * x * x * (3 - 2 * x);
++}
++
++static int picture_midtones(struct priv *p, const struct pl_frame *src, bool still)
++{
++    const struct gl_video_opts *opts = p->opts_cache->opts;
++    struct midtone_meter *m = &p->meter;
++    if (!opts->midtones_auto) {
++        if (!still)
++            *m = (struct midtone_meter){0};
++        return opts->midtones;
++    }
++    if (!still && src && (!m->sampled || m->id != p->last_id)) {
++        float wanted = desired_midtones(src);
++        double dt = p->last_pts - m->pts;
++        if (wanted < 0) {
++            m->valid = false;
++            m->pending_cut = false;
++        } else {
++            // Require a second frame to distinguish a cut from a flash.
++            // Otherwise follow gradual changes with a small deadband.
++            bool jump = fabsf(wanted - m->previous) > 22;
++            bool cut = m->pending_cut && !jump;
++            if (!m->valid || dt < 0 || dt > 0.5 || cut) {
++                m->amount = wanted;
++                m->pending_cut = false;
++            } else if (dt > 0) {
++                float delta = wanted - m->amount;
++                m->pending_cut = jump && fabsf(delta) > 22;
++                if (!m->pending_cut && fabsf(delta) > 2) {
++                    double tau = delta > 0 ? 0.9 : 0.4;
++                    m->amount += delta * (1 - exp(-dt / tau));
++                }
++            }
++            m->previous = wanted;
++            m->valid = true;
++        }
++        m->id = p->last_id;
++        m->pts = p->last_pts;
++        m->sampled = true;
++    }
++    int limit = opts->midtones_auto == 2 ? opts->midtones_limit : 100;
++    return MPMIN((int)lroundf(m->amount), limit);
++}
++
 +// This runs in the final video shader, after Dolby Vision reshaping and
 +// display conversion. Subtitles and OSD are drawn on the target afterwards.
 +static struct pl_hook_res lift_midtones(void *priv, const struct pl_hook_params *par)
@@ -2136,12 +2323,13 @@ index 0000000..c9d58bb
 +    rparams.color_adjustment = &p->pars->color_adjustment;
 +    // libplacebo linear light uses diffuse SDR white (203 nits) as 1.
 +    // Protect SDR white even in an expanded SDR output container.
-+    float lift[2] = {vopts->midtones * 0.015f, 1.0f};
++    int amount = picture_midtones(p, src, !!still);
++    float lift[2] = {amount * 0.015f, 1.0f};
 +    const struct pl_hook *hook = &(struct pl_hook) {
 +        .stages = PL_HOOK_PRE_OUTPUT, .input = PL_HOOK_SIG_COLOR,
 +        .priv = lift, .hook = lift_midtones, .signature = 0x6d6964746f6e6573ULL,
 +    };
-+    if (vopts->midtones && src) {
++    if (amount && src) {
 +        if (pl_color_transfer_is_hdr(target->color.transfer) &&
 +            pl_color_transfer_is_hdr(src->color.transfer)) {
 +            float knee = !still && vopts->target_peak ? MPMIN(600, vopts->target_peak) : 600;
@@ -2155,7 +2343,10 @@ index 0000000..c9d58bb
 +        rparams.peak_detect_params = NULL;
 +        return pl_render_image(p->renderer, still, target, &rparams);
 +    }
-+    return pl_render_image_mix(p->renderer, mix, target, &rparams);
++    bool ok = pl_render_image_mix(p->renderer, mix, target, &rparams);
++    if (ok && src)
++        atomic_store(&p->ctx->global->midtones_current, amount);
++    return ok;
 +}
 +
 +static void screenshot(struct render_backend *ctx, struct vo_frame *frame,
