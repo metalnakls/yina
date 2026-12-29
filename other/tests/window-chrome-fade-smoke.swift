@@ -2,38 +2,8 @@
 import AppKit
 
 @main struct WindowChromeFadeTest {
-  @MainActor static func checkFullscreenTitlebar() {
-    // Recorded fullscreen host. Its solid fill is a sibling of the title row.
-    let host = CALayer()
-    host.frame = CGRect(x: 0, y: 0, width: 1512, height: 92)
-    func add(_ layer: CALayer = CALayer()) -> CALayer {
-      layer.frame = CGRect(x: 0, y: 0, width: 1512, height: 52)
-      layer.backgroundColor = NSColor.white.cgColor
-      host.addSublayer(layer)
-      return layer
-    }
-    let film = add()
-    film.frame = host.bounds
-    let material = add()
-    material.backgroundColor = NSColor.white.withAlphaComponent(0.5).cgColor
-    let artwork = add()
-    artwork.contents = NSImage(size: NSSize(width: 4, height: 4))
-    let fill = add()
-    let label = add(CATextLayer())
-    let row = add()
-    let button = CALayer()
-    row.addSublayer(button)
-    let overlay = add()
-    for _ in 0..<2 {
-      NSWindow.clearTitlebarFill(behind: row)
-      precondition(fill.isHidden)
-      precondition([film, material, artwork, label, row, button, overlay].allSatisfy { !$0.isHidden })
-    }
-  }
-
   @MainActor static func main() {
     NSApplication.shared.setActivationPolicy(.prohibited)
-    checkFullscreenTitlebar()
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 260),
                           styleMask: [.titled, .resizable, .closable, .miniaturizable, .fullSizeContentView],
                           backing: .buffered, defer: false)

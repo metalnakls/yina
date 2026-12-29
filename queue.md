@@ -15,7 +15,6 @@
 ## Queue
 - 2026-12-29 — Coordinate local installs for yina 13. Keep the integrated libmpv from 2b49116b or its verified successor. Other threads install only for explicitly requested tests. · owner: metalnakls
 - 2026-12-29 — Show a current cached card with working input before Metal finishes. Preserve its pose until the first matching presentation. Measure launch and first hit separately. · owner: metalnakls
-- 2026-12-29 — Remove the white band that survived fullscreen entry in 12.1.202612290629 while keeping the full native title bar on reveal · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -178,3 +177,4 @@
 - 2026-12-29 — Precompile the Welcome Metal library and measure the installed and compressed size change · owner: metalnakls
 - 2026-12-29 — Record a cold launch to the first visible interactive Welcome card and playback · owner: metalnakls
 - 2026-12-29 — Install signed 12.1.202612290629 with only the fullscreen title bar fix from 52847e98 over ce3d3bc0. Verified native controls offscreen and preserved the previous signed build. · owner: metalnakls
+- 2026-12-29 — Remove the white band that survived fullscreen entry in 12.1.202612290629 while keeping the full native title bar on reveal · owner: metalnakls

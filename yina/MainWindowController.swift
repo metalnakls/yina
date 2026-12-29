@@ -945,7 +945,6 @@ class MainWindowController: PlayerWindowController {
     }
     window.titlebarAppearsTransparent = true
     window.titlebarSeparatorStyle = .none
-    if fsState.isFullscreen { window.clearFullscreenTitlebarFill() }
   }
 
   /// Returns the position in seconds for the given percent of the total duration of the video the percentage represents.
@@ -1923,6 +1922,13 @@ class MainWindowController: PlayerWindowController {
     fadeableViews.update()
   }
 
+  // Keep the full unified toolbar for rollover. Without autoHideToolbar
+  // AppKit pins its opaque row over the movie even when the controls fade.
+  func window(_ window: NSWindow, willUseFullScreenPresentationOptions proposedOptions: NSApplication.PresentationOptions)
+    -> NSApplication.PresentationOptions {
+    proposedOptions.union([.fullScreen, .autoHideToolbar])
+  }
+
   func customWindowsToEnterFullScreen(for window: NSWindow) -> [NSWindow]? {
     return [window]
   }
@@ -2020,9 +2026,7 @@ class MainWindowController: PlayerWindowController {
     refreshNotchFullscreen()
     wasFullscreenOnActiveSpace = window?.isOnActiveSpace == true
 
-    setWindowToolbar()
-    // AppKit can finish installing the detached title host after the callback.
-    DispatchQueue.main.async { [weak window] in window?.clearFullscreenTitlebarFill() }
+    window?.titlebarAppearsTransparent = true
 
     liveText.requestAnalysis()
 

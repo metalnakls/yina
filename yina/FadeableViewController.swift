@@ -95,30 +95,6 @@ import AppKit
 }
 
 extension NSWindow {
-  /// AppKit puts a solid fill behind the entire native row in its separate
-  /// fullscreen window. The fill can stay over the film after the row hides.
-  func clearFullscreenTitlebarFill() {
-    guard styleMask.contains(.fullScreen), let button = standardWindowButton(.closeButton),
-          let host = button.window, host !== self, let content = host.contentView,
-          let row = content.subviews.first(where: { button.isDescendant(of: $0) })?.layer else { return }
-    Self.clearTitlebarFill(behind: row)
-  }
-
-  static func clearTitlebarFill(behind row: CALayer) {
-    guard !row.bounds.isEmpty, let layers = row.superlayer?.sublayers,
-          let index = layers.firstIndex(of: row) else { return }
-    // Match only the plain, opaque backing that exactly covers the controls.
-    // Leave every view, the filename and AppKit's reveal animation alone.
-    for fill in layers[..<index] where type(of: fill) == CALayer.self &&
-      fill.frame == row.frame && fill.backgroundColor?.alpha == 1 &&
-      fill.contents == nil && fill.sublayers?.isEmpty != false {
-      CATransaction.begin()
-      CATransaction.setDisableActions(true)
-      fill.isHidden = true
-      CATransaction.commit()
-    }
-  }
-
   /// The frame branch containing native chrome (including its glass/shadow), separate from video.
   /// Resolve it again when AppKit rebuilds the toolbar or moves it for fullscreen.
   var playbackTitlebarContainer: NSView? {

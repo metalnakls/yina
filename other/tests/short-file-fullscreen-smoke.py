@@ -8,7 +8,7 @@ root = Path(__file__).resolve().parents[2]
 source = (root / "yina/PlayerCore.swift").read_text()
 
 
-def method(signature):
+def method(signature, source=source):
     start = source.index(signature)
     opening = source.index("{", start)
     depth = 0
@@ -23,16 +23,19 @@ def method(signature):
 present = method("private func presentOpeningWindow(")
 fullscreen_changed = method("func fullscreenChanged(")
 check_unsynced = method("private func checkUnsyncedWindowOptions(")
+controller = (root / "yina/MainWindowController.swift").read_text()
+toolbar = method("func setWindowToolbar()", controller)
+presentation = method("func window(_ window: NSWindow, willUseFullScreenPresentationOptions", controller)
 assert "duration < Self.shortFileLoopThreshold" in source
 assert "configureLoopModeForLoadedFile(shouldLoop: isManuallyOpenedShortFile)" in source
 assert "isManuallyOpenedShortFile && !requestedOpeningFullscreen" in source
 
 swift = r'''
-import Foundation
+import AppKit
 
 enum MPVOption { enum Window { static let fullscreen = "fullscreen"; static let ontop = "ontop" } }
 enum Preference {
-  enum Key { case fullScreenWhenOpen, showExtensions, disableAnimations }
+  enum Key { case fullScreenWhenOpen, showExtensions, disableAnimations, compactUI }
   static var fullScreenWhenOpen = true
   static func bool(for key: Key) -> Bool { key == .fullScreenWhenOpen ? fullScreenWhenOpen : key == .showExtensions }
 }
@@ -111,6 +114,35 @@ final class PlayerCoreHarness {
   func present(_ url: URL) { presentOpeningWindow(url) }
   func sync(_ fs: Bool) { checkUnsyncedWindowOptions(fullscreen: fs, ontop: false) }
 }
+// Exercise the actual selector through AppKit's delegate protocol. An isolated
+// layer tree cannot tell us whether the system pinned the whole toolbar.
+final class PlayerWindow: NSWindowController, NSWindowDelegate {
+  enum Status { case hidden }
+  struct Sidebar { var status = Status.hidden }
+  struct Sidebars { let leadingSidebar = Sidebar() }
+  let sidebars = Sidebars()
+  let fsState = StubWindow.FS.fullscreen
+  __TOOLBAR__
+  __PRESENTATION__
+}
+NSApplication.shared.setActivationPolicy(.prohibited)
+let film = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 450),
+                    styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
+                    backing: .buffered, defer: false)
+let controller = PlayerWindow(window: film)
+film.delegate = controller
+controller.setWindowToolbar()
+film.contentView?.superview?.layoutSubtreeIfNeeded()
+let button = film.standardWindowButton(.closeButton)!
+precondition(!film.isVisible && film.toolbar != nil && film.toolbarStyle == .unified)
+precondition(button.superview!.bounds.height >= 52 && button.frame.midY >= 26)
+let proposed: NSApplication.PresentationOptions = [.fullScreen, .autoHideMenuBar, .autoHideDock]
+let options = film.delegate!.window!(film, willUseFullScreenPresentationOptions: proposed)
+precondition(options == proposed.union(.autoHideToolbar), "A pinned toolbar leaves a strip over the film")
+let plain = film.delegate!.window!(film, willUseFullScreenPresentationOptions: .fullScreen)
+precondition(plain.contains([.fullScreen, .autoHideToolbar]))
+precondition(film.titlebarAppearsTransparent && film.titlebarSeparatorStyle == .none && !film.isVisible)
+print("PASS: native fullscreen toolbar keeps full controls and requests rollover")
 let short = PlayerCoreHarness()
 short.present(URL(fileURLWithPath: "/tmp/short.mkv"))
 precondition(short.mainWindow.shows == 1 && short.mainWindow.window?.title == "short.mkv")
@@ -174,6 +206,7 @@ windowed.present(URL(fileURLWithPath: "/tmp/clip.mkv"))
 precondition(windowed.mainWindow.shows == 1 && windowed.mainWindow.toggleCount == 0)
 print("PASS: immediate open honors fullscreen, PiP and later manual transitions; short-file looping remains")
 '''.replace("__PRESENT__", present).replace("__FULLSCREEN__", fullscreen_changed).replace("__SYNC__", check_unsynced)
+swift = swift.replace("__TOOLBAR__", toolbar).replace("__PRESENTATION__", presentation)
 
 with tempfile.TemporaryDirectory(prefix="yina-fullscreen-smoke-", dir="/private/tmp") as directory:
     subprocess.run(["tmutil", "addexclusion", directory], check=True)
