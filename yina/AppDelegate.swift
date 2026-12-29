@@ -30,11 +30,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
   /** Whether performed some basic initialization, like bind menu items. */
   var isReady = false
-  /**
-   Becomes true once `application(_:openFiles:)` or `droppedText()` is called.
-   Mainly used to distinguish normal launches from others triggered by drag-and-dropping files.
-   */
-  var openFileCalled = false
+  /// An explicit open or reopen takes precedence over the configured launch action.
+  private var handledOpenRequest = false
   private var resumeOnLaunch = false
   var shouldIgnoreOpenFile = false
   /** Cached URL when launching from URL scheme. */
@@ -303,13 +300,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     // handle arguments
     let arguments = ProcessInfo.processInfo.arguments.dropFirst().filter { $0 != "--clean-start" }
-    guard !arguments.isEmpty else {
-      if !resumeOnLaunch, !openFileCalled,
-         Preference.integer(for: .actionAfterLaunch) == Preference.ActionAfterLaunch.welcomeWindow.rawValue {
-        DispatchQueue.global(qos: .userInitiated).async { _ = ShowCarouselRenderer.welcome }
-      }
-      return
-    }
+    guard !arguments.isEmpty else { return }
 
     var yinaArgs: [String] = []
     var yinaArgFilenames: [String] = []
@@ -375,35 +366,24 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
   func applicationDidFinishLaunching(_ aNotification: Notification) {
     Logger.log("App launched")
 
-    if AppEnvironment.sharedShowEnabled {
-      MainActor.assumeIsolated { SharedShowLAN.shared.startDiscovery() }
-    }
-
+    NSWindow.allowsAutomaticWindowTabbing = false
+    NSApplication.shared.servicesProvider = self
+    // Let Welcome start loading its local snapshot while menu bindings are prepared.
+    routeInitialWindow(aNotification)
 
     if !isReady {
       getReady()
     }
 
-    // see https://sparkle-project.org/documentation/api-reference/Classes/SPUUpdater.html#/c:objc(cs)SPUUpdater(im)clearFeedURLFromUserDefaults
-    if !AppEnvironment.isCleanStart { updaterController.updater.clearFeedURLFromUserDefaults() }
-
-    // Start after profile migration and feed cleanup, using Sparkle’s programmatic lifecycle.
-    updaterController.startUpdater()
-
-    // other initializations at App level
-    NSWindow.allowsAutomaticWindowTabbing = false
-
     JavascriptPlugin.loadGlobalInstances()
 
     // if have pending open request
     if let url = pendingURL {
+      pendingURL = nil
       parsePendingURL(url)
     }
 
-    if !commandLineStatus.isCommandLine {
-      // check whether showing the welcome window after 0.1s
-      Timer.scheduledTimer(timeInterval: TimeInterval(0.1), target: self, selector: #selector(self.checkForShowingInitialWindow), userInfo: nil, repeats: false)
-    } else {
+    if commandLineStatus.isCommandLine {
       var lastPlayerCore: PlayerCore? = nil
       let getNewPlayerCore = { [self] () -> PlayerCore in
         let pc = PlayerCore.newPlayerCore
@@ -439,18 +419,34 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     NSRunningApplication.current.activate(options: [.activateIgnoringOtherApps, .activateAllWindows])
 
-    NSApplication.shared.servicesProvider = self
+    menuController?.updatePluginMenu()
 
-    AppDelegate.shared.menuController?.updatePluginMenu()
-
-    MemoryUsage.shared.logUsage("after launching finished")
+    DispatchQueue.main.async { [weak self] in
+      guard let self, !self.isTerminating else { return }
+      if AppEnvironment.sharedShowEnabled { SharedShowLAN.shared.startDiscovery() }
+      // Start Sparkle after profile migration and feed cleanup.
+      if !AppEnvironment.isCleanStart { self.updaterController.updater.clearFeedURLFromUserDefaults() }
+      self.updaterController.startUpdater()
+      MemoryUsage.shared.logUsage("after launching finished")
+    }
   }
 
-  /** Show welcome window if `application(_:openFiles:)` wasn't called, i.e. launched normally. */
-  @objc
-  func checkForShowingInitialWindow() {
-    if !openFileCalled {
-      showWelcomeWindow(resumingLatest: resumeOnLaunch)
+  private func routeInitialWindow(_ notification: Notification) {
+    guard !isTerminating, !handledOpenRequest, pendingURL == nil,
+          !commandLineStatus.isCommandLine, !shouldIgnoreOpenFile else { return }
+    // Finder, Services and state restoration own non-default launches.
+    let ordinaryLaunch = notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool
+    guard ordinaryLaunch != false else { return }
+    if ordinaryLaunch == true, !resumeOnLaunch,
+       Preference.integer(for: .actionAfterLaunch) == Preference.ActionAfterLaunch.welcomeWindow.rawValue {
+      menuNewWindow(self)
+      return
+    }
+    // Leave modal panels, Command-resume and launches without a hint until
+    // the next turn. An open delivered in the meantime must still win.
+    DispatchQueue.main.async { [weak self] in
+      guard let self, !self.isTerminating, !self.handledOpenRequest else { return }
+      self.showWelcomeWindow(resumingLatest: self.resumeOnLaunch)
     }
   }
 
@@ -792,6 +788,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     // once it has been instructed to shutdown can trigger a crash. MUST NOT permit
     // reopening once termination has started.
     guard !isTerminating else { return false }
+    handledOpenRequest = true
     guard !flag else { return true }
     Logger.log("Handle reopen")
     showWelcomeWindow(resumingLatest: NSEvent.modifierFlags.contains(.command))
@@ -811,7 +808,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
   /// AppKit supplies the complete Finder/Dock open request as one batch, preserving
   /// playlist and separate-window preferences without delaying single-file opens.
   func application(_ sender: NSApplication, openFiles filenames: [String]) {
-    openFileCalled = true
+    handledOpenRequest = true
     var deferredReply = false
     defer { if !deferredReply { sender.reply(toOpenOrPrint: .success) } }
     if !isReady {
@@ -863,7 +860,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
   @objc
   func droppedText(_ pboard: NSPasteboard, userData:String, error: NSErrorPointer) {
     if let url = pboard.string(forType: .string) {
-      openFileCalled = true
+      handledOpenRequest = true
       PlayerCore.active.openURLString(url)
     }
   }
@@ -890,7 +887,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
   // MARK: - URL Scheme
 
   @objc func handleURLEvent(event: NSAppleEventDescriptor, withReplyEvent replyEvent: NSAppleEventDescriptor) {
-    openFileCalled = true
+    handledOpenRequest = true
     guard let url = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue else { return }
     if isReady {
       parsePendingURL(url)

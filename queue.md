@@ -16,7 +16,6 @@
 - 2026-12-29 — Coordinate local installs for yina 13. Keep the integrated libmpv from 2b49116b or its verified successor. Other threads install only for explicitly requested tests. · owner: metalnakls
 - 2026-12-29 — Tune Auto HDR to outrun scene highlights or use soft gray when contrast runs out. Remove the delay and smooth the change in playback. · owner: metalnakls
 - 2026-12-29 — Keep the native fullscreen title bar thick without a gray strip over the video · owner: metalnakls
-- 2026-12-29 — Route Welcome without the 100 ms launch delay and preserve explicit opens · owner: metalnakls
 - 2026-12-29 — Show a current cached card with working input before Metal finishes. Preserve its pose until the first matching presentation. Measure launch and first hit separately. · owner: metalnakls
 - 2026-12-29 — Precompile the Welcome Metal library and measure the installed and compressed size change · owner: metalnakls
 - 2026-12-29 — Record a cold launch to the first visible interactive Welcome card and playback · owner: metalnakls
@@ -174,3 +173,4 @@
 - 2026-12-29 — Install signed 12.1.202612290537 from ce3d3bc0 with the fullscreen and title bar fixes, Dolby Vision cards, automatic Midtones and 4K chroma. Verified playback and backup. · owner: metalnakls
 - 2026-12-29 — Add two exclusive scene-aware Midtones modes with protected highlights · owner: metalnakls
 - 2026-12-29 — Build a native adaptive subtitle prototype and measure continuous playback against the original Garamond. Use white HDR text with automatic brightness. Keep 0.42 blur and omit shadows and inversion. · owner: metalnakls
+- 2026-12-29 — Route Welcome without the 100 ms launch delay and preserve explicit opens · owner: metalnakls
