@@ -15,7 +15,7 @@
 
 ## Queue
 - 2026-12-29 — Coordinate local installs for yina 13. Keep the integrated libmpv from 2b49116b or its verified successor. Other threads install only for explicitly requested tests. · owner: metalnakls
-- 2026-12-29 — Build a native adaptive subtitle prototype and measure continuous playback against the original Garamond. Replace the rejected shadow with adaptive ink confined to the glyphs. · owner: metalnakls
+- 2026-12-29 — Build a native adaptive subtitle prototype and measure continuous playback against the original Garamond. Use white HDR text with automatic brightness. Keep 0.42 blur and omit shadows and inversion. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
