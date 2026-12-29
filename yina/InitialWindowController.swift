@@ -52,6 +52,7 @@ class InitialWindowController: NSWindowController {
   private var openRequestGeneration = 0
   private var pendingMediaPreparationToken: UInt64?
   private var openingCardURL: URL?
+  private(set) var opensCardDirectly = false
   private let coordinator = WelcomeWindowCoordinator()
   private let folderClassificationCache = WelcomeFolderClassificationCache()
   private var showFolders: [ShowFolder] = []
@@ -172,6 +173,7 @@ class InitialWindowController: NSWindowController {
     window?.ignoresMouseEvents = false
     window?.alphaValue = 1
     openingCardURL = nil
+    opensCardDirectly = false
     pendingShowFolderResume = nil
     updateShelfWindowVisibility()
     openRequestGeneration &+= 1
@@ -500,6 +502,8 @@ class InitialWindowController: NSWindowController {
 
   @objc private func openShowFolderCard(_ sender: NSButton) {
     guard let identifier = sender.identifier?.rawValue else { return }
+    // Capture the gesture before folder validation or media preparation can outlive it.
+    opensCardDirectly = showFolderShelf.commandClick
     resumeShowFolder(identity: identifier)
   }
 
@@ -623,7 +627,10 @@ class InitialWindowController: NSWindowController {
     case "RIGHT", "DOWN":
       showFolderShelf.step(1)
     case "ENTER", "KP_ENTER":
-      if let identity = showFolderShelf.selectedIdentity { resumeShowFolder(identity: identity) }
+      if let identity = showFolderShelf.selectedIdentity {
+        opensCardDirectly = event.modifierFlags.contains(.command)
+        resumeShowFolder(identity: identity)
+      }
     case "ESC":
       close()
     default:

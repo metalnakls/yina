@@ -17,6 +17,7 @@ assert source.index("self.publishShelf(early") < source.index("let historyItems 
 fixture = "import Foundation\n" + models + """
 struct Identifier { let rawValue: String }
 struct NSButton { let identifier: Identifier? }
+struct Shelf { var commandClick = false }
 final class Coordinator { var currentGeneration = 1 }
 final class Player { func beginMediaPreparation(_ url: URL) -> UInt64 { 1 } }
 struct Entry {
@@ -25,6 +26,8 @@ struct Entry {
   func resolvedURL() -> URL { url }
 }
 final class Welcome {
+  var showFolderShelf = Shelf()
+  var opensCardDirectly = false
   func playerForOpen() -> Player { Player() }
   var pendingMediaPreparationToken: UInt64?
   let coordinator = Coordinator()
@@ -49,8 +52,11 @@ let cached = ShowFolder.make(from: [old], folderPaths: [identity], volumeRootPat
 let welcome = Welcome()
 let card = NSButton(identifier: Identifier(rawValue: identity))
 welcome.showFolders = cached
+welcome.showFolderShelf.commandClick = true
 welcome.openShowFolderCard(card)
 precondition(welcome.opened.isEmpty && welcome.pendingShowFolderResume == identity)
+welcome.showFolderShelf.commandClick = false
+precondition(welcome.opensCardDirectly)
 let history = [latest, old]
 let first = ShowFolder.restoredCards(cached, history: history, dismissals: [:])
 precondition(first.count == 1 && first[0].secondaryTitle == "S08E10")
@@ -66,6 +72,7 @@ precondition(ShowFolder.restoredCards(cached, history: history, dismissals: [ide
 welcome.showFolders = first
 welcome.showFolderGeneration = welcome.coordinator.currentGeneration
 welcome.openShowFolderCard(card)
+precondition(!welcome.opensCardDirectly)
 precondition(welcome.opened == [latest.url])
 let moved = URL(string: "file:///Volumes/fixture/show/renamed.mkv")!
 welcome.episodeHistory[latest.url] = Entry(url: moved)

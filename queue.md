@@ -4,7 +4,7 @@
 
 
 ## Queue
-- 2026-12-29 — Keep video playing from the Welcome card into fullscreen, let Command-click open directly and use a taller transparent fullscreen title bar · owner: metalnakls
+- 2026-12-29 — Welcome fullscreen handoff paused. Live card expansion and direct Command opening are untested. Finish the taller transparent title bar, verify moving video and the revealed bar on both routes, then update the native UI guide. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.

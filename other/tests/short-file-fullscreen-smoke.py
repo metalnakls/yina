@@ -45,6 +45,7 @@ struct NSWorkspace {
   var accessibilityDisplayShouldReduceMotion = false
 }
 struct MockWelcome {
+  var opensCardDirectly = false
   func ownsCardOpen(_ owner: PlayerCoreHarness, token: UInt64) -> Bool { token == 1 }
   func stageCardOpen(_ owner: PlayerCoreHarness, token: UInt64) -> Int? { 1 }
 }
@@ -139,6 +140,21 @@ card.mediaPreparationPending = false
 card.present(URL(fileURLWithPath: "/tmp/card.mkv"))
 card.fullscreenChanged(true)
 precondition(card.mainWindow.shows == 1 && card.mainWindow.welcomePlayback != nil && card.mainWindow.toggleCount == 0)
+AppDelegate.shared.initialWindow = MockWelcome(opensCardDirectly: true)
+Preference.fullScreenWhenOpen = false
+let direct = PlayerCoreHarness()
+direct.mediaPreparationPending = true
+direct.present(URL(fileURLWithPath: "/tmp/direct.mkv"))
+precondition(direct.mainWindow.shows == 0)
+direct.mediaPreparationPending = false
+direct.present(URL(fileURLWithPath: "/tmp/direct.mkv"))
+precondition(direct.mainWindow.shows == 1 && direct.mainWindow.welcomePlayback == nil && direct.mainWindow.toggleCount == 1)
+let unrelated = PlayerCoreHarness()
+unrelated.mediaPreparationGeneration = 2
+unrelated.present(URL(fileURLWithPath: "/tmp/unrelated.mkv"))
+precondition(unrelated.mainWindow.toggleCount == 0)
+Preference.fullScreenWhenOpen = true
+AppDelegate.shared.initialWindow = MockWelcome()
 let motion = PlayerCoreHarness()
 motion.disableWindowAnimation = true
 motion.present(URL(fileURLWithPath: "/tmp/card.mkv"))

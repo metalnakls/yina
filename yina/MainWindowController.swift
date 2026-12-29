@@ -1929,10 +1929,12 @@ class MainWindowController: PlayerWindowController {
   }
 
   func window(_ window: NSWindow, startCustomAnimationToEnterFullScreenOn screen: NSScreen, withDuration duration: TimeInterval) {
-    welcomePlayback?.expand(video: videoViewContainer, duration: duration)
+    if let welcomePlayback {
+      welcomePlayback.expand(window, to: screen.frame, video: videoViewContainer, duration: duration)
+      return
+    }
     NSAnimationContext.runAnimationGroup({ context in
       context.duration = duration
-      if welcomePlayback != nil { context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 0.74, 0.23, 1) }
       window.animator().setFrame(screen.frame, display: true, animate: !Preference.bool(for: PK.disableAnimations))
     }, completionHandler: nil)
   }

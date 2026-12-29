@@ -352,6 +352,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   private var hapticTime = -Double.infinity
   private weak var feltHover: ShowFolderCardView?
   private var touch: (button: ShowFolderCardView, down: NSEvent)?
+  private(set) var commandClick = false
   fileprivate var pressedButton: ShowFolderCardView? { touch?.button }
   private var windowDrag: ShowCardDrag?
   private weak var grabbed: ShowFolderCardView?
@@ -1026,6 +1027,8 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     // window drag has already cleared touch, so keep that original hit.
     let down = touch.down.locationInWindow, up = event.locationInWindow
     if hypot(up.x - down.x, up.y - down.y) <= 3 || card(at: convert(up, from: nil)) === touch.button {
+      commandClick = touch.down.modifierFlags.contains(.command) || event.modifierFlags.contains(.command)
+      defer { commandClick = false }
       touch.button.sendAction(touch.button.action, to: touch.button.target)
     }
     finishInteraction()

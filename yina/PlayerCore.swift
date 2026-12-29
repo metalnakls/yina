@@ -329,19 +329,22 @@ class PlayerCore: NSObject {
 
   private func presentOpeningWindow(_ url: URL) {
     guard !mainWindow.hasPendingPiPEntry, mainWindow.pipStatus == .notInPIP else { return }
-    requestedOpeningFullscreen = requestedOpeningFullscreen || Preference.bool(for: .fullScreenWhenOpen)
+    let welcome = AppDelegate.shared.initialWindow
+    let card = welcome?.ownsCardOpen(self, token: mediaPreparationGeneration) == true ? welcome : nil
+    let direct = card?.opensCardDirectly == true
+    requestedOpeningFullscreen = direct || requestedOpeningFullscreen || Preference.bool(for: .fullScreenWhenOpen)
     if requestedOpeningFullscreen, !disableWindowAnimation, !Preference.bool(for: .disableAnimations),
        !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
        !Utility.supportedFileExt[.audio]!.contains(url.pathExtension.lowercased()),
        case .windowed = mainWindow.fsState,
-       let welcome = AppDelegate.shared.initialWindow, welcome.ownsCardOpen(self, token: mediaPreparationGeneration) {
+       let welcome = card {
       if mediaPreparationPending {
         // An alias, a renamed file or a stalled share can still change the
         // result. Leave the carousel interactive until this open wins.
         presentedPreparation = nil
         return
       }
-      if mainWindow.window?.isVisible != true,
+      if !direct, mainWindow.window?.isVisible != true,
          let source = welcome.stageCardOpen(self, token: mediaPreparationGeneration) {
         mainWindow.beginWelcomePlayback(source)
       }
