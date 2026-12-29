@@ -13,6 +13,7 @@ final class CaptionLayer: CAMetalLayer, @unchecked Sendable {
   var light: Light?
   var probe: FrameProbe?
   var firstPresentation: (() -> Void)?
+  var renderQueue: DispatchQueue?
   private weak var pending: CAMetalDrawable?
 
   override func nextDrawable() -> CAMetalDrawable? {
@@ -31,21 +32,27 @@ final class CaptionLayer: CAMetalLayer, @unchecked Sendable {
   @objc(willPresent:texture:)
   func willPresent(_ cmd: MTLCommandBuffer, texture: MTLTexture) {
     guard let light else { return }
-    if let report = firstPresentation, light.overlays > 0, let pending {
-      firstPresentation = nil
-      pending.addPresentedHandler { presented in
-        if presented.presentedTime > 0 { DispatchQueue.main.async { report() } }
+    if firstPresentation != nil, light.overlays > 0, let pending, let renderQueue {
+      pending.addPresentedHandler { [weak self] presented in
+        guard presented.presentedTime > 0 else { return }
+        renderQueue.async { [weak self] in
+          guard let report = self?.firstPresentation else { return }
+          self?.firstPresentation = nil
+          DispatchQueue.main.async { report() }
+        }
       }
     }
+    if light.overlays > 0 { probe?.readMeterIfNeeded(cmd,light) }
     probe?.present(cmd, texture, adapted: light.overlays > 0)
     light.didPresent()
   }
+
 }
 
 private struct Settings {
   var target: SIMD2<Float>
-  var left, width, dt, boost: Float
-  var clear: UInt32
+  var dt, limit: Float
+  var clear, paused: UInt32
 }
 
 final class Light {
@@ -55,7 +62,10 @@ final class Light {
   private var last = CACurrentMediaTime()
   private var active = 0
   private(set) var overlays = 0
+  var paused = false
+  var needsPausedSample: Bool { paused && active > 0 && adaptive }
   var headroom: Float = 1
+  var ceiling: Float { min(400,203*max(1,headroom)) }
   var adaptive = true { didSet { if oldValue != adaptive { reset() } } }
 
   init(_ device: MTLDevice) throws {
@@ -73,8 +83,8 @@ final class Light {
       shapes[format] = try device.makeRenderPipelineState(descriptor:pipeline)
     }
     // One short GPU-only light history per simultaneous text track.
-    fields = (0..<2).map { _ in device.makeBuffer(length: 1024, options:.storageModePrivate)! }
-    precondition(MemoryLayout<Settings>.stride == 32)
+    fields = (0..<2).map { _ in device.makeBuffer(length: 256, options:.storageModePrivate)! }
+    precondition(MemoryLayout<Settings>.stride == 24)
   }
 
   func reset() { active = 0 }
@@ -83,21 +93,11 @@ final class Light {
             _ bytes: UnsafeRawPointer, _ count: Int) -> Bool {
     guard adaptive, overlays < fields.count, let pipeline = shapes[target.pixelFormat],
           count > 0, count <= 80 else { return false }
-    var left = Float(target.width), right: Float = 0
-    let data = bytes.assumingMemoryBound(to: Float.self)
-    for n in 0..<count where data[12*n+11] > 0 {
-      left = min(left, data[12*n+4])
-      right = max(right, data[12*n+6])
-    }
-    guard right > left else { return false }
     let dt = Float(CACurrentMediaTime() - last)
-    // The 18% cap is about 0.0173 in PQ signal space. No lift on an SDR display.
-    let maxGain = min(1.18, max(1,headroom))
-    let lift = Float(0.104) * log(maxGain)
     let pq = target.pixelFormat == .bgra10_xr
     var settings = Settings(target: SIMD2(Float(target.width),Float(target.height)),
-                            left:left, width:right-left, dt:min(0.08,max(0,dt)),
-                            boost:pq ? lift : -1, clear:overlays >= active || dt > 0.4 ? 1 : 0)
+                            dt:min(0.08,max(0,dt)),limit:pq ? ceiling : 1,
+                            clear:overlays >= active || dt > 0.4 ? 1 : 0, paused:paused ? 1 : 0)
     let field = fields[overlays]
     let size = MemoryLayout<Settings>.stride
     guard let compute = command.makeComputeCommandEncoder() else { return false }
@@ -129,5 +129,12 @@ final class Light {
     active = overlays
     overlays = 0
     last = CACurrentMediaTime()
+  }
+
+  // Test-only. Sample the meter after timing, never during normal playback.
+  func readWhite(_ command: MTLCommandBuffer, into result: MTLBuffer) {
+    guard let blit = command.makeBlitCommandEncoder() else { return }
+    blit.copy(from:fields[0],sourceOffset:128,to:result,destinationOffset:0,size:16)
+    blit.endEncoding()
   }
 }

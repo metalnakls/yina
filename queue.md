@@ -6,7 +6,7 @@
 - 2026-12-29 — Reuse unchanged subtitle bitmaps across frames. Check texture reuse and both tracks during fades and resizing. · owner: metalnakls
 - 2026-12-29 — Track CPU wakeups and decoder fallback across a full episode. Check memory after scrubbing and switching files. · owner: metalnakls
 - 2026-12-29 — Compare [native MKV video output](docs/history/playback-engines-2026-12-01.md#native-hdr-output-2026-12-29) with lighter Metal playback on battery. Keep mpv transport and check HDR and subtitle fallback. · owner: metalnakls
-- 2026-12-29 — Test [local exposure](docs/unified-settings.md#adaptive-contrast-study) with the existing subtitle masks in playback. Keep both tracks, fades and PiP in sync. · owner: metalnakls
+- 2026-12-29 — Check [Auto HDR text](docs/unified-settings.md#auto-hdr-playback-prototype) with both tracks, fades, PiP and long battery playback before changing yina. · owner: metalnakls
 - 2026-12-29 — Check SDR expansion with Reinhard. The renderer held SDR white at 203 nits despite a 1600 nit target. Compare an inverse-capable curve before changing defaults. · owner: metalnakls
 - 2026-12-29 — Compare native PQ precision and bandwidth on RGB10A2 and BGRA10_XR. Check dark ramps and display compatibility. · owner: metalnakls
 - 2026-12-29 — Trace FFmpeg's duplicate Dolby Vision RPU warning when precise seeks skip frames. A full decode reached the same picture without the warning. · owner: metalnakls
@@ -15,7 +15,6 @@
 
 ## Queue
 - 2026-12-29 — Coordinate local installs for yina 13. Keep the integrated libmpv from 2b49116b or its verified successor. Other threads install only for explicitly requested tests. · owner: metalnakls
-- 2026-12-29 — Build a native adaptive subtitle prototype and measure continuous playback against the original Garamond. Use white HDR text with automatic brightness. Keep 0.42 blur and omit shadows and inversion. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -169,3 +168,4 @@
 - 2026-12-29 — Match Dolby Vision and SDR card pictures to the first playback frame · owner: metalnakls
 - 2026-12-29 — Install signed 12.1.202612290537 from ce3d3bc0 with the fullscreen and title bar fixes, Dolby Vision cards, automatic Midtones and 4K chroma. Verified playback and backup. · owner: metalnakls
 - 2026-12-29 — Add two exclusive scene-aware Midtones modes with protected highlights · owner: metalnakls
+- 2026-12-29 — Build a native adaptive subtitle prototype and measure continuous playback against the original Garamond. Use white HDR text with automatic brightness. Keep 0.42 blur and omit shadows and inversion. · owner: metalnakls

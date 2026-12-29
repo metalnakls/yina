@@ -28,6 +28,7 @@ final class Playback {
     guard let device = layer.device, subtitle_preview_abi() == 1, let core = mpv_create()
       else { throw PreviewError("Metal preview unavailable") }
     self.layer = layer
+    layer.renderQueue = drawQueue
     handle = core
     layer.light = try Light(device)
     guard let path = Bundle.main.path(forResource:"Garamond",ofType:"plist"),
@@ -142,10 +143,13 @@ final class Playback {
   func resize(_ size:CGSize, headroom:Float) {
     guard size.width >= 2 && size.height >= 2 else { return }
     drawQueue.async {
+      let changed = self.layer.light?.headroom != headroom
       self.layer.light?.headroom = headroom
       if self.layer.drawableSize != size {
         self.layer.light?.reset()
         self.layer.drawableSize = size
+        self.draw(force:true)
+      } else if changed && self.layer.light?.needsPausedSample == true {
         self.draw(force:true)
       }
     }
@@ -156,10 +160,18 @@ final class Playback {
     let flags = mpv_render_context_update(render)
     guard force || (flags & UInt64(MPV_RENDER_UPDATE_FRAME.rawValue)) != 0 else { return }
     autoreleasepool {
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      defer { CATransaction.commit() }
       layer.probe?.beginFrame(layer.light!)
       var params = [mpv_render_param()]
       let error = mpv_render_context_render(render,&params)
       if error < 0 { print("Render failed \(error)") }
+      // The meter sees the current picture through the actual glyphs. A paused
+      // seek or toggle has no next video frame to consume that reading.
+      if error >= 0, layer.light?.needsPausedSample == true {
+        _ = mpv_render_context_render(render,&params)
+      }
     }
   }
 
@@ -196,7 +208,9 @@ final class Playback {
         switch key {
         case "frame-drop-count","decoder-frame-drop-count":
           layer.probe?.counter(key,data.load(as:Int64.self))
-        case "pause": isPaused = data.load(as:Int32.self) != 0
+        case "pause":
+          isPaused = data.load(as:Int32.self) != 0
+          drawQueue.async { [isPaused] in self.layer.light?.paused = isPaused }
         case "mute": isMuted = data.load(as:Int32.self) != 0
         case "time-pos": time = data.load(as:Double.self)
         case "duration": duration = data.load(as:Double.self)

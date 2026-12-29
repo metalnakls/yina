@@ -47,9 +47,21 @@ On the 2× sample with blur off the Garamond text occupied 459 × 151 pixels in 
 
 The [offscreen Metal prototype](../other/tests/subtitle-adaptive.metal) compares the original with a moving shadow, dark ink, brighter HDR white and local exposure. Core Text supplies one cached Garamond mask per cue. Metal meters the picture behind it. Playback still uses mpv.
 
-In the moving reflection the shadow followed the light but left a visible edge. Dark ink could reverse partway through a word. Brighter white alone still blended into glare. Local exposure kept the letters white and compressed highlights immediately around the strokes. It merits a playback test before any renderer change.
+In the moving reflection the shadow left a visible edge and dark ink could reverse partway through a word. The follow-up player keeps the ink white. It leaves the movie outside the glyphs intact. White can still blend into a highlight at the display limit.
 
 The 2× study uses a 16-pixel metering grid with 42 ms attack and 260 ms release. Reset its history on cuts and seeks. Pass the soft glyph coverage and its 5 px and 15 px Gaussian blurs in the three mask channels. The scene uses linear RGB in nits with 203-nit paper white and a 1,000-nit peak. Local exposure caps the lift of the type at 40% or the available headroom. The preview has fixed headroom and does not measure the display.
+
+### Auto HDR playback prototype
+
+The [test app](../other/tests/subtitle-player/) runs separately from yina. **O** uses the original mpv pass. **A** meters the light behind white text and sets one brightness across the caption. Both modes use the same libass glyphs and 0.42 blur. Open a movie with **Command-O** and select a track or **Show Sample** in the subtitle menu. **Command-1** returns to the muted water fixture.
+
+The [Metal shader](../other/tests/subtitle-player/Exposure.metal) samples a quarter of the covered pixels into a 32-bin histogram. A single SIMD group per track adjusts the next frame's white point. Brightening takes longer than dimming. HDR targets 120 to 400 nits with a second ceiling based on 203-nit diffuse white and the current screen headroom. SDR stays within its own range. Colored and image overlays retain the original renderer.
+
+For a local rebuild run `python3 other/tests/subtitle-player/build.py renderer --objects <libplacebo-meson-build>` with the prepared Metal renderer objects. Then run its `app --movie <clean-six-second-PQ-clip>` step. The app expects the installed yina frameworks and the Cyrillic Garamond face. Run the unsigned build with `--measure <output-directory>` before the `sign` step. This test times the final Metal command buffer after warmup and captures stills only after timing. It excludes the window compositor and does not measure battery drain.
+
+On the 2560 × 1440 PQ water fixture at 24 fps the meter requested 144 nits over dark water and 315 over glare at 1.55× headroom. The same glare produced 203 nits at simulated 1× and 400 at 3×. These are white targets before glyph coverage and display mapping.
+
+The offscreen run used VideoToolbox and two lines of dialogue throughout. After 48 warmup frames the test alternated modes in balanced blocks of 144. Over 576 frames per mode the original and Auto HDR median GPU times were 4.29 and 4.28 ms. Process CPU time was 0.873 and 0.879 seconds respectively. Neither drop counter increased. The small timing difference does not establish a speedup.
 
 ## Owners
 

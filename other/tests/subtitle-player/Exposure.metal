@@ -1,46 +1,53 @@
 #include <metal_stdlib>
 using namespace metal;
 
-// All geometry and coverage, including Garamond's 0.42 softness, are mpv's.
-// Nothing outside the original visible ink is drawn.
+// Use mpv's exact glyph coordinates and alpha, including the 0.42 blur.
+// Each track gets a single neutral white level, uniform across every line.
 struct Part {
     float4 src, dst, color;
 };
 struct Settings {
     float2 target;
-    float left, width, dt, boost;
-    uint clear;
+    float dt, limit;
+    uint clear, paused;
 };
-struct Field {
-    atomic_uint weight[32], light[32];
-    float local[32];
-    float4 response;
+struct Meter {
+    atomic_uint bins[32];
+    float4 white; // encoded level, filtered target, requested target, sample weight
 };
 
-// The GPU reads the previous frame's light through the lettering. A single SIMD
-// group combines neighbouring patches so specular noise cannot speckle a serif.
-kernel void settle(device Field &state [[buffer(0)]], constant Settings &s [[buffer(1)]],
+inline float pqCode(float nits) {
+    float p = pow(nits / 10000.f, 2610.f / 16384.f);
+    return pow((3424.f + 77216.f*p) / (4096.f + 76544.f*p), 2523.f/32.f);
+}
+
+// One SIMD group per track. Sparse glints have little influence on the
+// weighted distribution. A bright patch must cover enough ink to lift it.
+kernel void settle(device Meter &meter [[buffer(0)]], constant Settings &s [[buffer(1)]],
                    uint i [[thread_index_in_simdgroup]]) {
-    uint n = atomic_exchange_explicit(&state.weight[i], 0, memory_order_relaxed);
-    uint sum = atomic_exchange_explicit(&state.light[i], 0, memory_order_relaxed);
-    float samples = float(simd_sum(n));
-    float mean = float(simd_sum(sum)) / (255 * max(1.f,samples));
-    float value = n ? float(sum) / (255*n) : mean;
-    float a = simd_shuffle(value, max(int(i)-1, 0));
-    float b = simd_shuffle(value, min(i+1, 31u));
-    float c = simd_shuffle(value, max(int(i)-2, 0));
-    float d = simd_shuffle(value, min(i+2, 31u));
-    float current = (c + 4*a + 6*value + 4*b + d) / 16;
-    float prior = state.local[i];
-    float4 prev = state.response;
-    bool reset = s.clear || samples == 0;
-    bool cut = abs(mean-prev.y) > .35f || prev.z == 0;
-    float rate = mix(.104f,.029f,smoothstep(.04f,.46f,abs(current-prior)));
-    state.local[i] = reset ? 0.f : cut ? current : mix(prior,current,1-exp(-s.dt/rate));
-    if (i == 0) {
-        float level = mix(prev.x,mean,1-exp(-s.dt/.25f));
-        state.response = reset ? float4(.35f,0,0,0) : float4(cut ? mean : level,mean,1,0);
+    float weight = float(atomic_exchange_explicit(&meter.bins[i],0u,memory_order_relaxed));
+    float signal = (i+.5f)/32;
+    bool pq = s.limit > 1;
+    float total = simd_sum(weight);
+    float mid = simd_sum(weight*(pq ? smoothstep(.16f,.41f,signal) : smoothstep(.08f,.50f,signal)));
+    float high = simd_sum(weight*smoothstep(.37f,.61f,signal));
+    if (i != 0) return;
+
+    if (s.clear || total == 0) {
+        float start = pq ? 150.f : .90f;
+        meter.white = float4(pq ? pqCode(start) : start,start,start,0);
+        return;
     }
+    float fill = smoothstep(.02f,.95f,mid/total);
+    float lift = smoothstep(.055f,.79f,high/total);
+    float target = pq ? mix(120.f,203.f,fill) + (s.limit-203.f)*lift : mix(.82f,1.f,fill);
+    float previous = meter.white.y;
+    // Brighten gently. Dim faster on a cut into darkness. A falling display
+    // ceiling is always obeyed immediately, even during the easing curve.
+    float tau = target > previous ? .33f : .115f;
+    float value = s.paused ? target : mix(previous,target,1-exp(-s.dt/tau));
+    value = min(value,s.limit);
+    meter.white = float4(pq ? pqCode(value) : value,value,target,total);
 }
 
 struct Vertex {
@@ -63,34 +70,18 @@ vertex Vertex shape(uint v [[vertex_id]], uint i [[instance_id]],
 
 fragment float4 illuminate(Vertex in [[stage_in]], float4 image [[color(0)]],
                            texture2d<half> atlas [[texture(0)]],
-                           device Field &state [[buffer(0)]], constant Settings &s [[buffer(1)]]) {
+                           device Meter &meter [[buffer(0)]], constant Settings &s [[buffer(1)]]) {
     constexpr sampler linear(coord::pixel, filter::linear, address::clamp_to_edge);
     float alpha = float(atlas.sample(linear,in.uv).r) * in.alpha;
     if (alpha <= 0) discard_fragment();
 
-    bool pq = s.boost >= 0;
-    float y = dot(image.rgb, pq ? float3(.2627,.678,.0593) : float3(.2126,.7152,.0722));
-    float level = saturate(pq ? (y-.275f)*3.2f : (y-.16f)*1.27f);
-    float position = clamp((in.position.x-s.left)*32/s.width-.5f,0.f,31.f);
-    uint cell = uint(position);
-    uint2 p = uint2(in.position.xy);
-    if (((p.x^p.y)&1u)==0 && alpha>.18f) {
-        atomic_fetch_add_explicit(&state.weight[cell],1u,memory_order_relaxed);
-        atomic_fetch_add_explicit(&state.light[cell],uint(level*255+.5f),memory_order_relaxed);
+    // Read the picture through the lettering before blending. No extra
+    // picture pass, CPU readback, glow, shadow, outline or polarity change.
+    uint2 pixel = uint2(in.position.xy);
+    if (((pixel.x + 3*pixel.y) & 3u) == 0 && alpha > .12f) {
+        float3 weights = s.limit > 1 ? float3(.2627,.678,.0593) : float3(.2126,.7152,.0722);
+        uint bin = min(31u,uint(saturate(dot(image.rgb,weights))*32));
+        atomic_fetch_add_explicit(&meter.bins[bin],uint(255*alpha+.5f),memory_order_relaxed);
     }
-
-    float metered = mix(state.local[cell],state.local[min(31u,cell+1)],fract(position));
-    // Instant response for a cut or a paused seek. In motion, let broad
-    // reflections travel across the ink, not every glint in the water.
-    float field = state.response.z == 0 ? level : mix(metered,level,.10f);
-    float ink = smoothstep(.49f,.65f,field);
-    float brightness = state.response.x;
-    float paper = pq ? mix(.557f,.58069f,smoothstep(.04f,.50f,brightness))
-                         + s.boost*smoothstep(.4f,.77f,brightness)
-                     : mix(.955f,1.f,smoothstep(.04f,.5f,brightness));
-    // A trace of cool ink against warm reflected light. Blend in the same
-    // display code space as the original subtitles to preserve their weight.
-    float3 dark = pq ? float3(.218f,.236f,.263f) : float3(.114f,.151f,.195f);
-    float3 tint = mix(float3(paper),dark,ink);
-    return float4(mix(image.rgb,tint,alpha),image.a);
+    return float4(mix(image.rgb,float3(meter.white.x),alpha),image.a);
 }

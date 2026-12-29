@@ -23,6 +23,20 @@ final class FrameProbe {
   private var total = 0
   private var lastFormat: MTLPixelFormat?
   private var draws = 0
+  private var readNext = false
+  private var readings = [SIMD4<Float>]()
+
+  func readMeterIfNeeded(_ command: MTLCommandBuffer, _ light: Light) {
+    guard readNext else {return}
+    readNext = false
+    let data = command.device.makeBuffer(length:16,options:.storageModeShared)!
+    light.readWhite(command,into:data)
+    command.addCompletedHandler { cb in
+      guard cb.status == .completed else {return}
+      let value = data.contents().load(as:SIMD4<Float>.self)
+      DispatchQueue.main.async {self.readings.append(value)}
+    }
+  }
 
   // The VO counter is local to each loop. Count only observed increments
   // and start a new baseline at each reset.
@@ -154,13 +168,34 @@ final class FrameProbe {
       let values = recorded.filter { $0.0==adapt }.map { $0.1 }.sorted()
       let avg = values.reduce(0,+)/Double(values.count)
       means.append(avg)
-      print(adapt ? "Adaptive" : "Original", values.count,
+      print(adapt ? "Auto HDR" : "Original", values.count,
             String(format:"frames GPU mean %.4f ms median %.4f ms p95 %.4f ms, process CPU %.4f s",avg,
                    values[values.count/2],values[95*values.count/100],sampledCPU[adapt] ?? 0))
     }
     print("Drop counters", previousDrops.keys.sorted().map { "\($0) +\(drops[$0,default:0])" })
     print(String(format:"Delta %+.4f ms. %.2f s (%.2f s CPU).",means[1]-means[0],elapsed,consumed))
     player.command("set","pause","yes")
+    let room = player.drawQueue.sync { player.layer.light!.headroom }
+    for (index, test) in [(0.12,room), (1.83,room), (1.83,Float(1)), (1.83,Float(3))].enumerated() {
+      let (position,headroom) = test
+      player.command("seek",String(position),"absolute+exact")
+      advance(0.35)
+      player.drawQueue.sync { player.layer.light?.headroom = headroom }
+      player.setAdaptive(true)
+      player.drawQueue.sync { self.readNext = true }
+      player.setAdaptive(true)
+      for _ in 0..<90 where readings.count <= index { advance(0.02) }
+      guard readings.count > index, readings[index].w > 0 else {throw PreviewError("Missing brightness reading")}
+      let value = readings[index]
+      print("Auto HDR at \(position) s with \(headroom)× reported or simulated headroom: \(value.y) nits (PQ \(value.x))")
+      guard value.y >= 120 && value.y <= min(400,203*max(1,headroom))+0.01 else {
+        throw PreviewError("Auto HDR target was outside the expected range")
+      }
+    }
+    guard readings[0].y < readings[1].y, readings[2].y < readings[3].y else {
+      throw PreviewError("Brightness did not follow both picture and headroom")
+    }
+    player.drawQueue.sync { player.layer.light?.headroom = room }
     player.command("seek","1.83","absolute+exact")
     advance(0.35)
     player.drawQueue.sync { player.layer.framebufferOnly = false }

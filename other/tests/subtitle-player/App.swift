@@ -96,9 +96,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbarDel
     if CommandLine.arguments.contains("--verify-presentation") {
       layer.firstPresentation = { [weak self] in
         guard let self else {return}
-        print("Presented adaptive text. Visible \(self.window.isVisible), muted \(self.player.isMuted), " +
+        let result = "Auto HDR presented. Visible \(self.window.isVisible), muted \(self.player.isMuted), " +
               "format \(self.layer.pixelFormat.rawValue), drawable \(self.layer.drawableSize), " +
-              "decoder \(self.player.string("hwdec-current")), HDR headroom \(self.lastRoom)")
+              "decoder \(self.player.string("hwdec-current")), HDR headroom \(self.lastRoom)"
+        print(result)
+        NSLog("%@", result)
         fflush(stdout)
       }
     }
@@ -163,7 +165,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbarDel
     entry(playback,"Play or Pause",#selector(toggle)," ",[])
     entry(playback,"Mute or Unmute",#selector(mute),"m",[])
     entry(playback,"Original",#selector(original),"o",[])
-    entry(playback,"Adaptive",#selector(adapt),"a",[])
+    entry(playback,"Auto HDR",#selector(adapt),"a",[])
     entry(playback,"Back 5 Seconds",#selector(back),String(UnicodeScalar(NSLeftArrowFunctionKey)!),[])
     entry(playback,"Forward 5 Seconds",#selector(forward),String(UnicodeScalar(NSRightArrowFunctionKey)!),[])
     entry(playback,"Full Screen",#selector(fullScreen),"f",[])
@@ -172,11 +174,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbarDel
 
   private func makeToolbar() {
     let toolbar = NSToolbar(identifier:"Subtitles")
-    selection = NSSegmentedControl(labels:["Original","Adaptive"],trackingMode:.selectOne,
+    selection = NSSegmentedControl(labels:["Original","Auto HDR"],trackingMode:.selectOne,
                                   target:self,action:#selector(selectStyle))
     selection.selectedSegment = 1
     selection.setAccessibilityLabel("Subtitle rendering")
-    selection.toolTip = "Original (O) or Adaptive (A)"
+    selection.toolTip = "Original (O) or Auto HDR (A)"
     let styles = NSToolbarItem(itemIdentifier:.init("Treatment"))
     styles.label = "Subtitle rendering"
     styles.view = selection
