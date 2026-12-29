@@ -16,6 +16,12 @@ enum WelcomeMovieDiscovery {
   static func recordPlayback(url: URL, position: Double?, duration: Double?, completed: Bool) {}
 }
 enum ShowCardPicture { static let properties = ["brightness", "contrast", "saturation", "gamma", "hue"] }
+enum WelcomeArtworkRequest {
+  static var stops: [Double] = []
+  static func cacheClosingFrame(url: URL, key: String, position: Double, duration: Double?) {
+    stops.append(position)
+  }
+}
 struct VideoTime { var second: Double; init(second: Double) { self.second = second }; init(_ value: Double) { second = value } }
 struct Media: Equatable { let serial: Int }
 struct Checkpoint { var generation: UInt64 = 0 }
@@ -34,7 +40,7 @@ final class Info {
   var state = State(), currentURL: URL? = URL(fileURLWithPath: "/fixture/a.mp4")
   var videoPosition: VideoTime? = VideoTime(second: 6), videoDuration: VideoTime? = VideoTime(second: 30)
   var justStartedFile = false
-  var mpvMd5: String?
+  var mpvMd5: String? = "fixture"
   var picture: [String: Any] = [:]
   func rememberCardPicture(_ values: [String: Any] = [:]) { picture = values }
   var cached: Double?
@@ -133,6 +139,8 @@ test = r'''
     closing.mpv.reply()
     precondition(Preference.savedPosition == 18 && closing.mpv.asyncClient.commands.count == 1,
                  "The original close save must survive an overlapping quit")
+    precondition(WelcomeArtworkRequest.stops == [18, 18],
+                 "Only confirmed engine positions may replace the Welcome picture")
     print("PASS: final engine position, stale reply fencing, EOF, disabled resume and close/quit overlap")
   }
 }

@@ -66,6 +66,9 @@ final class ShowFolderCardView: NSButton {
   private var picture = ShowCardPicture()
   private var uploading = false
   private var revealStart: Double?
+  // Only a confirmed miss enters the material sequence. Keep this flag
+  // through renderer installation and the asynchronous texture upload.
+  fileprivate var restoringArtwork = false
   private var refreshStart = 0.0
   fileprivate var exposure: ShowCarouselRenderer.Exposure
   private let phase = Float.random(in: 0..<(2 * .pi))
@@ -121,7 +124,8 @@ final class ShowFolderCardView: NSButton {
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
   func update(_ next: ShowFolder, renderer: ShowCarouselRenderer?) {
-    if next.resumeURL != show.resumeURL {
+    if next.resumeURL != show.resumeURL || next.thumbnailCacheName != show.thumbnailCacheName ||
+        !next.matchesArtwork(show.artworkTime) {
       // Episodes from the same show often share an aspect. Keep it until
       // the new frame is available, without showing the previous episode.
       light = ShowCardLight(identity: next.identityPath)
@@ -133,6 +137,7 @@ final class ShowFolderCardView: NSButton {
       uploading = false
       previous = nil
       revealStart = nil
+      restoringArtwork = false
     }
     if labels == nil || next.primaryTitle != show.primaryTitle || next.secondaryTitle != show.secondaryTitle {
       labels = renderer?.labels(for: next, metrics: metrics)
@@ -171,6 +176,7 @@ final class ShowFolderCardView: NSButton {
         guard let self, self.source === image, self.picture == settings, let shelf = self.shelf else { return }
         self.uploading = false
         guard let prepared else {
+          self.restoringArtwork = false
           self.exposureStopped = true
           shelf.requestFrame()
           return
@@ -180,6 +186,11 @@ final class ShowFolderCardView: NSButton {
         self.previous = self.revealStart == nil ? nil : self.frameImage
         self.refreshStart = CACurrentMediaTime()
         self.frameImage = prepared
+        if self.restoringArtwork {
+          self.restoringArtwork = false
+          self.revealStart = self.refreshStart - self.exposure.revealDuration
+          self.previous = nil
+        }
         shelf.requestFrame()
       }
     }
@@ -700,7 +711,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     // even when the renderer took longer to prepare than the card data.
     var unfocused: Float = 0
     if !instantaneous {
-      if let start = introStart {
+      if let start = introStart, start != 0 || poses.contains(where: { !cards[$0.index].restoringArtwork }) {
         if start == 0 { introStart = time }
         // Quitting during arrival should turn around at the current focus.
         let t = Float(min(1, max(0, ((quitStart ?? time) - (introStart ?? time)) / 0.34)))
@@ -727,8 +738,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
         cards[pose.index].reserveExposure(in: &taken, at: time)
       }
     }
-    // Draw order is back to front. Give the largest ready pane the next
-    // beat, even if all the cache hits arrived in one callback.
+    // Only newly decoded pictures need a reveal. Cache hits are already visible.
     if !instantaneous, quitStart == nil, time >= revealTime {
       for pose in poses.reversed() where pose.alpha > 0.05 {
         let card = cards[pose.index]
@@ -766,6 +776,10 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       let frame = pose.frame.integral
       if pose.alpha > 0.01 { extent = extent.union(frame) }
       if card.frame != frame { card.frame = frame }
+      if card.restoringArtwork, renderer != nil {
+        card.backdrop.isHidden = true
+        return nil
+      }
       let draw = card.draw(pose: pose, time: time, ambientTime: drift.time, elapsed: dt,
                            hovered: card === hover && pose.playVisibility > 0, reduced: instantaneous)
       // Keep native glass behind the moving material until the picture
@@ -907,6 +921,17 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     setPresented(presented)
   }
 
+  func checkArtworkCache(for show: ShowFolder) {
+    guard let card = cards.first(where: { $0.show == show }), card.source == nil else { return }
+    card.restoringArtwork = true
+  }
+
+  func loadMissingArtwork(for show: ShowFolder) {
+    guard let card = cards.first(where: { $0.show == show }), card.source == nil else { return }
+    card.restoringArtwork = false
+    requestFrame()
+  }
+
   func setThumbnail(_ artwork: ShowFolderCardArtwork, for show: ShowFolder) {
     guard let card = cards.first(where: { $0.show == show }) else { return }
     let key = show.framingID
@@ -918,6 +943,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
 
   func artworkUnavailable(for show: ShowFolder) {
     guard let card = cards.first(where: { $0.show == show }), card.source == nil else { return }
+    card.restoringArtwork = false
     card.exposureStopped = true
     requestFrame()
   }

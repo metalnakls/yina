@@ -110,6 +110,17 @@ class HistoryController: NSObject {
     NotificationCenter.default.post(Notification(name: .yinaHistoryTaskFinished))
   }
 
+  /// Share the existing termination barrier without blocking the playback or history queue.
+  @MainActor func beginArtworkSave() -> @MainActor () -> Void {
+    $tasksOutstanding.withLock { $0 += 1 }
+    var waiting = true
+    return {
+      guard waiting else { return }
+      waiting = false
+      self.taskFinished()
+    }
+  }
+
   /// Add an entry to playback history.
   /// - Note: The entry is added asynchronously by a background thread.
   /// - Parameters:

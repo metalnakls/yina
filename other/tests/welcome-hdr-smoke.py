@@ -23,7 +23,23 @@ with tempfile.TemporaryDirectory(dir=build, prefix="welcome-hdr-") as folder:
     stubs = stubs[:stubs.index("final class FFThumbnail")] + stubs[stubs.index("extension Data"):]
     stubs = stubs.replace('FileManager.default.temporaryDirectory.appendingPathComponent("yina-cache-tests-\\(UUID())")',
                           'URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("cache")')
-    (out / "services.swift").write_text(stubs)
+    stubs = stubs.replace("case maxThumbnailPreviewCacheSize", "case maxThumbnailPreviewCacheSize, recordPlaybackHistory")
+    stubs = stubs.replace("enum Preference {", "enum Preference { static func bool(for key: Key) -> Bool { true }")
+    controller = (repo / "yina/InitialWindowController.swift").read_text()
+    request = controller[controller.index("final class WelcomeArtworkRequest:"):controller.index("class InitialWindowContentView:")]
+    (out / "services.swift").write_text(stubs + """
+@MainActor final class HistoryController {
+  static let shared = HistoryController()
+  var outstanding = 0
+  func beginArtworkSave() -> @MainActor () -> Void {
+    outstanding += 1
+    var waiting = true
+    return {
+      if waiting { waiting = false; self.outstanding -= 1 }
+    }
+  }
+}
+""" + request)
     (out / "bridge.h").write_text('#import <Cocoa/Cocoa.h>\n#import "FFmpegController.h"\n')
     (out / "decoder.m").write_text('''#import "FFmpegController.m"
 void YINAFFmpegLogDebug(const char *s) {}
@@ -43,8 +59,9 @@ void YINAFFmpegLogError(const char *s) { fprintf(stderr, "%s\\n", s); }
     for transfer, codes in (("smpte2084", [300, 509, 608, 723]), ("arib-std-b67", [257, 590, 809, 940])):
         a, b, c, d = codes
         bars = f"if(lt(X,W/4),{a},if(lt(X,W/2),{b},if(lt(X,3*W/4),{c},{d})))"
+        reversed_bars = f"if(lt(X,W/4),{d},if(lt(X,W/2),{c},if(lt(X,3*W/4),{b},{a})))"
         run("ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
-            f"nullsrc=size=480x270:rate=12:duration=1,format=yuv420p10le,geq=lum='{bars}':cb=512:cr=512,"
+            f"nullsrc=size=480x270:rate=12:duration=1,format=yuv420p10le,geq=lum='if(lt(N,6),{bars},{reversed_bars})':cb=512:cr=512,"
             f"setparams=range=limited:color_primaries=bt2020:color_trc={transfer}:colorspace=bt2020nc",
-            "-c:v", "ffv1", out / (transfer + ".mkv"))
+            "-c:v", "ffv1", out / (transfer + ".S01E01.mkv"))
     run(out / "probe", out, "--clean-start")

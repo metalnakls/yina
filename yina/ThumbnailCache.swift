@@ -191,6 +191,17 @@ class ThumbnailCache {
     }
   }
 
+  /// A second close at the same checkpoint needs no decode or rewrite.
+  static func cardPosition(forName name: String) -> Double? {
+    guard !name.contains("/"), let file = try? FileHandle(forReadingFrom: urlFor(name)) else { return nil }
+    defer { file.closeFile() }
+    guard file.read(type: CacheVersion.self) == cardVersion else { return nil }
+    let eof = file.seekToEndOfFile()
+    guard eof > UInt64(sizeofMetadata) else { return nil }
+    file.seek(toFileOffset: UInt64(sizeofMetadata))
+    return readFrameHeader(from: file, version: cardVersion, eof: eof)?.timestamp
+  }
+
   /// Bootstrap an older shelf that predates saved framing. Read just the
   /// local image header without decoding pixels or touching the movie URL.
   static func cardDimensions(forName name: String) -> (width: Int, height: Int)? {

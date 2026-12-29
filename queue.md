@@ -9,10 +9,9 @@
 
 
 ## Queue
-- 2026-12-29 — Welcome fullscreen handoff for 13. Live expansion, direct Command entry and window restoration passed. Check the revealed 52-point toolbar over video. · owner: metalnakls
+- 2026-12-29 — Welcome fullscreen handoff for 13 installed for testing. Live expansion, direct Command entry and window restoration passed. Await visual feedback on the revealed 52-point toolbar. · owner: metalnakls
 - 2026-12-29 — Coordinate local installs for yina 13 in the main release thread. Other threads install only for explicitly requested tests. · owner: metalnakls
 - 2026-12-29 — Investigate dark HDR and Dolby Vision playback · owner: metalnakls
-- 2026-12-29 — Restore cached Welcome pictures on launch and preserve the last watched frame on quit with source HDR and bounded work · owner: metalnakls
 - 2026-12-29 — Compare chroma scaling on 4K HDR film and investigate Apple video output · owner: metalnakls
 - 2026-12-29 — Check Dolby Vision reshaping in software screenshots · owner: metalnakls
 - 2026-12-29 — Preserve native HDR levels and lift midtones with highlight protection · owner: metalnakls
@@ -148,3 +147,4 @@
 - 2026-12-29 — Playback energy and performance research · owner: metalnakls
 - 2026-12-29 — Preserve HDR in player screenshots and clipboard · owner: metalnakls
 - 2026-12-29 — Subtitle styles and Garamond availability · owner: metalnakls
+- 2026-12-29 — Restore cached Welcome pictures on launch and preserve the last watched frame on quit with source HDR and bounded work · owner: metalnakls

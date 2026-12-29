@@ -33,6 +33,16 @@ struct ShowFolder: Equatable {
   var movieIdentity: String? = nil
   var isMovie: Bool { movieIdentity != nil }
 
+  // Unopened movie previews have a fixed sample time and no resume point.
+  var artworkTime: Double { isMovie ? 90 : position }
+  var artworkCacheName: String { "welcome-artwork-960-\(thumbnailCacheName)" }
+  static let artworkTolerance = 1.0 / 24
+
+  func matchesArtwork(_ time: Double?) -> Bool {
+    guard let time else { return false }
+    return abs(time - artworkTime) <= Self.artworkTolerance
+  }
+
   // A normalized path comes from the worker. Standardizing it again while
   // drawing can block the UI on a mounted share.
   var identityPath: String { movieIdentity.map { "movie:" + $0 } ?? folderURL.path }
@@ -135,7 +145,7 @@ struct ShowFolder: Equatable {
     }
   }
 
-  private static func episodeCard(folderURL: URL, latest: ShowFolderHistoryItem) -> ShowFolder {
+  static func episodeCard(folderURL: URL, latest: ShowFolderHistoryItem) -> ShowFolder {
     // The filename is authoritative, even when container metadata disagrees.
     ShowFolder(folderURL: folderURL,
                primaryTitle: folderURL.lastPathComponent,

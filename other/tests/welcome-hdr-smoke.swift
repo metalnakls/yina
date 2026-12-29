@@ -67,15 +67,17 @@ private final class Capture: NSObject, FFmpegControllerDelegate {
       return [-90, -30, 30, 90].map { sample(pose.project([Float($0), -10])) }
     }
     for name in ["smpte2084", "arib-std-b67"] {
-      let url = root.appendingPathComponent(name + ".mkv")
+      let url = root.appendingPathComponent(name + ".S01E01.mkv")
       let capture = Capture()
       let thumb = capture.frame(url, card: true)
       let image = ShowFolderCardArtwork.make(from: thumb.image!)!.image
       print("\(name) FFmpeg frame \(image.bitsPerComponent)-bit \(String(describing: image.colorSpace?.name)), headroom \(image.contentHeadroom)")
       fflush(stdout)
       precondition(image.bitsPerComponent >= 10 && image.colorSpace?.isHDR() == true, "Lost source transfer function")
-      ThumbnailCache.write([thumb], forName: name, forVideo: url, cardArtwork: true)
-      let saved = ThumbnailCache.readOneFrame(forName: name)!
+      let episode = ShowFolder.episodeCard(folderURL: root, latest: ShowFolderHistoryItem(
+        url: url, lastPlayedAt: Date(), position: 0.5, duration: 1, thumbnailCacheName: name))
+      ThumbnailCache.write([thumb], forName: episode.artworkCacheName, forVideo: url, cardArtwork: true)
+      let saved = ThumbnailCache.readOneFrame(forName: episode.artworkCacheName)!
       precondition(saved.preservesHDR)
       let decoded = ShowFolderCardArtwork.make(from: saved.image)!.image
       let fresh = draw(image, range: 4)
@@ -89,11 +91,46 @@ private final class Capture: NSObject, FFmpegControllerDelegate {
         precondition(zip(bars, bars.dropFirst()).allSatisfy { $0 < $1 })
       }
       precondition(sdr.allSatisfy { $0 >= 0 && $0 <= 1 })
+      precondition(ThumbnailCache.readOneFrame(forName: episode.artworkCacheName, nearest: episode.position,
+                                               maximumDistance: ShowFolder.artworkTolerance) == nil)
+      let start = CACurrentMediaTime()
+      WelcomeArtworkRequest.cacheClosingFrame(url: url, key: name, position: episode.position, duration: 1)
+      WelcomeArtworkRequest.cacheClosingFrame(url: url, key: name, position: episode.position, duration: 1)
+      precondition(HistoryController.shared.outstanding == 1)
+      let shelf = ShowFolderShelfView(frame: CGRect(origin: .zero, size: size))
+      shelf.install(renderer)
+      shelf.reload(shows: [episode], target: NSApp, openAction: #selector(NSApplication.hide(_:)),
+                   dismissAction: #selector(NSApplication.hide(_:)))
+      shelf.checkArtworkCache(for: episode)
+      precondition(shelf.scene(at: CACurrentMediaTime()).isEmpty, "Shader flashed before disk lookup")
+      let request = WelcomeArtworkRequest(id: UUID(), show: episode) { _, _ in fatalError("Decoded twice") }
+      var restored: ShowFolderCardArtwork?
+      var painted = false
+      request.lookup(on: .global(qos: .utility)) { art in
+        shelf.setThumbnail(art, for: episode)
+      } completion: { art in
+        precondition(art != nil, "Closing frame missed the cache")
+        restored = art
+      }
+      withExtendedLifetime(request) {
+        while (!painted || restored == nil) && CACurrentMediaTime() - start < 3 {
+          RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.002))
+          if let first = shelf.scene(at: CACurrentMediaTime()).first {
+            precondition(first.image != nil && first.developing.z == 1 && first.previous == nil,
+                         "First cached picture must be fully revealed")
+            painted = true
+          }
+        }
+      }
+      precondition(painted && HistoryController.shared.outstanding == 0)
+      let restoredBars = draw(restored!.image, range: 4)
+      precondition(restoredBars[0] > 2 && restoredBars[3] < 0.2, "Restored stale or clipped frame")
+      print("\(name) stop and restore \(Int(1000 * (CACurrentMediaTime() - start))) ms. Restored \(restoredBars)")
       let timeline = capture.frame(url, card: false)
       let peek = ShowFolderCardArtwork.make(from: timeline.image!)!.image
       precondition(peek.bitsPerComponent == 8 && peek.colorSpace?.isHDR() == false)
       _ = draw(peek, range: 4, progress: true)
     }
-    print("PASS: HDR frame, cache, Metal, glass highlights, SDR display and compact timeline")
+    print("PASS: latest HDR stop frame, first paint, Metal, glass highlights, SDR display and compact timeline")
   }
 }

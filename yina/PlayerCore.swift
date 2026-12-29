@@ -2823,6 +2823,11 @@ class PlayerCore: NSObject {
           Preference.set(url, for: .iinaLastPlayedFilePath)
           Preference.set(position, for: .iinaLastPlayedFilePosition)
           self.info.setCachedVideoDurationAndProgress(url.path, (duration: duration, progress: position))
+          if let key = bookmarkKey {
+            MainActor.assumeIsolated {
+              WelcomeArtworkRequest.cacheClosingFrame(url: url, key: key, position: position, duration: duration)
+            }
+          }
         }
         saveShared(position ?? sharedPosition, duration)
         guard let position else { completion(); return }
