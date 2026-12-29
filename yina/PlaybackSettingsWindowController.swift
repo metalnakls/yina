@@ -36,6 +36,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     })
 
     super.init(window: nil)
+    model.midtonesControl = MidtonesControl(rawValue: Preference.integer(for: .midtonesControl)) ?? .midtones
     model.dismiss = { [weak self] in self?.dismiss() }
     model.perform = { [weak self] in self?.perform($0) }
     preferences.addAll([.subStyle, .subTextFont, .subOverrideLevel, .subVisibility]) { [weak self] _ in
@@ -186,6 +187,9 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     snapshot.audioDevice = audioDevice
     snapshot.subtitleTracks = tracks(.sub)
     snapshot.videoID = info.vid ?? 0
+    if snapshot.videoID > 0 && player.mpv.supportsMidtones {
+      snapshot.midtones = info.midtones
+    }
     snapshot.autoGain = player.autoGainState
     snapshot.audioID = info.aid ?? 0
     snapshot.subtitleID = info.sid ?? 0
@@ -287,6 +291,9 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
   private func perform(_ action: PlaybackSettingsAction) {
     // Appearance preferences also work before a video has been opened.
     switch action {
+    case .midtonesControl(let control):
+      Preference.set(control.rawValue, for: .midtonesControl)
+      return
     case .style(let id):
       guard let style = SubtitleStyleID(rawValue: id) else { return }
       SubtitleStyles.apply(style)
@@ -303,6 +310,8 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     }
     guard let player, player.info.state.active else { return }
     switch action {
+    case .midtones(let value):
+      player.setVideoEqualizer(forOption: .midtones, value: value)
     case .image(let index, let value):
       let options: [PlayerCore.VideoEqualizerType] = [.brightness, .contrast, .saturation, .gamma, .hue]
       guard options.indices.contains(index) else { return }

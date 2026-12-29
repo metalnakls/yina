@@ -44,7 +44,40 @@ struct PlaybackSettingsSmoke {
     precondition(!NSScreen.screens.isEmpty,
                  "Run this native panel fixture with WindowServer access; restoration checks require a display")
     NSApp.appearance = NSAppearance(named: darkRender ? .darkAqua : .aqua)
-    for name in ["drop.fill", "chart.xyaxis.line", "sun.max.fill", "person.spatialaudio.fill", "chevron.left", "chevron.right", "dots", "curve"] {
+    do {
+      let picture = PlaybackSettingsModel(styles: [], overrides: [])
+      var amounts: [Int] = []
+      picture.perform = { if case .midtones(let amount) = $0 { amounts.append(amount) } }
+      let cards = PlaybackSettingsCards(model: picture, isPlaying: { false })
+      let plain = NSHostingView(rootView: cards.videoColumn).fittingSize
+      picture.toggleMidtones()
+      precondition(amounts.isEmpty)
+      var state = PlaybackSettingsSnapshot()
+      state.hasMedia = true
+      state.midtones = 0
+      picture.receive(state)
+      picture.toggleMidtones()
+      picture.setEditing(true)
+      picture.midtonesBinding.wrappedValue = 37.2
+      picture.midtonesBinding.wrappedValue = 37.1
+      picture.midtonesBinding.wrappedValue = .nan
+      picture.receive(state)
+      picture.setEditing(false)
+      for control in MidtonesControl.allCases {
+        picture.midtonesControl = control
+        let size = NSHostingView(rootView: cards.videoColumn).fittingSize
+        precondition(size.width == plain.width && size.height == plain.height + 72)
+        precondition(picture.snapshot.midtones == 37)
+      }
+      picture.toggleMidtones()
+      picture.toggleMidtones()
+      picture.midtonesBinding.wrappedValue = 110
+      picture.resetImage()
+      precondition(amounts == [50, 37, 0, 37, 100, 0])
+      print("PASS: Midtones slider, toggle, reset and all three card layouts")
+      if CommandLine.arguments.contains("--midtones") { return }
+    }
+    for name in ["drop.fill", "chart.xyaxis.line", "sun.max.fill", "sun.horizon.fill", "person.spatialaudio.fill", "chevron.left", "chevron.right", "dots", "curve"] {
       for headroom: CGFloat in [1, 4] {
         let badge = ["sun.max.fill", "person.spatialaudio.fill"].contains(name)
         let content = Group {

@@ -4,6 +4,19 @@ During playback, Command-comma, a one-second press on the transport, or a second
 
 Audio and subtitle tracks sit on the left with EQ. Video tracks, crop, HDR and picture adjustments sit on the right. The side columns use 24-point edge insets. Both columns stay visible in portrait and square windows. While Quick Settings is open the minimum window size preserves the video aspect ratio with a 620-point shorter side, capped by the available display area. Only the individual track lists scroll. Hovering a truncated track title scrolls its full text to the edges of the title highlight while the language label stays fixed. Leaving the row restores the ellipsis. Shared track rows keep locale codes on one line and progressively blur as they scroll past the header or lower edge. The native vertical lists accept diagonal scrolling without horizontal elasticity. The OSC uses shared SwiftUI glass cards for subtitle, audio and video tracks, timing, crop, HDR, EQ and image adjustments. Quick Settings leaves mpv subtitles at their playback position. During gaps in text subtitles or with subtitles off it draws “yina subs.” through mpv using the selected style. The sample clears when a cue appears or settings close. Visible image subtitle tracks retain their own rendering. The Subtitle track header has earlier and later arrows that adjust timing by 0.1 seconds per press. Two borderless style buttons extend outward from the text. Their chevrons scale with the subtitle font and use the same HDR white as the adjustment icons. Their layout follows the cue text and font metrics and the buttons share the persisted style action with the fallback panel. The fallback panel provides subtitle style selection. The EQ shows fixed columns of pulsing dots while the playback transport is playing an audio track. Pausing freezes the pattern. Resuming continues from the held phase. Reduce Motion holds the dots still. The Audio card’s SwiftUI Auto Gain button applies a constant boost for the selected track. It uses ReplayGain tags when available or scans a file on a silent decoder for integrated loudness and true peak. The button shows scan progress and reuses the measured gain for that track while the file remains open. Press again to cancel or restore the original gain. The EQ curve redraws from the current bass, mid and treble gains. It edits three groups of the ten-band equalizer and double-click resets a group. A full-width Atmos toggle appears directly below Audio in the left column for a detected Dolby Digital Plus Atmos track on a spatial-capable output. It defaults to on and retains the user’s choice between films. HDR and the View menu share one availability check and toggle action for native HDR and supported SDR expansion. The fallback panel retains the segmented Picture, Audio and Subtitles form.
 
+## Midtones
+
+Press Command-comma during playback. **Midtones** is below HDR on the right.
+Start at 50 with Contrast at 0. Return to 0 for the original picture.
+The lift tapers off toward highlights. Peak values above 600 nits stay at
+their original level in native HDR. SDR white stays put.
+
+Use the ellipsis to choose **Midtones** or **Midtone Lift** as a slider or
+**Midtone Lift** as a button. Changing the control keeps the same strength.
+The button switches between 0 and the previous strength, initially 50.
+The control choice is shared across videos. Strength follows the picture
+settings in mpv’s watch-later data. Older libraries hide the row.
+
 ## Subtitle styles
 
 The arrows and the fallback panel share `SubtitleStyles.apply`. The five presets use mpv’s `force` mode on both tracks. Embedded restores `no` for authored styles. A fresh profile starts with Bitchy. Keep the values in `DefaultPreferences.plist` in sync with that preset. Existing selections and custom fonts survive launch.

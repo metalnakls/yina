@@ -1881,7 +1881,7 @@ class PlayerCore: NSObject {
   }
 
   enum VideoEqualizerType {
-    case brightness, contrast, saturation, gamma, hue
+    case brightness, contrast, saturation, gamma, hue, midtones
   }
 
   func setVideoEqualizer(forOption option: VideoEqualizerType, value: Int) {
@@ -1897,6 +1897,9 @@ class PlayerCore: NSObject {
       optionName = MPVOption.Equalizer.gamma
     case .hue:
       optionName = MPVOption.Equalizer.hue
+    case .midtones:
+      guard mpv.supportsMidtones else { return }
+      optionName = "midtones"
     }
     mpv.setAsync(optionName, .integer(Int64(value)), coalescing: true)
   }

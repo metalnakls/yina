@@ -218,6 +218,7 @@ struct Preference {
     static let forceDedicatedGPU = Key("forceDedicatedGPU")
     static let loadIccProfile = Key("loadIccProfile")
     static let enableHdrSupport = Key("enableHdrSupport")
+    static let midtonesControl = Key("midtonesControl")
     static let enableToneMapping = Key("enableToneMapping")
     /// Legacy setting, now only used when migrating to replacement settings.
     static let toneMappingTargetPeak = Key("toneMappingTargetPeak")
@@ -1186,6 +1187,7 @@ struct Preference {
     .forceDedicatedGPU: false,
     .loadIccProfile: true,
     .enableHdrSupport: true,
+    .midtonesControl: 0,
     .enableToneMapping: true,
     .toneMappingTargetPeak: 0,
     .enableToneMappingTargetPeakOverride: false,

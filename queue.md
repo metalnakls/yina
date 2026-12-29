@@ -12,7 +12,6 @@
 - 2026-12-29 — Welcome fullscreen handoff for 13 installed for testing. Live expansion, direct Command entry and window restoration passed. Await visual feedback on the revealed 52-point toolbar. · owner: metalnakls
 - 2026-12-29 — Coordinate local installs for yina 13. Fullscreen, cached frames, HDR screenshots and subtitle presets installed. Other threads install only for explicitly requested tests. · owner: metalnakls
 - 2026-12-29 — Investigate dark HDR and Dolby Vision playback · owner: metalnakls
-- 2026-12-29 — Preserve native HDR levels and lift midtones with highlight protection · owner: metalnakls
 - 2026-12-29 — Keep Garamond at 0.42 blur. Compare adaptive contrast on bright scenes in motion. · owner: metalnakls
 
 ## Completed
@@ -152,3 +151,4 @@
 - 2026-12-29 — Match the player midtone control on Welcome cards without changing cached pixels · owner: metalnakls
 - 2026-12-29 — Compare all 61 yina icon studies and revisions in one gallery · owner: metalnakls
 - 2026-12-29 — Compare chroma scaling on 4K HDR film and investigate Apple video output · owner: metalnakls
+- 2026-12-29 — Preserve native HDR levels and lift midtones with highlight protection · owner: metalnakls

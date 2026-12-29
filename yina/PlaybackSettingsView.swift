@@ -92,6 +92,7 @@ struct PlaybackSettingsStyle: Identifiable {
 struct PlaybackSettingsSnapshot: Equatable {
   var hasMedia = false
   var videoValues = Array(repeating: 0.0, count: 5)
+  var midtones: Int?
   var audioGains = Array(repeating: 0.0, count: 10)
   var videoTracks: [PlaybackSettingsChoice] = []
   var audioTracks: [PlaybackSettingsChoice] = []
@@ -143,8 +144,16 @@ extension PlaybackSettingsSnapshot {
   }
 }
 
+enum MidtonesControl: Int, CaseIterable {
+  case midtones, button, lift
+
+  var title: String { self == .midtones ? "Midtones" : "Midtone Lift" }
+  var menuTitle: String { title + (self == .button ? " · Button" : " · Slider") }
+}
+
 enum PlaybackSettingsAction {
   case image(Int, Int), equalizer([Double])
+  case midtones(Int), midtonesControl(MidtonesControl)
   case track(PlaybackSettingsTrackKind, Int), crop(String)
   case style(Int), subtitleOverride(Int), subtitleVisibility(Bool)
   case externalAudio, externalSubtitles, onlineSubtitles
@@ -161,6 +170,12 @@ final class PlaybackSettingsModel: ObservableObject {
   let overrides: [PlaybackSettingsChoice]
   var perform: (PlaybackSettingsAction) -> Void = { _ in }
   private var editing = false
+  @Published var midtonesControl = MidtonesControl.midtones {
+    didSet {
+      if midtonesControl != oldValue { perform(.midtonesControl(midtonesControl)) }
+    }
+  }
+  private var previousMidtones = 50
 
   // Preserve the existing equalizer's frequency groups and gain limits. Editing
   // one group leaves the other groups (including custom ten-band gains) intact.
@@ -177,6 +192,7 @@ final class PlaybackSettingsModel: ObservableObject {
       // Keep the thumb under the user's hand while accepting track, visibility,
       // and other playback changes. mpv notifications can lag a slider command.
       next.videoValues = snapshot.videoValues
+      if next.midtones != nil, let amount = snapshot.midtones { next.midtones = amount }
       next.audioGains = snapshot.audioGains
       next.subtitleDelay = snapshot.subtitleDelay
     }
@@ -193,6 +209,24 @@ final class PlaybackSettingsModel: ObservableObject {
       self.snapshot.videoValues[index] = value.rounded()
       self.perform(.image(index, Int(value.rounded())))
     })
+  }
+
+  var midtonesBinding: Binding<Double> {
+    Binding(get: { Double(self.snapshot.midtones ?? 0) }, set: { value in
+      guard value.isFinite else { return }
+      self.setMidtones(Int(min(100, max(0, value.rounded()))))
+    })
+  }
+
+  func setMidtones(_ amount: Int) {
+    guard let current = snapshot.midtones, current != amount else { return }
+    if current > 0 { previousMidtones = current }
+    snapshot.midtones = amount
+    perform(.midtones(amount))
+  }
+
+  func toggleMidtones() {
+    setMidtones(snapshot.midtones == 0 ? previousMidtones : 0)
   }
 
   func gain(_ band: Int) -> Double {
@@ -255,6 +289,7 @@ final class PlaybackSettingsModel: ObservableObject {
   }
 
   func resetImage() {
+    setMidtones(0)
     for index in snapshot.videoValues.indices { imageBinding(index).wrappedValue = 0 }
   }
 
@@ -364,6 +399,18 @@ struct PlaybackSettingsView: View {
   @ViewBuilder private var videoSection: some View {
     Section { videoMenu }
     Section("Picture adjustments") {
+      if let amount = model.snapshot.midtones {
+        HStack {
+          if model.midtonesControl == .button {
+            Toggle(model.midtonesControl.title, isOn: Binding(get: { amount > 0 }, set: { _ in model.toggleMidtones() }))
+          } else {
+            Slider(value: model.midtonesBinding, in: 0...100, step: 1,
+                   onEditingChanged: model.setEditing) { Text(model.midtonesControl.title) }
+            Text("\(amount)").monospacedDigit().frame(width: 32, alignment: .trailing)
+          }
+          MidtonesMenu(model: model)
+        }
+      }
       Grid(horizontalSpacing: 12, verticalSpacing: 8) {
         ForEach(imageLabels.indices, id: \.self) { index in
           sliderRow(imageLabels[index], value: model.imageBinding(index), range: -100...100, unit: "")
@@ -528,6 +575,26 @@ struct PlaybackSettingsView: View {
   }
 }
 
+
+private struct MidtonesMenu: View {
+  @ObservedObject var model: PlaybackSettingsModel
+
+  var body: some View {
+    Menu {
+      Picker("Control", selection: $model.midtonesControl) {
+        ForEach(MidtonesControl.allCases, id: \.self) { control in
+          Text(control.menuTitle).tag(control)
+        }
+      }.pickerStyle(.inline)
+      Divider()
+      Button("Reset to Default") { model.setMidtones(0) }.disabled(model.snapshot.midtones == 0)
+    } label: {
+      Label("Midtone control", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
+    }
+    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+    .help("Choose a slider or button")
+  }
+}
 
 /// The same card layout is used by every embedded OSC location.
 struct PlaybackFeatureBadge: View {
@@ -853,15 +920,30 @@ struct PlaybackSettingsCards: View {
       }
       value.wrappedValue = next
     })
+    return pictureSlider(title, symbol: symbol, value: snapped, range: -100...100)
+  }
+
+  private func pictureSlider(_ title: String, symbol: String, value: Binding<Double>,
+                             range: ClosedRange<Double>) -> some View {
+    let centered = range.lowerBound < 0
+    let fraction = (value.wrappedValue - range.lowerBound) / (range.upperBound - range.lowerBound)
     return VStack(alignment: .leading, spacing: 8) {
-      HStack { Text(title); Spacer(); Text(String(Int(model.snapshot.videoValues[index]))).monospacedDigit().foregroundStyle(foreground.opacity(0.7)) }
+      HStack(spacing: 6) {
+        Text(title)
+        Spacer()
+        Text(String(Int(value.wrappedValue))).monospacedDigit().foregroundStyle(foreground.opacity(0.7))
+        if !centered { MidtonesMenu(model: model) }
+      }
       HStack(spacing: 8) {
         AdjustmentGlyph(symbol: symbol, headroom: displayHeadroom()).frame(width: 24)
-        Slider(value: snapped, in: -100...100, onEditingChanged: model.setEditing)
+        Slider(value: value, in: range, onEditingChanged: model.setEditing)
           .tint(foreground).controlSize(.small).accessibilityLabel(title)
-          .modifier(PlaybackSliderThumb(fraction: (value.wrappedValue + 100) / 200, controlSize: .small, headroom: displayHeadroom()))
-          .overlay(Rectangle().fill(foreground.opacity(0.7)).frame(width: 1, height: 9).allowsHitTesting(false))
-          .contextMenu { Button("Reset to Default") { model.imageBinding(index).wrappedValue = 0 } }
+          .accessibilityValue(String(Int(value.wrappedValue)))
+          .modifier(PlaybackSliderThumb(fraction: fraction, controlSize: .small, headroom: displayHeadroom()))
+          .overlay {
+            if centered { Rectangle().fill(foreground.opacity(0.7)).frame(width: 1, height: 9).allowsHitTesting(false) }
+          }
+          .contextMenu { Button("Reset to Default") { value.wrappedValue = 0 } }
       }.frame(height: 18)
     }.padding(12).frame(width: cardWidth, height: 66)
       .background { cardHitArea.glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24)) }
@@ -913,7 +995,7 @@ struct PlaybackSettingsCards: View {
       trackCard("Audio", kind: .audio, tracks: model.snapshot.audioTracks, selected: model.snapshot.audioID)
       if model.snapshot.atmosAvailable {
         featureToggle("Atmos", symbol: "person.spatialaudio.fill", enabled: model.snapshot.atmosEnabled,
-                      available: true, action: .toggleAtmos)
+                      available: true) { model.perform(.toggleAtmos) }
       }
       trackCard("Subtitle", kind: .subtitles, tracks: model.snapshot.subtitleTracks, selected: model.snapshot.subtitleID)
       equalizer
@@ -921,9 +1003,9 @@ struct PlaybackSettingsCards: View {
   }
 
   private func featureToggle(_ title: String, symbol: String, enabled: Bool, available: Bool,
-                             action: PlaybackSettingsAction) -> some View {
+                             action: @escaping () -> Void) -> some View {
     let status = available ? (enabled ? "On" : "Off") : "Unavailable"
-    return bubble(Button { model.perform(action) } label: {
+    return bubble(Button(action: action) {
       HStack(spacing: 8) {
         PlaybackFeatureBadge(symbol: symbol, enabled: enabled, headroom: displayHeadroom())
         VStack(alignment: .leading, spacing: 1) {
@@ -945,8 +1027,17 @@ struct PlaybackSettingsCards: View {
     VStack(alignment: .trailing, spacing: 6) {
       trackCard("Video", kind: .video, tracks: model.snapshot.videoTracks, selected: model.snapshot.videoID, height: 69)
       featureToggle("HDR", symbol: model.snapshot.hdrEnabled ? "sun.max.fill" : "sun.max",
-                    enabled: model.snapshot.hdrEnabled, available: model.snapshot.hdrAvailable,
-                    action: .toggleHDR)
+                    enabled: model.snapshot.hdrEnabled, available: model.snapshot.hdrAvailable) { model.perform(.toggleHDR) }
+      if let amount = model.snapshot.midtones {
+        if model.midtonesControl == .button {
+          featureToggle(model.midtonesControl.title, symbol: "sun.horizon.fill", enabled: amount > 0,
+                        available: true, action: model.toggleMidtones)
+            .overlay(alignment: .trailing) { MidtonesMenu(model: model).padding(.trailing, 12) }
+        } else {
+          pictureSlider(model.midtonesControl.title, symbol: "sun.horizon.fill",
+                        value: model.midtonesBinding, range: 0...100)
+        }
+      }
       neutralSlider("Brightness", symbol: "sun.max", index: 0)
       neutralSlider("Contrast", symbol: "circle.lefthalf.filled", index: 1)
       neutralSlider("Saturation", symbol: "drop.fill", index: 2)
@@ -994,7 +1085,8 @@ struct PlaybackSettingsCards: View {
     GeometryReader { viewport in
       let size = viewport.size
       let scale = min(1, max(1, size.height - 80) / 440, max(1, size.width - 2 * edgeInset) / (3 * cardWidth))
-      let columnScale = model.snapshot.atmosAvailable ? min(scale, max(1, size.height - 2 * edgeInset) / 498) : scale
+      let extraRow = model.snapshot.atmosAvailable || model.snapshot.midtones != nil
+      let columnScale = extraRow ? min(scale, max(1, size.height - 2 * edgeInset) / 501) : scale
       ZStack {
         if expanded { SettingsVideoBackground(dismiss: dismissOutside).transition(.identity) }
         subtitleControls(in: size, scale: scale)
