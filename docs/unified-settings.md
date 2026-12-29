@@ -7,15 +7,25 @@ Audio and subtitle tracks sit on the left with EQ. Video tracks, crop, HDR and p
 ## Midtones
 
 Press Command-comma during playback. **Midtones** is below HDR on the right.
-Start at 50 with Contrast at 0. Return to 0 for the original picture.
+Leave Contrast at 0 when trying Midtones.
+
+- **Auto** chooses the lift for each scene. The slider follows the picture.
+- **Up to 50** does the same with a ceiling. Move the slider to change that
+  ceiling. The button shows the limit and the number beside Midtones shows
+  the lift in use.
+
+Press the active button again to return to the previous manual strength.
+With both buttons off, set Midtones to 0 for the original picture.
 The lift tapers off toward highlights. Peak values above 600 nits stay at
 their original level in native HDR. SDR white stays put.
 
 Use the ellipsis to choose **Midtones** or **Midtone Lift** as a slider or
 **Midtone Lift** as a button. Changing the control keeps the same strength.
 The button switches between 0 and the previous strength, initially 50.
-The control choice is shared across videos. Strength follows the picture
-settings in mpv’s watch-later data. Older libraries hide the row.
+The control choice is shared across videos. Manual strength, mode and
+ceiling follow the picture settings in mpv’s watch-later data. Reset
+restores manual control at 0 with a ceiling of 50. Older libraries show
+only the controls they support.
 
 ## Subtitle styles
 

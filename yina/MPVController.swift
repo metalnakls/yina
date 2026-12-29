@@ -1931,8 +1931,8 @@ class MPVController: NSObject {
         case "midtones-limit": player.info.midtonesLimit = Int(data)
         case "midtones-current":
           player.info.currentMidtones = Int(data)
-          guard player.info.automaticMidtones != 0,
-                PlaybackSettingsWindowController.isShown(for: player) else { return }
+          PlaybackSettingsWindowController.updateMidtones(Int(data), for: player)
+          return
         default: player.info.midtones = Int(data)
         }
         player.postNotification(.yinaVideoEqualizerChanged)

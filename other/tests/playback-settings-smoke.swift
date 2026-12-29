@@ -47,7 +47,16 @@ struct PlaybackSettingsSmoke {
     do {
       let picture = PlaybackSettingsModel(styles: [], overrides: [])
       var amounts: [Int] = []
-      picture.perform = { if case .midtones(let amount) = $0 { amounts.append(amount) } }
+      var modes: [MidtonesMode] = []
+      var limits: [Int] = []
+      picture.perform = {
+        switch $0 {
+        case .midtones(let amount): amounts.append(amount)
+        case .midtonesMode(let mode): modes.append(mode)
+        case .midtonesLimit(let limit): limits.append(limit)
+        default: break
+        }
+      }
       let cards = PlaybackSettingsCards(model: picture, isPlaying: { false })
       let plain = NSHostingView(rootView: cards.videoColumn).fittingSize
       picture.toggleMidtones()
@@ -74,7 +83,36 @@ struct PlaybackSettingsSmoke {
       picture.midtonesBinding.wrappedValue = 110
       picture.resetImage()
       precondition(amounts == [50, 37, 0, 37, 100, 0])
-      print("PASS: Midtones slider, toggle, reset and all three card layouts")
+      picture.toggleMidtonesMode(.automatic)
+      precondition(modes.isEmpty, "Older engines have no Auto buttons")
+      state.midtones = 37
+      state.midtonesMode = .manual
+      state.currentMidtones = 81
+      picture.receive(state)
+      picture.midtonesControl = .button
+      precondition(picture.usesMidtonesButton)
+      picture.toggleMidtonesMode(.automatic)
+      picture.midtonesBinding.wrappedValue = 18
+      precondition(!picture.usesMidtonesButton && picture.displayedMidtones == 81)
+      precondition(picture.snapshot.midtones == 37 && limits.isEmpty)
+      picture.toggleMidtonesMode(.limited)
+      precondition(picture.midtonesBinding.wrappedValue == 50)
+      picture.setEditing(true)
+      picture.midtonesBinding.wrappedValue = 26.6
+      state.midtonesMode = .limited
+      state.currentMidtones = 20
+      picture.receive(state)
+      picture.setEditing(false)
+      precondition(picture.displayedMidtones == 20 && picture.midtonesBinding.wrappedValue == 27)
+      let size = NSHostingView(rootView: cards.videoColumn).fittingSize
+      precondition(size.width == plain.width && size.height == plain.height + 106)
+      picture.toggleMidtonesMode(.limited)
+      precondition(picture.usesMidtonesButton && picture.midtonesBinding.wrappedValue == 37)
+      picture.toggleMidtonesMode(.automatic)
+      picture.resetImage()
+      precondition(modes == [.automatic, .limited, .manual, .automatic, .manual])
+      precondition(limits == [27, 50] && picture.snapshot.midtones == 0)
+      print("PASS: Midtones control layouts, exclusive automatic modes, ceiling and reset")
       if CommandLine.arguments.contains("--midtones") { return }
     }
     for name in ["drop.fill", "chart.xyaxis.line", "sun.max.fill", "sun.horizon.fill", "person.spatialaudio.fill", "chevron.left", "chevron.right", "dots", "curve"] {

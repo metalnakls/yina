@@ -17,6 +17,13 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     instance?.isShown(for: player) == true
   }
 
+  // A changing meter must not rebuild the track menus and subtitle sample.
+  static func updateMidtones(_ amount: Int, for player: PlayerCore) {
+    guard let instance, instance.isShown(for: player),
+          !instance.model.manualMidtones, instance.model.snapshot.currentMidtones != amount else { return }
+    instance.model.snapshot.currentMidtones = amount
+  }
+
   let model: PlaybackSettingsModel
   private weak var player: PlayerCore?
   private var observations: [NSObjectProtocol] = []
@@ -189,6 +196,11 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     snapshot.videoID = info.vid ?? 0
     if snapshot.videoID > 0 && player.mpv.supportsMidtones {
       snapshot.midtones = info.midtones
+      if player.mpv.supportsAutomaticMidtones {
+        snapshot.midtonesMode = MidtonesMode(rawValue: info.automaticMidtones) ?? .manual
+        snapshot.midtonesLimit = info.midtonesLimit
+        snapshot.currentMidtones = info.currentMidtones ?? info.midtones
+      }
     }
     snapshot.autoGain = player.autoGainState
     snapshot.audioID = info.aid ?? 0
@@ -312,6 +324,10 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     switch action {
     case .midtones(let value):
       player.setVideoEqualizer(forOption: .midtones, value: value)
+    case .midtonesMode(let mode):
+      player.setVideoEqualizer(forOption: .automaticMidtones, value: mode.rawValue)
+    case .midtonesLimit(let value):
+      player.setVideoEqualizer(forOption: .midtonesLimit, value: value)
     case .image(let index, let value):
       let options: [PlayerCore.VideoEqualizerType] = [.brightness, .contrast, .saturation, .gamma, .hue]
       guard options.indices.contains(index) else { return }
