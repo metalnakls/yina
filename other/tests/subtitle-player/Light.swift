@@ -1,6 +1,7 @@
 import Cocoa
 import Metal
 import QuartzCore
+import simd
 
 struct PreviewError: LocalizedError {
   let errorDescription: String?
@@ -53,9 +54,12 @@ private struct Settings {
   var target: SIMD2<Float>
   var dt, limit: Float
   var clear, paused, parts: UInt32
+  var origin, scale: SIMD2<Float>
 }
 
 final class Light {
+  static let columns = 16, rows = 4
+  static let fieldBytes = columns * rows * MemoryLayout<SIMD4<Float>>.stride
   private let settle: MTLComputePipelineState
   private var shapes: [MTLPixelFormat: MTLRenderPipelineState] = [:]
   private let fields: [MTLBuffer]
@@ -65,16 +69,17 @@ final class Light {
   var paused = false
   var needsPausedSample: Bool { paused && adaptive }
   var headroom: Float = 1
-  var ceiling: Float { min(720,203*max(1,headroom)) }
+  static func ceiling(_ room:Float) -> Float { min(1000,203*max(1,room)) }
   var adaptive = true { didSet { if oldValue != adaptive { reset() } } }
 
   init(_ device: MTLDevice) throws {
     guard let url = Bundle.main.url(forResource:"Exposure", withExtension:"metal") else {
       throw PreviewError("Missing subtitle shader")
     }
-    let library = try device.makeLibrary(source: String(contentsOf:url, encoding:.utf8), options:nil)
+    let options = MTLCompileOptions()
+    options.preprocessorMacros = ["COLUMNS":Self.columns as NSNumber, "ROWS":Self.rows as NSNumber]
+    let library = try device.makeLibrary(source: String(contentsOf:url, encoding:.utf8), options:options)
     settle = try device.makeComputePipelineState(function: library.makeFunction(name:"settle")!)
-    guard settle.threadExecutionWidth == 32 else { throw PreviewError("This preview needs Apple silicon.") }
     for format: MTLPixelFormat in [.bgra8Unorm, .bgra10_xr] {
       let pipeline = MTLRenderPipelineDescriptor()
       pipeline.colorAttachments[0].pixelFormat = format
@@ -83,8 +88,8 @@ final class Light {
       shapes[format] = try device.makeRenderPipelineState(descriptor:pipeline)
     }
     // One short GPU-only light history per simultaneous text track.
-    fields = (0..<2).map { _ in device.makeBuffer(length:32, options:.storageModePrivate)! }
-    precondition(MemoryLayout<Settings>.stride == 32)
+    fields = (0..<2).map { _ in device.makeBuffer(length:Self.fieldBytes, options:.storageModePrivate)! }
+    precondition(MemoryLayout<Settings>.stride == 48 && Self.columns * Self.rows <= 256)
   }
 
   func reset() { active = 0 }
@@ -93,12 +98,23 @@ final class Light {
             _ bytes: UnsafeRawPointer, _ count: Int) -> Bool {
     guard adaptive, !target.isFramebufferOnly, overlays < fields.count, let pipeline = shapes[target.pixelFormat],
           count > 0, count <= 80 else { return false }
+    // Fit the field to the visible libass quads. No video pixels cross to the CPU.
+    var low = SIMD2<Float>(repeating:.infinity), high = -low
+    for i in 0..<count {
+      let part = bytes.advanced(by:48*i)
+      guard part.load(fromByteOffset:44,as:Float.self) > 0 else { continue }
+      let rect = part.loadUnaligned(fromByteOffset:16,as:SIMD4<Float>.self)
+      low = simd_min(low,SIMD2(rect.x,rect.y))
+      high = simd_max(high,SIMD2(rect.z,rect.w))
+    }
+    guard high.x > low.x, high.y > low.y else { return false }
     let dt = Float(CACurrentMediaTime() - last)
     let pq = target.pixelFormat == .bgra10_xr
     var settings = Settings(target: SIMD2(Float(target.width),Float(target.height)),
-                            dt:min(0.08,max(0,dt)),limit:pq ? ceiling : 1,
+                            dt:min(0.08,max(0,dt)),limit:pq ? Self.ceiling(headroom) : 1,
                             clear:overlays >= active || dt > 0.4 ? 1 : 0, paused:paused ? 1 : 0,
-                            parts:UInt32(count))
+                            parts:UInt32(count),origin:low,
+                            scale:SIMD2(Float(Self.columns),Float(Self.rows))/(high-low))
     let field = fields[overlays]
     let size = MemoryLayout<Settings>.stride
     guard let compute = command.makeComputeCommandEncoder() else { return false }
@@ -135,9 +151,9 @@ final class Light {
   }
 
   // Test-only. Sample the meter after timing, never during normal playback.
-  func readWhite(_ command: MTLCommandBuffer, into result: MTLBuffer) {
+  func readField(_ command: MTLCommandBuffer, into result: MTLBuffer) {
     guard let blit = command.makeBlitCommandEncoder() else { return }
-    blit.copy(from:fields[0],sourceOffset:0,to:result,destinationOffset:0,size:32)
+    blit.copy(from:fields[0],sourceOffset:0,to:result,destinationOffset:0,size:Self.fieldBytes)
     blit.endEncoding()
   }
 }

@@ -2,7 +2,6 @@
 using namespace metal;
 
 // Use mpv's exact glyph coordinates and alpha, including the 0.42 blur.
-// Each track gets one neutral brightness, uniform across every line.
 struct Part {
     float4 src, dst, color;
 };
@@ -10,49 +9,35 @@ struct Settings {
     float2 target;
     float dt, limit;
     uint clear, paused, parts;
-};
-struct Meter {
-    float4 white; // encoded level, filtered nits, target nits, sample weight
-    float4 scene; // highlight, lower band, gray mix, change in signal
+    float2 origin, scale;
 };
 
-inline float pqCode(float nits) {
-    float p = pow(nits / 10000.f, 2610.f / 16384.f);
+inline float encode(float light, bool pq) {
+    if (!pq) return 1.055f * pow(light/203.f,1.f/2.4f) - .055f;
+    float p = pow(light / 10000.f, 2610.f / 16384.f);
     return pow((3424.f + 77216.f*p) / (4096.f + 76544.f*p), 2523.f/32.f);
 }
 
-inline float nits(float code, bool pq) {
-    if (!pq) return 203 * (code <= .04045f ? code/12.92f : pow((code+.055f)/1.055f,2.4f));
-    float p = pow(code,32.f/2523.f);
-    return 10000 * pow(max(4096*p-3424,0.f)/(77216-76544*p),16384.f/2610.f);
-}
-
-inline float encode(float light, bool pq) {
-    return pq ? pqCode(light) : 1.055f * pow(light/203.f,1.f/2.4f) - .055f;
-}
-
-// Average only the fraction of this bin in the requested percentile range.
-// One SIMD group handles the entire histogram. Tiny specular glints never
-// set the target, and a single passing reflection cannot invert half a word.
-inline float band(float signal, float start, float end, float low, float high) {
-    float mass = max(0.f,min(end,high)-max(start,low));
-    return simd_sum(mass * signal) / (high-low);
-}
-
-// Sample the current drawable only inside mpv's text quads. The histogram
-// lives in a single threadgroup and is consumed before the glyphs are drawn.
-kernel void settle(device Meter &meter [[buffer(0)]], constant Settings &s [[buffer(1)]],
+// One threadgroup samples the picture through the actual letterforms.
+// Keep highlights local to a few letters. Never darken the picture or invert
+// the words when a reflection covers the entire caption.
+kernel void settle(device float4 *field [[buffer(0)]], constant Settings &s [[buffer(1)]],
                    constant Part *parts [[buffer(2)]], texture2d<half> atlas [[texture(0)]],
                    texture2d<float,access::read> frame [[texture(1)]],
                    uint i [[thread_index_in_threadgroup]]) {
-    threadgroup atomic_uint bins[32];
-    if (i < 32) atomic_store_explicit(&bins[i],0u,memory_order_relaxed);
+    constexpr uint count = COLUMNS * ROWS;
+    threadgroup atomic_uint energy[count], coverage[count];
+    threadgroup float2 samples[count];
+    if (i < count) {
+        atomic_store_explicit(&energy[i],0u,memory_order_relaxed);
+        atomic_store_explicit(&coverage[i],0u,memory_order_relaxed);
+    }
     threadgroup_barrier(mem_flags::mem_threadgroup);
     bool pq = s.limit > 1;
     float3 weights = pq ? float3(.2627,.678,.0593) : float3(.2126,.7152,.0722);
     constexpr sampler linear(coord::pixel, filter::linear, address::clamp_to_edge);
     float spacing = max(2.f, s.target.y/430.f);
-    for(uint k=0; k<s.parts; ++k) {
+    for (uint k=0; k<s.parts; ++k) {
         Part part = parts[k];
         if (part.color.a <= 0) continue;
         float2 size = part.dst.zw-part.dst.xy;
@@ -61,52 +46,59 @@ kernel void settle(device Meter &meter [[buffer(0)]], constant Settings &s [[buf
             float2 uv = (float2(j%grid.x,j/grid.x)+.5f)/float2(grid);
             float2 pos = part.dst.xy+uv*size;
             if (any(pos<0.f) || any(pos>=s.target)) continue;
-            float alpha = float(atlas.sample(linear, mix(part.src.xy,part.src.zw,uv)).r) * part.color.a;
+            float alpha = float(atlas.sample(linear,mix(part.src.xy,part.src.zw,uv)).r);
             if (alpha <= .12f) continue;
             float code = dot(frame.read(uint2(pos)).rgb,weights);
-            uint bin = min(31u,uint(saturate(code)*32));
-            atomic_fetch_add_explicit(&bins[bin],uint(255*alpha+.5f),memory_order_relaxed);
+            // Give ordinary water paper white. Spend extended range on the glints.
+            float light = pq ? 180 + 23*smoothstep(.15f,.48f,code)
+                                    + (s.limit-203)*smoothstep(.275f,.75f,code)
+                             : 180 + 23*smoothstep(.12f,.85f,code);
+            uint2 cell = min(uint2((pos-s.origin)*s.scale),uint2(COLUMNS-1,ROWS-1));
+            uint index = cell.y*COLUMNS+cell.x;
+            uint weight = uint(63*alpha+.5f);
+            atomic_fetch_add_explicit(&energy[index],uint(weight*light+.5f),memory_order_relaxed);
+            atomic_fetch_add_explicit(&coverage[index],weight,memory_order_relaxed);
         }
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    if (i>=32) return;
-    float weight = float(atomic_load_explicit(&bins[i],memory_order_relaxed));
-    float total = simd_sum(weight);
-    float start = simd_prefix_exclusive_sum(weight) / max(total,1.f);
-    float end = start + weight / max(total,1.f);
-    float signal = (i+.5f)/32;
-    float upper = band(signal,start,end,.65f,.87f);
-    float lower = band(signal,start,end,.20f,.44f);
-    if (i != 0) return;
-
-    float limit = pq ? s.limit : 203.f;
-    float high = nits(upper,pq);
-    float base = nits(lower,pq);
-    float white = min(limit,180.f + 1.9f*high);
-    float gray = clamp(.34f*base,44.f,86.f);
-
-    // No dwell or polarity switch. Start rolling off as bright detail spreads
-    // across the caption. Interpolate in display code so the fade reads evenly.
-    float pressure = smoothstep(.30f,.74f,high/limit);
-    float spread = smoothstep(28.f,clamp(.31f*limit,80.f,128.f),base);
-    float amount = pressure * spread;
-    float target = mix(encode(white,pq),encode(gray,pq),amount);
-    float value = target;
-    bool fresh = s.clear || s.paused || meter.white.w == 0;
-    if (!fresh) {
-        float delta = target - meter.white.x;
-        float maxStep = (pq ? 1.18f : 3.0f)*clamp(s.dt,.001f,1.f/24);
-        float fraction = 1-exp(-s.dt/mix(.086f,.014f,smoothstep(.10f,.70f,abs(delta)/maxStep)));
-        value = meter.white.x + maxStep*tanh(fraction*delta/maxStep);
+    if (i < count) {
+        samples[i] = float2(atomic_load_explicit(&energy[i],memory_order_relaxed),
+                            atomic_load_explicit(&coverage[i],memory_order_relaxed));
     }
-    value = min(value,encode(limit,pq));
-    meter.scene = float4(high,base,amount,fresh ? 0 : abs(value-meter.white.x));
-    meter.white = float4(value,nits(value,pq),nits(target,pq),total);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (i >= count) return;
+
+    // Filter across letter gaps with less spill between lines.
+    int2 cell = int2(i%COLUMNS,i/COLUMNS);
+    float2 sum = 0;
+    for (int dy=-1; dy<=1; ++dy) {
+        for (int dx=-1; dx<=1; ++dx) {
+            int2 near = cell + int2(dx,dy);
+            if (any(near<0) || near.x>=COLUMNS || near.y>=ROWS) continue;
+            sum += samples[near.y*COLUMNS+near.x] * (dx==0 ? 2 : 1) * (dy==0 ? 4 : 1);
+        }
+    }
+    float target = encode(sum.y>0 ? sum.x/sum.y : 180.f,pq);
+    float value = target, velocity = 0;
+    // Critically damped in perceptual space. A step settles 95% in 0.5 s
+    // at any frame rate. A paused seek gets the destination immediately.
+    if (!s.clear && !s.paused) {
+        float2 prev = field[i].xy;
+        constexpr float rate = 9.5f;
+        float gap = prev.x-target, slope = prev.y+rate*gap;
+        float decay = exp(-rate*s.dt);
+        value = target + (gap+slope*s.dt)*decay;
+        velocity = (prev.y-rate*slope*s.dt)*decay;
+    }
+    float ceiling = encode(pq ? s.limit : 203.f,pq);
+    if (value > ceiling) { value = ceiling; velocity = min(velocity,0.f); }
+    field[i] = float4(value,velocity,target,samples[i].y);
 }
 
 struct Vertex {
     float4 position [[position]];
     float2 uv;
+    float2 cell;
     float alpha [[flat]];
 };
 
@@ -118,16 +110,23 @@ vertex Vertex shape(uint v [[vertex_id]], uint i [[instance_id]],
     Vertex o;
     o.position = float4(pos/s.target * float2(2,-2) + float2(-1,1), 0, 1);
     o.uv = mix(part.src.xy,part.src.zw,u);
+    o.cell = (pos-s.origin)*s.scale-.5f;
     o.alpha = part.color.a;
     return o;
 }
 
 fragment float4 illuminate(Vertex in [[stage_in]], float4 image [[color(0)]],
                            texture2d<half> atlas [[texture(0)]],
-                           device const Meter &meter [[buffer(0)]]) {
+                           device const float4 *field [[buffer(0)]]) {
     constexpr sampler linear(coord::pixel, filter::linear, address::clamp_to_edge);
     float alpha = float(atlas.sample(linear,in.uv).r) * in.alpha;
     if (alpha <= 0) discard_fragment();
 
-    return float4(mix(image.rgb,float3(meter.white.x),alpha),image.a);
+    // A continuous surface across the text, including inside each stroke.
+    float2 p = clamp(in.cell,float2(0),float2(COLUMNS-1,ROWS-1));
+    uint2 lo = uint2(p), hi = min(lo+1,uint2(COLUMNS-1,ROWS-1));
+    float2 f = fract(p);
+    float top = mix(field[lo.y*COLUMNS+lo.x].x,field[lo.y*COLUMNS+hi.x].x,f.x);
+    float bottom = mix(field[hi.y*COLUMNS+lo.x].x,field[hi.y*COLUMNS+hi.x].x,f.x);
+    return float4(mix(image.rgb,float3(mix(top,bottom,f.y)),alpha),image.a);
 }

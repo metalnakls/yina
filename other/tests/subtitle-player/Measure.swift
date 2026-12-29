@@ -27,18 +27,41 @@ final class FrameProbe {
   private var draws = 0
   private var readNext = false
   private var follow = false
-  private var readings = [(white: SIMD4<Float>, scene: SIMD4<Float>)]()
+  // Evaluate the same field used by the fragment shader. Ignore cells in
+  // the whitespace when comparing the left and right halves of the cue.
+  private struct Reading {
+    let cells: [SIMD4<Float>]
+    var low = Float.infinity, high: Float = 0
+    var left: Float = 0, right: Float = 0
+
+    init(_ buffer:MTLBuffer) {
+      cells = Array(UnsafeBufferPointer(start:buffer.contents().assumingMemoryBound(to:SIMD4<Float>.self),
+                                        count:Light.rows*Light.columns))
+      var weight = SIMD2<Float>.zero, total = SIMD2<Float>.zero
+      for (i,cell) in cells.enumerated() where cell.w > 0 {
+        let p = pow(cell.x,32/2523)
+        let nits = 10000 * pow(max(4096*p-3424,0)/(77216-76544*p),16384/2610)
+        low = min(low,nits)
+        high = max(high,nits)
+        let side = i%Light.columns < Light.columns/2 ? 0 : 1
+        total[side] += nits*cell.w
+        weight[side] += cell.w
+      }
+      left = total.x/max(1,weight.x)
+      right = total.y/max(1,weight.y)
+    }
+  }
+  private var readings = [Reading]()
 
   func readMeterIfNeeded(_ command: MTLCommandBuffer, _ light: Light) {
     guard readNext || follow else {return}
     readNext = false
-    let data = command.device.makeBuffer(length:32,options:.storageModeShared)!
-    light.readWhite(command,into:data)
+    let data = command.device.makeBuffer(length:Light.fieldBytes,options:.storageModeShared)!
+    light.readField(command,into:data)
     command.addCompletedHandler { cb in
       guard cb.status == .completed else {return}
-      let value = data.contents().load(as:SIMD4<Float>.self)
-      let scene = data.contents().advanced(by:16).load(as:SIMD4<Float>.self)
-      DispatchQueue.main.async {self.readings.append((value,scene))}
+      let reading = Reading(data)
+      DispatchQueue.main.async {self.readings.append(reading)}
     }
   }
 
@@ -188,10 +211,10 @@ final class FrameProbe {
     if CommandLine.arguments.contains("--timing-only") {return}
     player.command("set","pause","yes")
     let room = player.drawQueue.sync { player.layer.light!.headroom }
-    // Sample one pass from dark to glint to glare and back. Repeat the glint
-    // with fixed headroom so the result doesn't depend on display brightness.
-    let checks: [(Double,Float)] = [(0.12,room),(1.50,room),(1.98,room),(2.9,room),
-                                   (1.50,1),(1.50,4),(1.98,1),(1.98,4)]
+    // Repeat the sweep with fixed headroom so the directional checks also
+    // run when the attached screen is already at its SDR ceiling.
+    let checks: [(Double,Float)] = [(0.12,room),(1.50,room),(1.98,room),(2.90,room),
+                                   (0.12,4),(1.50,4),(1.98,4),(2.90,4),(1.98,1)]
     for (index, test) in checks.enumerated() {
       let (position,headroom) = test
       player.command("seek",String(position),"absolute+exact")
@@ -201,25 +224,23 @@ final class FrameProbe {
       player.drawQueue.sync { self.readNext = true }
       player.setAdaptive(true)
       for _ in 0..<90 where readings.count <= index { advance(0.02) }
-      guard readings.count > index, readings[index].white.w > 0 else {throw PreviewError("Missing brightness reading")}
-      let (value,scene) = readings[index]
-      print(String(format:"%.2f s at %.2fx: lower %.1f, upper %.1f, text %.1f nits",
-                   position,headroom,scene.y,scene.x,value.y),scene.z >= 0.99 ? "gray" : scene.z > 0 ? "transition" : "white")
-      guard value.y >= 43.9 && value.y <= min(720,203*max(1,headroom))+0.2 else {
-        throw PreviewError("Auto HDR target was outside the expected range")
+      guard readings.count > index else {throw PreviewError("Missing brightness reading")}
+      let r = readings[index]
+      print(String(format:"%.2f s at %.2fx: %.1f–%.1f nits, left %.1f right %.1f",
+                   position,headroom,r.low,r.high,r.left,r.right))
+      guard r.low >= 179.8, r.high >= r.low, r.high <= Light.ceiling(headroom)+0.2 else {
+        throw PreviewError("Auto HDR field was outside the expected range")
       }
     }
-    guard readings[0].white.y > readings[0].scene.x, readings[0].scene.z == 0,
-          readings[5].white.y > readings[5].scene.x, readings[5].white.y > readings[4].white.y,
-          readings[3].scene.z == 0,
-          [2,6,7].allSatisfy({ readings[$0].scene.z == 1 && readings[$0].white.y < readings[$0].scene.y })
-    else {
-      throw PreviewError("Expected brighter text with room to spare and neutral gray over sustained glare")
+    guard readings[4].high < 230, readings[5].left > readings[5].right+50,
+          readings[6].low > 203, readings[6].high > 600,
+          readings[7].right > readings[7].left+50, readings[8].high <= 203.2 else {
+      throw PreviewError("Expected local HDR highlights over the moving reflection")
     }
-    // Collect only the meter state for one moving reflection after timing.
-    player.drawQueue.sync { player.layer.light?.headroom = room }
     player.command("seek","0.5","absolute+exact")
     advance(0.25)
+    player.drawQueue.sync { player.layer.light?.headroom = 4 }
+    player.setAdaptive(true)
     player.drawQueue.sync { self.follow = true }
     player.command("set","pause","no")
     let stop = Date(timeIntervalSinceNow:6)
@@ -228,14 +249,24 @@ final class FrameProbe {
     player.command("set","pause","yes")
     advance(0.1)
     let live = Array(readings.dropFirst(checks.count))
-    let step = live.map { $0.scene.w }.max() ?? 1
-    let ramp = live.filter { $0.scene.z > 0.01 && $0.scene.z < 0.99 }.count
-    print("Moving frames \(live.count), partial gray mix \(ramp), largest PQ step \(step)")
-    print(live.map{String(Int($0.white.y.rounded()))}.joined(separator:" "))
-    guard live.count >= 60, step <= 0.050, ramp >= 2 else {
-      throw PreviewError("Unexpected step in moving Auto HDR response")
+    var step:Float = 0
+    for (a,b) in zip(live,live.dropFirst()) {
+      for (before,after) in zip(a.cells,b.cells) where before.w > 0 && after.w > 0 {
+        step = max(step,abs(before.x-after.x))
+      }
     }
-    player.command("seek","1.83","absolute+exact")
+    let spread = live.filter { $0.high-$0.low > 100 }.count
+    print("Moving frames \(live.count) at 4x, spread above 100 nits \(spread), largest PQ step \(step)")
+    print("Left/right",live.enumerated().filter{$0.offset%4 == 0}.map {
+      "\(Int($0.element.left.rounded()))/\(Int($0.element.right.rounded()))"
+    }.joined(separator:" "))
+    guard live.count >= 60, step < 0.035, spread > 12,
+          let first = live.firstIndex(where:{ $0.left > $0.right+50 }),
+          live.dropFirst(first+1).contains(where:{ $0.right > $0.left+50 }) else {
+      throw PreviewError("Expected a smooth sweep across the moving subtitles")
+    }
+    player.drawQueue.sync { player.layer.light?.headroom = room }
+    player.command("seek","1.50","absolute+exact")
     advance(0.35)
     player.drawQueue.sync { player.layer.framebufferOnly = false }
     for (i,label) in ["Original","Adaptive"].enumerated() {
