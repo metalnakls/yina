@@ -47,7 +47,11 @@ private final class Capture: NSObject, FFmpegControllerDelegate {
     let original = Data(#"{"brightness":8,"contrast":0,"saturation":0,"gamma":0,"hue":0}"#.utf8)
     let legacy = try JSONDecoder().decode(ShowCardPicture.self, from: original)
     precondition(legacy.brightness == 8 && (legacy.midtones ?? 0) == 0)
-    func draw(_ image: CGImage, range: Float, progress: Bool = false, midtones: Int = 0) -> [Float] {
+    var stripes: [SIMD3<Float>] = []
+    func draw(_ image: CGImage, range: Float, progress: Bool = false, midtones: Int = 0,
+              focused: Bool = false) -> [Float] {
+      var pose = pose
+      if focused { pose.labelOpacity = 0 }
       let art = renderer.artwork(image, midtones: midtones)!
       let tip: SIMD4<Float> = progress ? pose.metrics.progressTip(for: show) : [-1, 0, 0, 1]
       let item = ShowCarouselRenderer.Draw(pose: pose, labels: labels, image: art, previous: nil,
@@ -62,12 +66,46 @@ private final class Capture: NSObject, FFmpegControllerDelegate {
                         from: MTLRegionMake2D(0, 0, target.width, target.height), mipmapLevel: 0)
       }
       precondition(pixels[0].w == 0)
+      if focused {
+        stripes = stride(from: -105, through: 105, by: 30).map { x in
+          let p = pose.project([Float(x), 0])
+          let rgb = pixels[Int(p.y) * target.width + Int(p.x)]
+          return SIMD3(Float(rgb.x), Float(rgb.y), Float(rgb.z))
+        }
+      }
       func sample(_ p: CGPoint) -> Float { Float(pixels[Int(p.y) * target.width + Int(p.x)].y) }
       if progress {
         let point = pose.project(SIMD2(tip.x, tip.y) - pose.metrics.halfSize)
         precondition(sample(point) > 1.15, "SDR progress tip on HDR glass")
       }
       return [-90, -30, 30, 90].map { sample(pose.project([Float($0), -10])) }
+    }
+    let args = CommandLine.arguments
+    for (i, index) in args.indices.filter({ args[$0] == "--dolby" }).enumerated() {
+      let file = URL(fileURLWithPath: args[index + 1])
+      let png = URL(fileURLWithPath: args[index + 2])
+      let key = "dolby-\(i)"
+      if !args.contains("--relaunch") {
+        let capture = Capture()
+        let frame = capture.frame(file, card: true)
+        ThumbnailCache.write([frame], forName: key, forVideo: file, cardArtwork: true)
+      }
+      let cached = ThumbnailCache.readOneFrame(forName: key)!
+      let image = cached.image.cgImage(forProposedRect: nil, context: nil, hints: nil)!
+      precondition(cached.preservesHDR && image.bitsPerComponent >= 10 && image.colorSpace?.isHDR() == true)
+      let source = CGImageSourceCreateWithURL(png as CFURL, nil)!
+      let reference = CGImageSourceCreateImageAtIndex(source, 0, nil)!
+      precondition(reference.bitsPerComponent >= 10 && reference.colorSpace?.isHDR() == true)
+      _ = draw(reference, range: 8, focused: true)
+      let expected = stripes
+      _ = draw(image, range: 8, focused: true)
+      for (sample, target) in zip(stripes, expected) {
+        for c in 0..<3 {
+          precondition(abs(sample[c] - target[c]) < 0.002 + 0.012 * abs(target[c]),
+                       "Dolby Vision card \(sample), player \(target)")
+        }
+      }
+      print("Dolby Vision \(i + 1) matches the rendered player reference at all eight samples")
     }
     for name in ["smpte2084", "arib-std-b67"] {
       let url = root.appendingPathComponent(name + ".S01E01.mkv")

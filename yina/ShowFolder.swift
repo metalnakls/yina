@@ -371,7 +371,8 @@ extension ShowFolder {
 /// so changing a control never compounds it.
 struct ShowCardPicture: Codable, Equatable {
   static let saved = ShowCardMemory<Self>("YINAWelcomePictureV1")
-  static let properties = ["brightness", "contrast", "saturation", "gamma", "hue", "midtones"]
+  static let properties = ["brightness", "contrast", "saturation", "gamma", "hue", "midtones",
+                           "midtones-auto", "midtones-current"]
   var brightness = 0
   var contrast = 0
   var saturation = 0

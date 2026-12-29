@@ -64,6 +64,12 @@ final class ShowFolderCardView: NSButton {
   private var frameImage: ShowCarouselRenderer.Artwork?
   private var previous: ShowCarouselRenderer.Artwork?
   private var picture = ShowCardPicture()
+  fileprivate var playbackPicture: CGImage? {
+    // Neutral cards can pass the original 960px image straight to the
+    // player. Otherwise carry the corrections already applied to the face.
+    if picture == ShowCardPicture() { return source }
+    return frameImage?.picture() ?? source
+  }
   private var uploading = false
   private var revealStart: Double?
   // Only a confirmed miss enters the material sequence. Keep this flag
@@ -275,7 +281,7 @@ final class ShowFolderCardView: NSButton {
     if reduced, frameImage != nil { revealStart = time - exposure.revealDuration }
     let age = max(0, time - (revealStart ?? time))
     let reveal = Float(min(1, age / exposure.revealDuration))
-    let t = reduced || previous == nil ? 1 : Float(min(1, max(0, (time - refreshStart) / 2)))
+    let t = reduced || previous == nil ? 1 : Float(min(1, max(0, (time - refreshStart) / ShowCardPose.focusDuration)))
     if t == 1 { previous = nil }
     let saved = progress.x < 0 ? 0 : Float(show.progress)
     let sample = light.sample(saved, at: time, ambientTime: ambientTime, reduced: reduced)
@@ -337,7 +343,6 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   private var reduced = false
   private var backdropEnabled = true
   private var hdrEnabled = true
-  private var expandSDR = false
   private var lowPower = false
   private var tracking: NSTrackingArea?
   private var cards: [ShowFolderCardView] = []
@@ -396,7 +401,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     return true
   }
 
-  func focusForPlayback(_ url: URL) -> (frame: CGRect, radius: CGFloat)? {
+  func focusForPlayback(_ url: URL) -> (frame: CGRect, radius: CGFloat, picture: CGImage?)? {
     guard let window, window.isVisible, !reduced, renderer != nil, !isHidden,
           let from = poses.first(where: { cards[$0.index].show.resumeURL == url }) else { return nil }
     let to = from.playbackTarget(in: bounds)
@@ -408,7 +413,8 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     let frame = window.convertToScreen(convert(to.frame, to: nil))
     // Leave the original Metal bevel visible around the live image.
     let radius = CGFloat(to.metrics.radius * to.scale) * 0.69
-    return (frame.insetBy(dx: 1.5, dy: 1.5).integral, max(0, radius - 1.5))
+    let card = cards[from.index]
+    return (frame.insetBy(dx: 1.5, dy: 1.5).integral, max(0, radius - 1.5), card.playbackPicture)
   }
 
   /// Merge only the latest discovery batch, after the gesture finishes.
@@ -474,7 +480,6 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     backdropEnabled = !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
     hdrEnabled = defaults.object(forKey: "enableHdrSupport") as? Bool ?? true
     lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-    expandSDR = (defaults.object(forKey: "enableToneMapping") as? Bool ?? true) && !lowPower
     updateDynamicRange()
     appearDuration = min(0.75, max(0.05, defaults.object(forKey: "oscDissolveAppearDuration") as? Double ?? 0.25))
     disappearDuration = min(1, max(0.05, defaults.object(forKey: "oscDissolveDisappearDuration") as? Double ?? 0.3))
@@ -639,7 +644,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
         renderedContentHeadroom: 1)
       let headroom = Float(range)
       guard let buffer = renderer.encode(draws, size: bounds.size, into: drawable.texture,
-                                         backdrop: backdropEnabled, headroom: headroom, expandSDR: expandSDR) else { return }
+                                         backdrop: backdropEnabled, headroom: headroom) else { return }
       buffer.present(drawable)
       buffer.commit()
       let active = interacting || introStart != nil || quitStart != nil || abs(attention - (inside ? 1 : 0)) > 0.001 ||

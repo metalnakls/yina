@@ -1,8 +1,17 @@
 #!/usr/bin/env python3
-"""Decode signal bars through FFmpeg, the card cache and offscreen Metal."""
+"""Decode signal bars through FFmpeg, the card cache and offscreen Metal.
+
+Optional --dolby pairs use an eight-stripe clip and its neutral 16-bit PQ
+player screenshot. The fixtures and the screenshots stay outside the repo.
+"""
+import argparse
 from pathlib import Path
 import subprocess
 import tempfile
+
+options = argparse.ArgumentParser(description=__doc__)
+options.add_argument("--dolby", nargs=2, type=Path, action="append", default=[], metavar=("CLIP", "PNG"))
+references = [arg for pair in options.parse_args().dolby for arg in ("--dolby", *(p.resolve(strict=True) for p in pair))]
 
 repo = Path(__file__).resolve().parents[2]
 build = repo / "build"
@@ -64,9 +73,9 @@ void YINAFFmpegLogError(const char *s) { fprintf(stderr, "%s\\n", s); }
             f"nullsrc=size=480x270:rate=12:duration=1,format=yuv420p10le,geq=lum='if(lt(N,6),{bars},{reversed_bars})':cb=512:cr=512,"
             f"setparams=range=limited:color_primaries=bt2020:color_trc={transfer}:colorspace=bt2020nc",
             "-c:v", "ffv1", out / (transfer + ".S01E01.mkv"))
-    run(out / "probe", out, "--clean-start")
+    run(out / "probe", out, "--clean-start", *references)
     # A second process must show the newer frame with only the disk cache.
     for transfer in ("smpte2084", "arib-std-b67"):
         clip = out / (transfer + ".S01E01.mkv")
         clip.rename(clip.with_suffix(".offline"))
-    run(out / "probe", out, "--clean-start", "--relaunch")
+    run(out / "probe", out, "--clean-start", "--relaunch", *references)

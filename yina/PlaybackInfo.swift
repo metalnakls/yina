@@ -164,11 +164,16 @@ class PlaybackInfo {
     func value(_ name: String, _ observed: Int) -> Int {
       min(100, max(-100, (values[name] as? NSNumber)?.intValue ?? observed))
     }
+    // An automatic mode stores a ceiling. The still needs the lift the
+    // renderer actually applied to this frame. Older engines use manual.
+    let manual = value("midtones", midtones)
+    let automatic = (1...2).contains(value("midtones-auto", automaticMidtones))
+    let applied = automatic ? value("midtones-current", currentMidtones ?? manual) : manual
     let picture = ShowCardPicture(brightness: value("brightness", brightness),
                                   contrast: value("contrast", contrast),
                                   saturation: value("saturation", saturation),
                                   gamma: value("gamma", gamma), hue: value("hue", hue),
-                                  midtones: max(0, value("midtones", midtones)))
+                                  midtones: max(0, applied))
     ShowCardPicture.saved[key] = picture == ShowCardPicture() && picture == .configured ? nil : picture
   }
 

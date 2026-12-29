@@ -7,7 +7,9 @@
 !buffer.h
 !channel_layout.h
 !common.h
+!csp.h
 !dict.h
+!dovi_meta.h
 !error.h
 !frame.h
 !hwcontext.h

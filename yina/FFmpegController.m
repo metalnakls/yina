@@ -10,12 +10,14 @@
 #import <Accelerate/Accelerate.h>
 #import <Cocoa/Cocoa.h>
 #import <math.h>
+#import <simd/simd.h>
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdocumentation"
 #import <libavcodec/avcodec.h>
 #import <libavformat/avformat.h>
 #import <libswscale/swscale.h>
+#import <libavutil/dovi_meta.h>
 #import <libavutil/imgutils.h>
 #import <libavutil/mastering_display_metadata.h>
 #pragma clang diagnostic pop
@@ -41,6 +43,116 @@ static dispatch_semaphore_t ThumbnailDecodeSlots(void) {
 // can poll this while opening, probing or seeking, before the next decode loop.
 static int ThumbnailReadCancelled(void *opaque) {
   return [(__bridge NSOperation *)opaque isCancelled];
+}
+
+// Dolby Vision base planes can be IPT instead of ordinary YCbCr. Follow
+// libplacebo's decode order using the selected frame's FFmpeg metadata.
+// This runs once at card resolution, never on a playing frame or timeline.
+static float reshapeComponent(const AVDOVIReshapingCurve *curve, simd_float3 signal,
+                              int channel, float codeScale, float coefficientScale) {
+  float sample = signal[channel];
+  int piece = 0;
+  while (piece + 2 < curve->num_pivots && sample >= curve->pivots[piece + 1] * codeScale) piece++;
+  float value;
+  if (curve->mapping_idc[piece] == AV_DOVI_MAPPING_POLYNOMIAL) {
+    const int64_t *p = curve->poly_coef[piece];
+    float first = curve->poly_order[piece] >= 1 ? (float)p[1] : 0;
+    float second = curve->poly_order[piece] == 2 ? (float)p[2] : 0;
+    value = (second * sample + first) * sample + p[0];
+  } else {
+    // Multiple regression uses the three channels and their cross products.
+    simd_float4 pairs = {signal.x * signal.y, signal.x * signal.z,
+                         signal.y * signal.z, signal.x * signal.y * signal.z};
+    simd_float3 terms = signal;
+    simd_float4 products = pairs;
+    value = curve->mmr_constant[piece];
+    for (int i = 0; i < curve->mmr_order[piece]; i++) {
+      const int64_t *p = curve->mmr_coef[piece][i];
+      value += simd_dot(terms, simd_make_float3(p[0], p[1], p[2])) +
+               simd_dot(products, simd_make_float4(p[3], p[4], p[5], p[6]));
+      terms *= signal;
+      products *= pairs;
+    }
+  }
+  return fminf(1, fmaxf(0, value * coefficientScale));
+}
+
+static inline float YINAPQToLinear(float V);
+
+static uint16_t encodePQ(float value) {
+  float p = powf(fminf(1, fmaxf(0, value)), 2610.f / 16384);
+  return (uint16_t)lrintf(65535 * powf((3424.f / 4096 + (2413.f / 128) * p) /
+                                      (1 + (2392.f / 128) * p), 2523.f / 32));
+}
+
+static BOOL renderDolbyCard(const AVFrame *frame, const AVFrameSideData *sideData, AVFrame *output,
+                            struct SwsContext **scaler, int flags, NSOperation *operation) {
+  const AVDOVIMetadata *metadata = (const AVDOVIMetadata *)sideData->data;
+  if (!metadata || sideData->size < sizeof(*metadata) ||
+      metadata->header_offset > sideData->size || sizeof(AVDOVIRpuDataHeader) > sideData->size - metadata->header_offset ||
+      metadata->mapping_offset > sideData->size || sizeof(AVDOVIDataMapping) > sideData->size - metadata->mapping_offset ||
+      metadata->color_offset > sideData->size || sizeof(AVDOVIColorMetadata) > sideData->size - metadata->color_offset) return NO;
+  const AVDOVIRpuDataHeader *header = av_dovi_get_header(metadata);
+  const AVDOVIDataMapping *mapping = av_dovi_get_mapping(metadata);
+  const AVDOVIColorMetadata *color = av_dovi_get_color(metadata);
+  const float codeScale = ldexpf(1, -header->bl_bit_depth);
+  const float coefficientScale = ldexpf(1, -header->coef_log2_denom);
+  simd_float3 offset, low, high;
+  simd_float3x3 nonlinear, linear;
+  for (int c = 0; c < 3; c++) {
+    const AVDOVIReshapingCurve *curve = &mapping->curves[c];
+    if (curve->num_pivots < 2 || curve->num_pivots > AV_DOVI_MAX_PIECES + 1) return NO;
+    for (int i = 0; i + 1 < curve->num_pivots; i++) {
+      if (curve->mapping_idc[i] != AV_DOVI_MAPPING_POLYNOMIAL &&
+          (curve->mapping_idc[i] != AV_DOVI_MAPPING_MMR || curve->mmr_order[i] > 3)) return NO;
+    }
+    low[c] = curve->pivots[0] * codeScale;
+    high[c] = curve->pivots[curve->num_pivots - 1] * codeScale;
+    offset[c] = av_q2d(color->ycc_to_rgb_offset[c]);
+    for (int r = 0; r < 3; r++) {
+      nonlinear.columns[c][r] = av_q2d(color->ycc_to_rgb_matrix[3 * r + c]);
+      linear.columns[c][r] = av_q2d(color->rgb_to_lms_matrix[3 * r + c]);
+    }
+  }
+  // Inverse Hunt-Pointer-Estevez transform for BT.2020, in column order.
+  const simd_float3x3 lmsToRGB = {{
+    { 3.06441879f, -0.65612108f,  0.01736321f},
+    {-2.16597676f,  1.78554118f, -0.04725154f},
+    { 0.10155818f, -0.12943749f,  1.03004253f}
+  }};
+  linear = simd_mul(lmsToRGB, linear);
+  // Resample the planes without applying a YCbCr conversion or expanding
+  // limited range. Both range and offsets are already in the RPU.
+  *scaler = sws_getCachedContext(*scaler, frame->width, frame->height, frame->format,
+                                 output->width, output->height, AV_PIX_FMT_YUV444P16LE, flags, NULL, NULL, NULL);
+  if (!*scaler) return NO;
+  uint8_t *planes[4] = {0};
+  int lines[4];
+  if (av_image_alloc(planes, lines, output->width, output->height, AV_PIX_FMT_YUV444P16LE, 32) < 0) return NO;
+  BOOL ok = sws_scale(*scaler, (const uint8_t *const *)frame->data, frame->linesize, 0,
+                      frame->height, planes, lines) == output->height;
+  for (int y = 0; ok && y < output->height; y++) {
+    if (operation.isCancelled) { ok = NO; break; }
+    const uint16_t *rows[3];
+    for (int c = 0; c < 3; c++) rows[c] = (const uint16_t *)(planes[c] + y * lines[c]);
+    uint16_t *pixel = (uint16_t *)(output->data[0] + y * output->linesize[0]);
+    for (int x = 0; x < output->width; x++, pixel += 4) {
+      simd_float3 signal = simd_make_float3(rows[0][x], rows[1][x], rows[2][x]) / 65536.f;
+      signal = simd_clamp(signal, low, high);
+      simd_float3 mapped;
+      for (int c = 0; c < 3; c++)
+        mapped[c] = reshapeComponent(&mapping->curves[c], signal, c, codeScale, coefficientScale);
+      simd_float3 lms = simd_mul(nonlinear, mapped - offset);
+      for (int c = 0; c < 3; c++) lms[c] = YINAPQToLinear(fminf(1, lms[c]));
+      simd_float3 rgb = simd_mul(linear, lms);
+      for (int c = 0; c < 3; c++) pixel[c] = encodePQ(rgb[c]);
+      pixel[3] = UINT16_MAX;
+    }
+  }
+  av_freep(&planes[0]);
+  output->color_trc = AVCOL_TRC_SMPTE2084;
+  output->color_primaries = AVCOL_PRI_BT2020;
+  return ok;
 }
 
 #define CHECK_NOTNULL(ptr,msg) if (ptr == NULL) {\
@@ -219,6 +331,9 @@ return -1;\
       return -1;
     }
 
+    // A single resume frame can require decoding most of a GOP. Cap the
+    // worker count explicitly. The shared two-request limit still applies.
+    if (isfinite(requestedTime)) pCodecCtx->thread_count = 2;
     ret = avcodec_open2(pCodecCtx, pCodec, &optionsDict);
     CHECK_SUCCESS(ret, @"Cannot open codec")
 
@@ -352,7 +467,8 @@ return -1;\
             if (operation.isCancelled) { return -1; }
             // Convert the frame to RGBA
             enum AVColorTransferCharacteristic transfer = pFrame->color_trc != AVCOL_TRC_UNSPECIFIED ? pFrame->color_trc : pCodecCtx->color_trc;
-            BOOL frameIsHDR = transfer == AVCOL_TRC_SMPTE2084 || transfer == AVCOL_TRC_ARIB_STD_B67;
+            const AVFrameSideData *dovi = hasRequestedTime ? av_frame_get_side_data(pFrame, AV_FRAME_DATA_DOVI_METADATA) : NULL;
+            BOOL frameIsHDR = dovi || transfer == AVCOL_TRC_SMPTE2084 || transfer == AVCOL_TRC_ARIB_STD_B67;
             enum AVPixelFormat outputFormat = frameIsHDR ? AV_PIX_FMT_RGBA64LE : AV_PIX_FMT_RGBA;
             if (pFrameRGB->format != outputFormat) {
               av_freep(&pFrameRGBBuffer);
@@ -365,28 +481,32 @@ return -1;\
                                          outputFormat, thumbWidth, thumbHeight, 1);
               CHECK_SUCCESS(ret, @"Cannot fill HDR frame buffer")
             }
-            pFrameRGB->color_trc = transfer;
-            pFrameRGB->color_primaries = pFrame->color_primaries != AVCOL_PRI_UNSPECIFIED ? pFrame->color_primaries : pCodecCtx->color_primaries;
-            sws_ctx = sws_getCachedContext(sws_ctx, pFrame->width, pFrame->height, pFrame->format,
-                                          thumbWidth, thumbHeight, outputFormat, scaling, NULL, NULL, NULL);
-            CHECK_NOTNULL(sws_ctx, @"Cannot create thumbnail scaler")
-            // swscale preserves the transfer function; select the source YUV matrix and
-            // range explicitly so BT.2020 video does not use the default BT.601 matrix.
-            enum AVColorSpace matrix = pFrame->colorspace != AVCOL_SPC_UNSPECIFIED ? pFrame->colorspace : pCodecCtx->colorspace;
-            int coefficients = matrix == AVCOL_SPC_BT2020_NCL || matrix == AVCOL_SPC_BT2020_CL ? SWS_CS_BT2020 :
-                               matrix == AVCOL_SPC_BT709 ? SWS_CS_ITU709 :
-                               matrix == AVCOL_SPC_SMPTE240M ? SWS_CS_SMPTE240M : SWS_CS_DEFAULT;
-            enum AVColorRange range = pFrame->color_range != AVCOL_RANGE_UNSPECIFIED ? pFrame->color_range : pCodecCtx->color_range;
-            const int *table = sws_getCoefficients(coefficients);
-            sws_setColorspaceDetails(sws_ctx, table, range == AVCOL_RANGE_JPEG, table, 1, 0, 1 << 16, 1 << 16);
-            ret = sws_scale(sws_ctx,
-                            (const uint8_t* const *)pFrame->data,
-                            pFrame->linesize,
-                            0,
-                            pFrame->height,
-                            pFrameRGB->data,
-                            pFrameRGB->linesize);
-            CHECK_SUCCESS(ret, @"Cannot convert frame")
+            if (dovi) {
+              if (!renderDolbyCard(pFrame, dovi, pFrameRGB, &sws_ctx, scaling, operation)) return -1;
+            } else {
+              pFrameRGB->color_trc = transfer;
+              pFrameRGB->color_primaries = pFrame->color_primaries != AVCOL_PRI_UNSPECIFIED ? pFrame->color_primaries : pCodecCtx->color_primaries;
+              sws_ctx = sws_getCachedContext(sws_ctx, pFrame->width, pFrame->height, pFrame->format,
+                                            thumbWidth, thumbHeight, outputFormat, scaling, NULL, NULL, NULL);
+              CHECK_NOTNULL(sws_ctx, @"Cannot create thumbnail scaler")
+              // swscale preserves the transfer function; select the source YUV matrix and
+              // range explicitly so BT.2020 video does not use the default BT.601 matrix.
+              enum AVColorSpace matrix = pFrame->colorspace != AVCOL_SPC_UNSPECIFIED ? pFrame->colorspace : pCodecCtx->colorspace;
+              int coefficients = matrix == AVCOL_SPC_BT2020_NCL || matrix == AVCOL_SPC_BT2020_CL ? SWS_CS_BT2020 :
+                                 matrix == AVCOL_SPC_BT709 ? SWS_CS_ITU709 :
+                                 matrix == AVCOL_SPC_SMPTE240M ? SWS_CS_SMPTE240M : SWS_CS_DEFAULT;
+              enum AVColorRange range = pFrame->color_range != AVCOL_RANGE_UNSPECIFIED ? pFrame->color_range : pCodecCtx->color_range;
+              const int *table = sws_getCoefficients(coefficients);
+              sws_setColorspaceDetails(sws_ctx, table, range == AVCOL_RANGE_JPEG, table, 1, 0, 1 << 16, 1 << 16);
+              ret = sws_scale(sws_ctx,
+                              (const uint8_t* const *)pFrame->data,
+                              pFrame->linesize,
+                              0,
+                              pFrame->height,
+                              pFrameRGB->data,
+                              pFrameRGB->linesize);
+              CHECK_SUCCESS(ret, @"Cannot convert frame")
+            }
 
             // Save the frame to disk
             [self saveThumbnail:pFrameRGB

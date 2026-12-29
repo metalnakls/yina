@@ -68,6 +68,17 @@ final class ShowCarouselRenderer {
     let texture: MTLTexture
     let accent: SIMD4<Float>
     var glass = Glass()
+
+    /// Take the selected, already displayed image once. There is no read
+    /// of the video drawable and no second correction or shader pass.
+    func picture() -> CGImage? {
+      let hdr = texture.pixelFormat == .rgba16Float
+      guard let bitmap = ShowCarouselRenderer.bitmap(width: texture.width, height: texture.height, hdr: hdr),
+            let data = bitmap.data else { return nil }
+      texture.getBytes(data, bytesPerRow: bitmap.bytesPerRow,
+                       from: MTLRegionMake2D(0, 0, texture.width, texture.height), mipmapLevel: 0)
+      return bitmap.makeImage()
+    }
   }
 
   struct Labels {
@@ -570,7 +581,7 @@ final class ShowCarouselRenderer {
   /// The caller presents the drawable only after every visible card has been
   /// encoded. No readback or GPU waits on the window's display link.
   func encode(_ draws: [Draw], size: CGSize, into target: MTLTexture,
-              backdrop: Bool = false, headroom: Float = 1, expandSDR: Bool = false) -> MTLCommandBuffer? {
+              backdrop: Bool = false, headroom: Float = 1) -> MTLCommandBuffer? {
     guard size.width > 0, size.height > 0, let buffer = queue.makeCommandBuffer() else { return nil }
     let scale = CGFloat(target.width) / size.width
     var width = 0, height = 0
@@ -618,8 +629,7 @@ final class ShowCarouselRenderer {
         surface: SIMD4(draw.blend, draw.labels.episodeWidth, draw.labels.subtitleTop, p.glint),
         tint: accent, geometry: p.metrics.dimensions,
         display: SIMD4(range, image.texture.pixelFormat == .rgba16Float ? 1 : 0,
-                       previous.texture.pixelFormat == .rgba16Float ? 1 : 0,
-                       expandSDR && draw.image != nil ? 1 : 0),
+                       previous.texture.pixelFormat == .rgba16Float ? 1 : 0, 0),
         light: draw.light,
         glass: previous.glass.toward(image.glass, by: draw.blend),
         playLens: sphere, developing: draw.developing, playBend: draw.playBend,

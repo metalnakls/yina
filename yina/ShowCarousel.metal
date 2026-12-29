@@ -15,7 +15,7 @@ struct Card {
   float4 surface;        // preview blend, episode width, subtitle top, hover or scroll
   float4 tint;           // artwork accent, native desktop material available
   float4 geometry;       // face width, height, cubic corner radius, text inset
-  float4 display;        // linear headroom, HDR flags on both frames, expand highlights
+  float4 display;        // linear headroom and HDR flags on both frames
   float4 light;          // intensity, drift, dispersion, phase of the traveling reflection
   float3x4 topGlass;    // local light at left, center and right, in texture order
   float3x4 middleGlass;
@@ -103,26 +103,17 @@ kernel void cardMidtones(texture2d<float, access::read_write> image [[texture(0)
 }
 
 static float3 picture(float3 rgb, float hdr, float4 display) {
+  // Keep the source exposure. The display range limits the brightest
+  // highlights and does not increase the gain on the rest of the picture.
+  if (hdr == 0) return rgb;
   float limit = max(1.f, display.x);
-  bool expand = display.w > 0 && limit > 1;
-  if (hdr > 0) {
-    // Expose the frame in linear light, protecting deep shadows and rolling
-    // brighter colors into the available range without shifting their hue.
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float gain = expand ? mix(1.f, powr(min(6.f, limit), 0.37f), smoothstep(0.f, 0.20f, peak)) : 1;
-    float knee = (expand ? 0.55f : 0.68f) * limit;
+  float peak = max(rgb.r, max(rgb.g, rgb.b));
+  float knee = 0.9f * limit;
+  if (peak > knee) {
     float span = limit - knee;
-    float exposed = peak * gain;
-    if (exposed > knee) gain = (knee + span * (1 - exp((knee - exposed) / span))) / peak;
-    return toPerceptual(rgb * gain);
+    rgb *= (knee + span * (1 - exp((knee - peak) / span))) / peak;
   }
-  if (expand) {
-    float3 scene = toLinear(rgb);
-    float peak = max(scene.r, max(scene.g, scene.b));
-    float response = 0.40f * smoothstep(0.006f, 0.19f, peak) + 0.56f * smoothstep(0.11f, 0.95f, peak);
-    return toPerceptual(scene * powr(min(6.f, limit), response));
-  }
-  return rgb;
+  return toPerceptual(rgb);
 }
 
 static float3 frameAt(texture2d<float> frame, texture2d<float> previous,
@@ -1130,7 +1121,7 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
     float opacity = mix(1.f, material, placeholder);
     float visibleFilm = (1 - placeholder) / max(opacity,0.0001f);
     rgb = mix(print.color, rgb * print.illumination, visibleFilm);
-    float vignette = smoothstep(0.51f, 1.f, uv.y) * (1 - placeholder);
+    float vignette = smoothstep(0.51f, 1.f, uv.y) * (1 - placeholder) * card.labelOpacity;
     rgb *= 1 - vignette * (0.36f + 0.26f * (1 - uv.x));
     // The broad window reflection travels across the face separately
     // from the picture. Its lower edge picks up the color of the scene.
@@ -1142,7 +1133,7 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
     float bounce = spot(uv - float2(0.97f - viewLight.x * 0.27f, 0.8f - viewLight.y * 0.6f), float2(0.22f, 0.25f));
     float3 reflectionLight = float3(0.94f, 0.975f, 1) * (0.112f * pane + 0.064f * streak)
                             + mix(accent, pearl, 0.42f) * (0.048f * bounce);
-    rgb += max(0.f, 1 - rgb) * reflectionLight * (0.52f + 0.66f * activity) * (1 - defocus);
+    rgb += max(0.f, 1 - rgb) * reflectionLight * (0.52f + 0.66f * activity) * (1 - defocus) * card.labelOpacity;
 
     // A transmitted pool inside the bevel and a narrower reflected seam.
     // Follow the projected light so the thickest color changes with the tilt.
@@ -1150,7 +1141,7 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
     float2 lightAxis = normalize(float2(0.67f - viewLight.x, 0.5f - viewLight.y) + tilt);
     float curve = dot(outward, lightAxis);
     float facing = 0.35f + 0.65f * curve * curve;
-    float prismGlass = glass * room;
+    float prismGlass = glass * room * card.labelOpacity;
     float lip = gauss(sd + 1.12f, 0.96f + 0.57f * turn);
     float paneDepth = gauss(sd + 3.f, 6.f + 4.f * facing);
     float shoulder = 0.09f + 0.71f * turn + 0.2f * exposure;
