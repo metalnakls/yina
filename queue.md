@@ -180,3 +180,4 @@
 - 2026-12-29 — Remove the white band that survived fullscreen entry in 12.1.202612290629 while keeping the full native title bar on reveal · owner: metalnakls
 - 2026-12-29 — Install signed 12.1.202612290641 with native fullscreen toolbar rollover from c695a831. Offscreen height, delegate, playback checks and rollback verification passed. · owner: metalnakls
 - 2026-12-29 — Keep the native 52 pt controls over the movie without the opaque fullscreen hover background · owner: metalnakls
+- 2026-12-29 — Install signed 12.1.202612290658 with the fullscreen hover change from f4bb90c1. Verified the offscreen composite, player callbacks and previous signed build. Live hover remains unverified. · owner: metalnakls
