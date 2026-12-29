@@ -2,6 +2,106 @@
 
 Working notes for the open CPU / memory issue. Not user documentation.
 
+## Playback power and scaling (2026-12-29)
+
+**Test color scaling in small PiP first.** Even at 960 × 540 the current
+4K path renders to 1920 × 2160 and 3840 × 2160 textures before shrinking
+the picture. mpv inherits Lanczos for chroma. Changing only [`cscale`](https://mpv.io/manual/stable/#options-cscale)
+removed the first pass while keeping the main picture filter and PQ output.
+Bilinear chroma cut GPU time by 66% at the small size and 53% at the
+large size. The tradeoff is possible softening along colored edges.
+
+### What the renderer spent
+
+GPU milliseconds per frame. Each figure is the median of three run means.
+The small target models PiP. The large target includes letterboxing.
+
+| Source → output | Target pixels | Current | `cscale=bilinear` | `cscale=bicubic_fast` |
+| --- | --- | ---: | ---: | ---: |
+| 4K PQ → PQ | 960 × 540 | 9.16 | 3.16 | 3.64 |
+| 4K PQ → PQ | 3024 × 1964 | 10.17 | 4.77 | 5.20 |
+| 4K SDR → SDR | 3024 × 1964 | 10.00 | 4.23 | — |
+| 4K SDR → expanded PQ | 3024 × 1964 | 9.90 | 4.94 | — |
+| 1080p SDR → SDR | 3024 × 1964 | 7.60 | 6.20 | — |
+| 1080p SDR → expanded PQ | 3024 × 1964 | 7.41 | 6.85 | 6.07 |
+
+The small PQ case went from five render encoders per frame to four.
+The large PQ case went from six to five. Neither needed a compute encoder.
+Switching off SDR expansion alone gave no consistent GPU win. The panel's
+power cost is outside this measurement.
+
+| 4K PQ target | Median CPU as % of one core | Median physical footprint |
+| --- | ---: | ---: |
+| Small · current → bilinear chroma | 4.65 → 5.15 | 320 → 302 MiB |
+| Large · current → bilinear chroma | 4.24 → 4.94 | 561 → 591 MiB |
+
+CPU varied between launches. The larger target's footprint ranges overlap
+(560–607 and 545–591 MiB). There is no general CPU or memory saving here.
+Also setting `dscale=bilinear` and `correct-downscaling=no` on the small
+target reached 0.46 ms with two render encoders and 214 MiB. That skips
+anti-aliasing during a 4× reduction. Check fine patterns in motion before
+considering it. Avoid applying the entire [mpv fast profile](https://github.com/mpv-player/mpv/blob/v0.42.0/etc/builtin.conf)
+because it changes dithering and HDR processing too. [IINA's investigation](https://github.com/iina/iina/issues/5697#issuecomment-3321412031)
+also traced higher GPU load to scaling.
+
+### Scope and reproduction
+
+- The temporary windowless probe used the installed patched mpv 0.42.0
+  and libplacebo 7.387.0 on M1 Pro. Their Mach-O UUIDs matched the prepared
+  libraries. Use the [Metal smoke harness](../../other/metal-deps/metal-smoke.m)
+  as a starting point. Replace its polling and screenshot steps with the
+  libmpv update callback and an offscreen layer. Enable advanced control
+  and leave `video-sync=audio` at its default.
+- Use a moving 24 fps test pattern. Compare 3840 × 2160 HEVC Main 10
+  tagged BT.2020/PQ and BT.709 SDR plus 1920 × 1080 H.264 SDR.
+  Check the decoded transfer. The first encoder output lost its PQ tag
+  and was excluded. These patterns measure work only.
+- Each process used direct VideoToolbox (P010 or NV12) with frame
+  interpolation off. There was no audio track or subtitle track.
+  Use auto peak for native PQ and P3 PQ with Reinhard at 1600 nits for
+  the SDR expansion example. The latter is a fixed comparison target.
+- Skip 24 fresh frames. Sum [Metal command buffer GPU durations](https://developer.apple.com/documentation/metal/mtlcommandbuffer/gpuendtime)
+  over the next 48 frames and divide by 48. Measure process CPU time
+  over elapsed time and sample `ri_phys_footprint` at the end. Vary the
+  run order. Some starts dropped frames during warmup. No drop counter
+  increased during the measured intervals.
+- This excludes the app UI and display link as well as WindowServer and
+  the panel. It measures neither battery life nor startup speed. Dolby
+  Vision and actual system PiP still need on-screen checks.
+
+### What to test next
+
+1. Compare the same scenes in Release at fixed brightness on battery.
+   Alternate settings after warmup. Measure energy per playback minute
+   alongside frame drops and audio sync. Check saturated edges and
+   gradients in motion with both subtitle tracks. Verify the real PiP
+   drawable size and restore custom options on exit. Watch the first
+   presented frame for shader stalls when switching.
+2. Keep native HDR. [Low Power Mode](../../yina/VideoView.swift#L502-L507)
+   already suppresses SDR expansion. The [display callback](../../yina/VideoView.swift#L195-L214)
+   reports swaps. [Drawing](../../yina/ViewLayer.swift) follows mpv updates
+   or explicit redraws. A blanket 60 Hz cap gives uneven 24 fps cadence
+   on a fixed-rate display. Measure wakeups separately.
+3. The [Metal backend](../../other/metal-deps/patches/libplacebo-metal.patch)
+   made 144 redundant layer assignments per 48 frames. Each frame set
+   the format and EDR flag and color space again. Cache stable settings
+   while still updating frame metadata.
+   The [embedded renderer](../../other/metal-deps/patches/mpv-metal-macos.patch)
+   also uploads packed subtitle images on every draw containing them.
+   [Upstream mpv](https://github.com/mpv-player/mpv/blob/v0.42.0/video/out/vo_gpu_next.c#L346-L388)
+   checks the bitmap change ID. Track it with the actual texture across
+   recycling. Both savings remain unmeasured.
+4. For a longer session track actual `hwdec-current` through seeks and
+   episode changes. Compare equivalent memory snapshots after preview
+   teardown and check for a plateau. Keep remote buffering intact.
+5. [Apple's rendering guidance](https://developer.apple.com/documentation/xcode/improving-your-app-s-rendering-efficiency)
+   makes a direct sample-buffer comparison worthwhile for plain video.
+   [mpv #18954](https://github.com/mpv-player/mpv/pull/18954) proposes a
+   separate output driver with narrow Dolby Vision support. It bypasses
+   gpu-next picture controls. [Apple DTS](https://developer.apple.com/forums/thread/830764)
+   also identified a limitation with sample-buffer PiP on macOS. Keep
+   the existing Metal path available.
+
 ## Symptom
 
 - Reported: app reaches ~1 GB and pins CPU near 100% after being left running

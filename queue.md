@@ -2,6 +2,11 @@
 
 ## Ideas
 - 2026-12-29 — Compare subtitle rendering in the existing mpv and libass build on SDR and HDR before changing the renderer. · owner: metalnakls
+- 2026-12-29 — Compare lighter chroma scaling in real PiP and Low Power Mode. Measure battery drain and picture quality against the [Metal results](docs/history/perf-investigation.md#playback-power-and-scaling-2026-12-29). · owner: metalnakls
+- 2026-12-29 — Skip unchanged Metal layer settings without losing HDR metadata or display changes. · owner: metalnakls
+- 2026-12-29 — Reuse unchanged subtitle bitmaps across frames. Check texture reuse and both tracks during fades and resizing. · owner: metalnakls
+- 2026-12-29 — Track CPU wakeups and decoder fallback across a full episode. Check memory after scrubbing and switching files. · owner: metalnakls
+- 2026-12-29 — Compare direct sample-buffer playback with Metal for plain video. Check picture controls and PiP limits in [mpv #18954](https://github.com/mpv-player/mpv/pull/18954). · owner: metalnakls
 
 
 ## Queue
@@ -11,7 +16,6 @@
 - 2026-12-29 — Subtitle styles and Garamond availability · owner: metalnakls
 - 2026-12-29 — Restore cached Welcome pictures on launch and preserve the last watched frame on quit with source HDR and bounded work · owner: metalnakls
 - 2026-12-29 — Keep screenshots in HDR when the source is HDR · owner: metalnakls
-- 2026-12-29 — Playback energy and performance research · owner: metalnakls
 - 2026-12-29 — Preserve HDR in player screenshots and clipboard · owner: metalnakls
 
 ## Completed
@@ -141,3 +145,4 @@
 - 2026-12-28 — Build six SVG Icon Composer studies · owner: metalnakls
 - 2026-12-28 — Explore six more layered SVG icons for yina · owner: metalnakls
 - 2026-12-28 — Publish yina 12.1 and verify the released download and both Sparkle feeds · owner: metalnakls
+- 2026-12-29 — Playback energy and performance research · owner: metalnakls
