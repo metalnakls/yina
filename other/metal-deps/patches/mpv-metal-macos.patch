@@ -1424,10 +1424,10 @@ index 0000000..606dd55
 +#endif // HAVE_GL && PL_HAVE_OPENGL
 diff --git a/video/out/gpu_next/libmpv_gpu_next.c b/video/out/gpu_next/libmpv_gpu_next.c
 new file mode 100644
-index 0000000..5d111f3
+index 0000000..ed251fe
 --- /dev/null
 +++ b/video/out/gpu_next/libmpv_gpu_next.c
-@@ -0,0 +1,1220 @@
+@@ -0,0 +1,1233 @@
 +/*
 + * This file is part of mpv.
 + *
@@ -2328,6 +2328,19 @@ index 0000000..5d111f3
 +
 +    struct pl_render_params rparams = p->pars->params;
 +    rparams.color_adjustment = &p->pars->color_adjustment;
++
++    // mpv's source rect and the drawable's effective crop share display axes.
++    // Only replace inherited Lanczos on this draw. Keep screenshots and
++    // explicit chroma filters unchanged, including during a paused resize.
++    const int edge = MPMAX(p->img_params.w, p->img_params.h);
++    const float dw = fabsf(pl_rect_w(target->crop));
++    const float dh = fabsf(pl_rect_h(target->crop));
++    if (!still && src && edge >= 3840 && edge <= 4096 &&
++        dw > 0 && dw < mp_rect_w(p->src) && dh > 0 && dh < mp_rect_h(p->src) &&
++        vopts->scaler[SCALER_CSCALE].kernel.function == SCALER_INHERIT &&
++        pl_filter_config_eq(rparams.plane_upscaler, &pl_filter_lanczos))
++        rparams.plane_upscaler = &pl_filter_bilinear;
++
 +    // libplacebo linear light uses diffuse SDR white (203 nits) as 1.
 +    // Protect SDR white even in an expanded SDR output container.
 +    int amount = picture_midtones(p, src, !!still);
