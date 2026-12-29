@@ -151,3 +151,4 @@
 - 2026-12-29 — Compare the merged Garamond in mpv and Core Text at 1× and 2× on SDR and HDR. Check sharpness and contrast on bright scenes before changing libass. · owner: metalnakls
 - 2026-12-29 — Check Dolby Vision reshaping in software screenshots · owner: metalnakls
 - 2026-12-29 — Match the player midtone control on Welcome cards without changing cached pixels · owner: metalnakls
+- 2026-12-29 — Compare all 61 yina icon studies and revisions in one gallery · owner: metalnakls
