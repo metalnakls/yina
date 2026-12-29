@@ -20,6 +20,7 @@ p = argparse.ArgumentParser(description=__doc__)
 p.add_argument("step", choices=["renderer", "app", "sign"])
 p.add_argument("--objects", type=Path, help="Prepared patched libplacebo Meson build")
 p.add_argument("--movie", type=Path, default=studio / "Water.mov")
+p.add_argument("--stage", action="store_true", help="Build and sign without touching a running preview")
 opt = p.parse_args()
 
 
@@ -141,7 +142,7 @@ def sign():
     print(root)
 
 
-root = build / (name + ".app")
+root = (studio / "stage" if opt.stage else build) / (name + ".app")
 if "Excluded" not in read("tmutil", "isexcluded", build):
     raise SystemExit("Use the checkout's prepared build directory")
 studio.mkdir(exist_ok=True)

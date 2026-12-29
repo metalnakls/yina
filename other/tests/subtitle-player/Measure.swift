@@ -15,6 +15,7 @@ final class FrameProbe {
   private var began = 0.0, cpu = 0.0, elapsed = 0.0, consumed = 0.0
   private var previousDrops: [String:Int64] = [:]
   private var drops: [String:Int64] = [:]
+  private var displayDrops = [false: Int64(0), true: Int64(0)]
   private var previousCPU = 0.0
   private var sampledCPU = [false:0.0,true:0.0]
   private var enabled = true
@@ -24,17 +25,18 @@ final class FrameProbe {
   private var lastFormat: MTLPixelFormat?
   private var draws = 0
   private var readNext = false
-  private var readings = [SIMD4<Float>]()
+  private var readings = [(white: SIMD4<Float>, scene: SIMD4<Float>)]()
 
   func readMeterIfNeeded(_ command: MTLCommandBuffer, _ light: Light) {
     guard readNext else {return}
     readNext = false
-    let data = command.device.makeBuffer(length:16,options:.storageModeShared)!
+    let data = command.device.makeBuffer(length:32,options:.storageModeShared)!
     light.readWhite(command,into:data)
     command.addCompletedHandler { cb in
       guard cb.status == .completed else {return}
       let value = data.contents().load(as:SIMD4<Float>.self)
-      DispatchQueue.main.async {self.readings.append(value)}
+      let scene = data.contents().advanced(by:16).load(as:SIMD4<Float>.self)
+      DispatchQueue.main.async {self.readings.append((value,scene))}
     }
   }
 
@@ -42,7 +44,13 @@ final class FrameProbe {
   // and start a new baseline at each reset.
   func counter(_ key:String, _ value:Int64) {
     if let last = previousDrops[key], began > 0, recorded.count < count {
-      drops[key,default:0] += value >= last ? value-last : value
+      let increment = value >= last ? value-last : value
+      drops[key,default:0] += increment
+      if key == "frame-drop-count" && increment > 0 {
+        let current = order[recorded.count / block]
+        displayDrops[current,default:0] += increment
+        print("Display drops +\(increment) near sample \(recorded.count) in \(current ? "Auto HDR" : "Original")")
+      }
     }
     previousDrops[key] = value
   }
@@ -173,10 +181,16 @@ final class FrameProbe {
                    values[values.count/2],values[95*values.count/100],sampledCPU[adapt] ?? 0))
     }
     print("Drop counters", previousDrops.keys.sorted().map { "\($0) +\(drops[$0,default:0])" })
+    print("Display drops by active mode: Original \(displayDrops[false]!), Auto HDR \(displayDrops[true]!)")
     print(String(format:"Delta %+.4f ms. %.2f s (%.2f s CPU).",means[1]-means[0],elapsed,consumed))
+    if CommandLine.arguments.contains("--timing-only") {return}
     player.command("set","pause","yes")
     let room = player.drawQueue.sync { player.layer.light!.headroom }
-    for (index, test) in [(0.12,room), (1.83,room), (1.83,Float(1)), (1.83,Float(3))].enumerated() {
+    // Sample one pass from dark to glint to glare and back. Repeat the glint
+    // with fixed headroom so the result doesn't depend on display brightness.
+    let checks: [(Double,Float)] = [(0.12,room),(1.50,room),(1.98,room),(2.9,room),
+                                   (1.50,1),(1.50,4),(1.98,1),(1.98,4)]
+    for (index, test) in checks.enumerated() {
       let (position,headroom) = test
       player.command("seek",String(position),"absolute+exact")
       advance(0.35)
@@ -185,15 +199,20 @@ final class FrameProbe {
       player.drawQueue.sync { self.readNext = true }
       player.setAdaptive(true)
       for _ in 0..<90 where readings.count <= index { advance(0.02) }
-      guard readings.count > index, readings[index].w > 0 else {throw PreviewError("Missing brightness reading")}
-      let value = readings[index]
-      print("Auto HDR at \(position) s with \(headroom)× reported or simulated headroom: \(value.y) nits (PQ \(value.x))")
-      guard value.y >= 120 && value.y <= min(400,203*max(1,headroom))+0.01 else {
+      guard readings.count > index, readings[index].white.w > 0 else {throw PreviewError("Missing brightness reading")}
+      let (value,scene) = readings[index]
+      print(String(format:"%.2f s at %.2fx: lower %.1f, upper %.1f, text %.1f nits",
+                   position,headroom,scene.y,scene.x,value.y),scene.z > 0 ? "gray" : "white")
+      guard value.y >= 44 && value.y <= min(720,203*max(1,headroom))+0.01 else {
         throw PreviewError("Auto HDR target was outside the expected range")
       }
     }
-    guard readings[0].y < readings[1].y, readings[2].y < readings[3].y else {
-      throw PreviewError("Brightness did not follow both picture and headroom")
+    guard readings[0].white.y > readings[0].scene.x, readings[0].scene.z == 0,
+          readings[5].white.y > readings[5].scene.x, readings[5].white.y > readings[4].white.y,
+          readings[3].scene.z == 0,
+          [2,6,7].allSatisfy({ readings[$0].scene.z == 1 && readings[$0].white.y < readings[$0].scene.y })
+    else {
+      throw PreviewError("Expected brighter text with room to spare and neutral gray over sustained glare")
     }
     player.drawQueue.sync { player.layer.light?.headroom = room }
     player.command("seek","1.83","absolute+exact")

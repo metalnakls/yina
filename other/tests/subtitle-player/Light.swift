@@ -65,7 +65,7 @@ final class Light {
   var paused = false
   var needsPausedSample: Bool { paused && active > 0 && adaptive }
   var headroom: Float = 1
-  var ceiling: Float { min(400,203*max(1,headroom)) }
+  var ceiling: Float { min(720,203*max(1,headroom)) }
   var adaptive = true { didSet { if oldValue != adaptive { reset() } } }
 
   init(_ device: MTLDevice) throws {
@@ -134,7 +134,7 @@ final class Light {
   // Test-only. Sample the meter after timing, never during normal playback.
   func readWhite(_ command: MTLCommandBuffer, into result: MTLBuffer) {
     guard let blit = command.makeBlitCommandEncoder() else { return }
-    blit.copy(from:fields[0],sourceOffset:128,to:result,destinationOffset:0,size:16)
+    blit.copy(from:fields[0],sourceOffset:128,to:result,destinationOffset:0,size:32)
     blit.endEncoding()
   }
 }
