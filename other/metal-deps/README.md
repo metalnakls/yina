@@ -106,6 +106,22 @@ preserves chromaticity. The gain returns to unity at 600 nits for native HDR
 and at diffuse white for SDR. The player remembers it alongside gamma in
 mpv's default watch-later list.
 
+`midtones-auto` selects manual strength (0), automatic lift (1) or automatic
+lift capped by `midtones-limit` (2). The ceiling defaults to 50. All three
+options are per video. The read-only `midtones-current` reports the integer
+strength applied to the last successful presentation. The renderer signals
+changes even on paused redraws. A screenshot reuses the current lift.
+
+With either automatic mode active the renderer samples a 40 × 24 grid on
+the decoded luma plane once per new frame. It reads VideoToolbox surfaces
+under a read-only lock and handles planar and semiplanar software YUV.
+The input is a brightness estimate before color conversion. It combines
+the average with the 85th percentile, skipping signal black. Unsupported
+planes use the scene average in PQ when available and otherwise stay
+neutral. PQ, HLG and SDR have separate response curves. A large change must
+persist for two frames. Smaller changes follow presentation time. Seeking
+resets the meter. The manual mode bypasses sampling.
+
 With advanced render control, the same renderer can write a 16-bit RGB
 screenshot from the queued HDR planes. This retains Dolby Vision reshaping
 and the selected picture adjustments. Normal shots use the source display
@@ -124,6 +140,9 @@ with `YINA_TEST_MPV_LIBRARY` set to the patched libmpv. It creates a half-size
 offscreen target, reads source-size PNGs and measures the decoded samples.
 At 50 the 100-nit step should reach about 152 nits. Black and the 1000-nit
 step stay fixed. Returning to zero restores the original samples.
+Generated PQ, HLG and SDR sequences exercise single flashes and cuts. The
+check compares automatic and manual captures at the same strength, changes
+the ceiling on pause and verifies the observed value against the renderer.
 
 For native PQ the app requests `target-peak=auto` and `tone-mapping=clip`.
 The PQ target can carry 10,000 nits. A lower explicit peak or SDR output
