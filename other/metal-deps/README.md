@@ -97,6 +97,26 @@ renderer screenshots, and tears each context down. The direct-decoder assertion
 failed with `videotoolbox-copy` before this patch. This establishes the removal of
 copy-back for supported playback, not a measured percentage of total app RAM.
 
+## Picture adjustments and HDR screenshots
+
+The libmpv Metal backend exposes `midtones` from 0 to 100. Zero skips the
+hook. The hook operates in linear light after Dolby Vision reshaping and
+color conversion, before subtitles and OSD. A single gain for all channels
+preserves chromaticity. The gain returns to unity at 600 nits for native HDR
+and at diffuse white for SDR. The player remembers it alongside gamma in
+mpv's default watch-later list.
+
+With advanced render control, the same renderer can write a 16-bit RGB
+screenshot from the queued HDR planes. This retains Dolby Vision reshaping
+and the selected picture adjustments. Normal shots use the source display
+size. Window shots use the output size. Subtitle and OSD flags remain separate.
+The output is tagged PQ or HLG. A still does not carry a Dolby Vision stream.
+Other formats fall back to mpv's software capture.
+
+Rebuild libmpv with the updated patch. Its public headers are unchanged.
+The app checks for `option-info/midtones/name` at initialization and retains
+the software path on older libraries.
+
 ## Update validation and source provenance
 
 The original native integration came from lhc70000/mpv `97179bce` and

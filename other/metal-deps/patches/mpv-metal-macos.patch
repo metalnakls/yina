@@ -1082,6 +1082,12 @@ index 6cdbea552..1659c539b 100644
 @@ -14,0 +15,2 @@ struct mpv_global {
 +    // Reject a failed AVPlayer stream on this core until its PCM fallback opens.
 +    _Atomic int native_eac3_failed;
+diff --git a/options/options.c b/options/options.c
+index a43241455..d3353c6cf 100644
+--- a/options/options.c
++++ b/options/options.c
+@@ -1179,0 +1180 @@
++        "midtones",
 diff --git a/player/audio.c b/player/audio.c
 index 553873b6e..46b26d147 100644
 --- a/player/audio.c
@@ -1238,6 +1244,18 @@ index b15f310..4ef0d19 100644
 @@ -1853 +1862 @@ if get_option('libmpv')
 -    headers = ['include/mpv/client.h', 'include/mpv/render.h',
 +    headers = ['include/mpv/render_mtl.h', 'include/mpv/client.h', 'include/mpv/render.h',
+diff --git a/video/out/gpu/video.c b/video/out/gpu/video.c
+index 6122e5142..59be9082a 100644
+--- a/video/out/gpu/video.c
++++ b/video/out/gpu/video.c
+@@ -444,0 +445 @@
++        {"midtones", OPT_INT(midtones), M_RANGE(0, 100)},
+diff --git a/video/out/gpu/video.h b/video/out/gpu/video.h
+index cb4bd16fc..019546714 100644
+--- a/video/out/gpu/video.h
++++ b/video/out/gpu/video.h
+@@ -138,0 +139 @@
++    int midtones;
 diff --git a/video/out/gpu_next/context.c b/video/out/gpu_next/context.c
 index 369921c..8c118b8 100644
 --- a/video/out/gpu_next/context.c
@@ -1378,10 +1396,10 @@ index 0000000..606dd55
 +#endif // HAVE_GL && PL_HAVE_OPENGL
 diff --git a/video/out/gpu_next/libmpv_gpu_next.c b/video/out/gpu_next/libmpv_gpu_next.c
 new file mode 100644
-index 0000000..15ffc67
+index 0000000..827649d
 --- /dev/null
 +++ b/video/out/gpu_next/libmpv_gpu_next.c
-@@ -0,0 +1,997 @@
+@@ -0,0 +1,1037 @@
 +/*
 + * This file is part of mpv.
 + *
@@ -1404,6 +1422,8 @@ index 0000000..15ffc67
 +
 +#include <libplacebo/options.h>
 +#include <libplacebo/renderer.h>
++#include <libplacebo/shaders/colorspace.h>
++#include <libplacebo/shaders/custom.h>
 +#include <libplacebo/utils/frame_queue.h>
 +#include <libplacebo/utils/upload.h>
 +
@@ -1814,110 +1834,6 @@ index 0000000..15ffc67
 +    p->img_params = *params;
 +}
 +
-+static void screenshot(struct render_backend *ctx, struct vo_frame *frame,
-+                       struct voctrl_screenshot *args)
-+{
-+    struct priv *p = ctx->priv;
-+    args->res = NULL;
-+
-+    if (!frame || !frame->current)
-+        return;
-+
-+    struct mp_image *mpi = frame->current;
-+    struct mp_image *downloaded = NULL;
-+
-+    pl_fmt fmt = pl_find_fmt(p->ctx->gpu, PL_FMT_UNORM, 4, 8, 8,
-+                             PL_FMT_CAP_RENDERABLE | PL_FMT_CAP_HOST_READABLE);
-+    if (!fmt) {
-+        MP_ERR(p->ctx, "No suitable screenshot format found.\n");
-+        return;
-+    }
-+
-+    pl_tex fbo = pl_tex_create(p->ctx->gpu, pl_tex_params(
-+        .w           = mpi->w,
-+        .h           = mpi->h,
-+        .format      = fmt,
-+        .renderable  = true,
-+        .host_readable = true,
-+    ));
-+    if (!fbo) {
-+        MP_ERR(p->ctx, "Failed creating screenshot texture.\n");
-+        return;
-+    }
-+
-+    if (mpi->fmt.flags & MP_IMGFLAG_HWACCEL) {
-+        downloaded = mp_image_hw_download(mpi, NULL);
-+        if (!downloaded) {
-+            pl_tex_destroy(p->ctx->gpu, &fbo);
-+            return;
-+        }
-+        mpi = downloaded;
-+    }
-+
-+    struct pl_frame src_frame = {0};
-+    struct pl_plane_data data[4] = {0};
-+    src_frame.num_planes = plane_data_from_imgfmt(data, &src_frame.repr.bits,
-+                                                  mpi->imgfmt, false);
-+    if (!src_frame.num_planes) {
-+        src_frame.num_planes = plane_data_from_imgfmt(data, &src_frame.repr.bits,
-+                                                      mpi->imgfmt, true);
-+    }
-+    if (!src_frame.num_planes)
-+        goto done;
-+
-+    src_frame.color    = mpi->params.color;
-+    src_frame.repr     = mpi->params.repr;
-+    src_frame.rotation = mpi->params.rotate / 90;
-+    src_frame.crop     = (struct pl_rect2df) { 0, 0, mpi->w, mpi->h };
-+
-+    mp_image_params_guess_csp(&mpi->params);
-+    src_frame.color = mpi->params.color;
-+    src_frame.repr  = mpi->params.repr;
-+
-+    for (int i = 0; i < src_frame.num_planes; i++) {
-+        data[i].width      = mp_image_plane_w(mpi, i);
-+        data[i].height     = mp_image_plane_h(mpi, i);
-+        data[i].pixels     = mpi->planes[i];
-+        data[i].row_stride = mpi->stride[i];
-+        if (!pl_upload_plane(p->ctx->gpu, &src_frame.planes[i], NULL, &data[i]))
-+            goto cleanup_planes;
-+    }
-+
-+    pl_frame_set_chroma_location(&src_frame, mpi->params.chroma_location);
-+
-+    struct pl_frame target = {
-+        .num_planes      = 1,
-+        .planes[0]       = { .texture = fbo, .components = 4,
-+                             .component_mapping = {0, 1, 2, 3} },
-+        .crop            = { 0, 0, mpi->w, mpi->h },
-+        .repr            = pl_color_repr_rgb,
-+        .color           = pl_color_space_srgb,
-+    };
-+
-+    pl_render_image(p->renderer, &src_frame, &target, &pl_render_default_params);
-+
-+    struct mp_image *res = mp_image_alloc(IMGFMT_RGBA, mpi->w, mpi->h);
-+    if (res) {
-+        if (!pl_tex_download(p->ctx->gpu, &(struct pl_tex_transfer_params) {
-+                .tex       = fbo,
-+                .ptr       = res->planes[0],
-+                .row_pitch = res->stride[0],
-+            }))
-+        {
-+            talloc_free(res);
-+            res = NULL;
-+        }
-+        args->res = res;
-+    }
-+
-+cleanup_planes:
-+    for (int i = 0; i < src_frame.num_planes; i++)
-+        pl_tex_destroy(p->ctx->gpu, &src_frame.planes[i].texture);
-+done:
-+    talloc_free(downloaded);
-+    pl_tex_destroy(p->ctx->gpu, &fbo);
-+}
-+
 +static void perfdata(struct render_backend *ctx,
 +                     struct voctrl_performance_data *out)
 +{
@@ -2162,6 +2078,160 @@ index 0000000..15ffc67
 +    return p->ctx->fns->get_target_size(p->ctx, params, out_w, out_h);
 +}
 +
++// This runs in the final video shader, after Dolby Vision reshaping and
++// display conversion. Subtitles and OSD are drawn on the target afterwards.
++static struct pl_hook_res lift_midtones(void *priv, const struct pl_hook_params *par)
++{
++    pl_shader_linearize(par->sh, &par->color);
++    // One gain for all channels preserves hue. With x = peak / knee the
++    // shoulder x + a*x*(1-x)^2 is strictly increasing for 0 <= a <= 1.5.
++    // Fade the boost near zero so black bars and near-black noise stay dark.
++    const struct pl_shader_var var = {
++        .var = pl_var_vec2("lift"),
++        .data = priv,
++        .dynamic = true,
++    };
++    bool ok = pl_shader_custom(par->sh, &(struct pl_custom_shader) {
++        .description = "Midtones",
++        .input = PL_SHADER_SIG_COLOR,
++        .output = PL_SHADER_SIG_COLOR,
++        .variables = &var, .num_variables = 1,
++        .body =
++            "float peak = max(max(color.r, color.g), max(color.b, 0.0)); \n"
++            "float room = max(1.0 - peak * lift.y, 0.0);                  \n"
++            "float toe = peak / (peak + 0.5 / 203.0);                    \n"
++            "color.rgb *= 1.0 + lift.x * toe * room * room;               \n",
++    });
++    pl_shader_delinearize(par->sh, &par->color);
++    return (struct pl_hook_res) {
++        .failed = !ok, .output = PL_HOOK_SIG_COLOR, .sh = par->sh,
++        .rect = par->rect, .repr = par->repr, .color = par->color,
++        .components = par->components,
++    };
++}
++
++static bool render_picture(struct priv *p, const struct pl_frame_mix *mix,
++                           const struct pl_frame *still, const struct pl_frame *target)
++{
++    const struct gl_video_opts *vopts = p->opts_cache->opts;
++    const struct pl_frame *src = still ? still : pl_frame_mix_nearest(mix);
++    {
++        struct mp_csp_params csp = MP_CSP_PARAMS_DEFAULTS;
++        mp_csp_equalizer_state_get(p->video_eq, &csp);
++        p->pars->color_adjustment.brightness = csp.brightness;
++        p->pars->color_adjustment.contrast   = csp.contrast;
++        p->pars->color_adjustment.hue        = csp.hue;
++        p->pars->color_adjustment.saturation = csp.saturation;
++        p->pars->color_adjustment.gamma      = csp.gamma * vopts->gamma;
++    }
++
++    struct pl_render_params rparams = p->pars->params;
++    rparams.color_adjustment = &p->pars->color_adjustment;
++    // libplacebo linear light uses diffuse SDR white (203 nits) as 1.
++    // Protect SDR white even in an expanded SDR output container.
++    float lift[2] = {vopts->midtones * 0.015f, 1.0f};
++    const struct pl_hook *hook = &(struct pl_hook) {
++        .stages = PL_HOOK_PRE_OUTPUT, .input = PL_HOOK_SIG_COLOR,
++        .priv = lift, .hook = lift_midtones, .signature = 0x6d6964746f6e6573ULL,
++    };
++    if (vopts->midtones && src) {
++        if (pl_color_transfer_is_hdr(target->color.transfer) &&
++            pl_color_transfer_is_hdr(src->color.transfer)) {
++            float knee = !still && vopts->target_peak ? MPMIN(600, vopts->target_peak) : 600;
++            lift[1] = PL_COLOR_SDR_WHITE / knee;
++        }
++        rparams.hooks = &hook;
++        rparams.num_hooks = 1;
++    }
++    if (still) {
++        rparams.frame_mixer = NULL;
++        rparams.peak_detect_params = NULL;
++        return pl_render_image(p->renderer, still, target, &rparams);
++    }
++    return pl_render_image_mix(p->renderer, mix, target, &rparams);
++}
++
++static void screenshot(struct render_backend *ctx, struct vo_frame *frame,
++                       struct voctrl_screenshot *args)
++{
++    struct priv *p = ctx->priv;
++    pl_gpu gpu = p->ctx->gpu;
++    args->res = NULL;
++
++    // Other formats keep mpv's normal software screenshot path. In particular
++    // an SDR encoder must not receive PQ samples with the tags stripped.
++    if (!frame || !frame->current || !args->native_csp || !args->high_bit_depth)
++        return;
++
++    // Reuse the displayed planes and RPU. Copy the frame description before
++    // changing its crop so a screenshot never edits the live render queue.
++    struct pl_frame_mix mix = {0};
++    if (pl_queue_update(p->queue, &mix, pl_queue_params(
++            .pts = p->last_pts, .drift_compensation = 0)) == PL_QUEUE_ERR ||
++        !mix.num_frames)
++        return;
++    struct pl_frame image = *mix.frames[0];
++    const struct mp_image *mpi = image.user_data;
++    if (!mpi || !pl_color_transfer_is_hdr(image.color.transfer))
++        return;
++
++    struct mp_osd_res osd = p->osd_res;
++    struct mp_rect dst = p->dst;
++    if (!args->scaled) {
++        osd = (struct mp_osd_res) {.display_par = 1.0};
++        mp_image_params_get_dsize(&mpi->params, &osd.w, &osd.h);
++        if (mpi->params.rotate % 180 == 90)
++            MPSWAP(int, osd.w, osd.h);
++        dst = (struct mp_rect) {0, 0, osd.w, osd.h};
++        struct mp_rect src = mp_image_crop_valid(&mpi->params) ? mpi->params.crop :
++                             (struct mp_rect) {0, 0, mpi->w, mpi->h};
++        image.crop = (pl_rect2df) {src.x0, src.y0, src.x1, src.y1};
++    }
++
++    pl_fmt fmt = pl_find_fmt(gpu, PL_FMT_UNORM, 4, 16, 16,
++                             PL_FMT_CAP_RENDERABLE | PL_FMT_CAP_HOST_READABLE);
++    if (!fmt || osd.w < 1 || osd.h < 1 || osd.w > gpu->limits.max_tex_2d_dim ||
++        osd.h > gpu->limits.max_tex_2d_dim)
++        return;
++
++    pl_tex fbo = pl_tex_create(gpu, pl_tex_params(
++        .w = osd.w, .h = osd.h, .format = fmt,
++        .renderable = true, .host_readable = true, .blit_dst = true,
++    ));
++    if (!fbo)
++        return;
++
++    struct pl_frame target = {
++        .num_planes = 1,
++        .planes[0] = { .texture = fbo, .components = 4,
++                       .component_mapping = {0, 1, 2, 3} },
++        .crop = {dst.x0, dst.y0, dst.x1, dst.y1},
++        .repr = pl_color_repr_rgb,
++        .color = image.color,
++    };
++    if (args->subs || args->osd) {
++        int flags = (!args->subs ? OSD_DRAW_OSD_ONLY : 0) |
++                    (!args->osd ? OSD_DRAW_SUB_ONLY : 0);
++        update_overlays(p, osd, flags, PL_OVERLAY_COORDS_DST_FRAME,
++                        &p->osd_state, &target, mpi->pts);
++    }
++
++    if (render_picture(p, NULL, &image, &target)) {
++        struct mp_image *res = mp_image_alloc(IMGFMT_RGBA64, osd.w, osd.h);
++        if (res && pl_tex_download(gpu, pl_tex_transfer_params(
++                .tex = fbo, .ptr = res->planes[0], .row_pitch = res->stride[0])))
++        {
++            res->params.color = target.color;
++            res->params.repr = target.repr;
++            res->params.p_w = res->params.p_h = 1;
++            args->res = res;
++        } else {
++            talloc_free(res);
++        }
++    }
++    pl_tex_destroy(gpu, &fbo);
++}
++
 +static int render(struct render_backend *ctx, mpv_render_param *params,
 +                  struct vo_frame *frame)
 +{
@@ -2311,19 +2381,7 @@ index 0000000..15ffc67
 +    update_overlays(p, eff_osd, 0, PL_OVERLAY_COORDS_DST_FRAME,
 +                    &p->osd_state, &target_frame, osd_pts);
 +
-+    {
-+        struct mp_csp_params csp = MP_CSP_PARAMS_DEFAULTS;
-+        mp_csp_equalizer_state_get(p->video_eq, &csp);
-+        p->pars->color_adjustment.brightness = csp.brightness;
-+        p->pars->color_adjustment.contrast   = csp.contrast;
-+        p->pars->color_adjustment.hue        = csp.hue;
-+        p->pars->color_adjustment.saturation = csp.saturation;
-+        p->pars->color_adjustment.gamma      = csp.gamma * vopts->gamma;
-+    }
-+
-+    struct pl_render_params rparams = p->pars->params;
-+    rparams.color_adjustment = &p->pars->color_adjustment;
-+    if (!pl_render_image_mix(p->renderer, &mix, &target_frame, &rparams))
++    if (!render_picture(p, &mix, NULL, &target_frame))
 +        MP_WARN(p->ctx, "pl_render_image_mix failed.\n");
 +
 +    p->ctx->fns->end_frame(p->ctx, &target_tex);

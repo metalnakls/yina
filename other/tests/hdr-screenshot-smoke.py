@@ -26,7 +26,7 @@ enum Preference {
   static func `enum`(for key: Key) -> ScreenshotFormat { .jpg }
   // FORMAT
 }
-enum MPVOption { enum Screenshot { static let screenshotFormat = "screenshot-format" } }
+enum MPVOption { enum Screenshot { static let screenshotFormat = "screenshot-format", screenshotSw = "screenshot-sw" } }
 enum Utility {
   // ITEM
 }
@@ -38,10 +38,15 @@ class Player {
 class Controller {
   unowned let player: Player
   init(_ player: Player) { self.player = player }
-  enum Value { case string(String) }
+  var supportsMidtones = false
+  enum Value { case string(String), flag(Bool) }
   func userOptionsContains(_ option: String) -> Bool { false }
   func setAsync(_ name: String, _ value: Value) {
-    guard case let .string(text) = value else { return }
+    let text: String
+    switch value {
+    case .string(let format): text = format
+    case .flag(let enabled): text = enabled ? "yes" : "no"
+    }
     precondition(mpv_set_property_string(handle, name, text) >= 0)
   }
   // CAPTURE
@@ -80,6 +85,10 @@ for (transfer, hdr) in [("smpte2084", true), ("arib-std-b67", true), ("bt709", f
   player.sourceIsHDR = ["pq", "hlg"].contains(String(cString: gamma))
   mpv_free(gamma)
   precondition(player.sourceIsHDR == hdr)
+  precondition(player.mpv!.screenshotSettings().software)
+  player.mpv!.supportsMidtones = true
+  precondition(player.mpv!.screenshotSettings().software == !hdr)
+  player.mpv!.supportsMidtones = false
   command(["screenshot", "subtitles"])
   let saved = Controller.screenshotURL(from: wait(MPV_EVENT_COMMAND_REPLY))!
   precondition(saved.pathExtension == (hdr ? "png" : "jpg"))
@@ -107,7 +116,8 @@ fixture = fixture.replace("// FORMAT", section("Preference", "  enum ScreenshotF
                           .replace("InitializingFromKey, ", "").replace("Preference.integer(for: key)", "0"))
 fixture = fixture.replace("// SOURCE", section("PlaybackInfo", "  var sourceIsHDR =", "  var hdrAvailable:"))
 fixture = fixture.replace("// ITEM", section("Utility", "  static func screenshotPasteboardItem", "\n  /// Make sure"))
-fixture = fixture.replace("// CAPTURE", section("MPVController", "  private func screenshotSettings", "  private var readAheadSeconds"))
+fixture = fixture.replace("// CAPTURE", section("MPVController", "  private func screenshotSettings", "  private var readAheadSeconds")
+                          .replace("private func screenshotSettings", "func screenshotSettings"))
 with tempfile.TemporaryDirectory(prefix="yina-hdr-screenshot-") as temp:
     path = Path(temp)
     (path / "main.swift").write_text(fixture)

@@ -119,6 +119,7 @@ class MPVController: NSObject {
   private var quitEnqueuePending = false
   private let initializationQueue = DispatchQueue(label: "tsmc.yina.engine-lifecycle", qos: .userInitiated)
   private var initializationStarted = false
+  private(set) var supportsMidtones = false
   private var initializationFinished = false
   private var initializationSucceeded = false
   @Atomic private var destructionRequested = false
@@ -762,6 +763,11 @@ class MPVController: NSObject {
         return
       }
       asyncClient.activate(handle)
+#if IINA_ENABLE_METAL_RENDERER
+      // Older prepared libraries lack both the Midtones hook and HDR readback.
+      let hasMidtones = getString("option-info/midtones/name") == "midtones"
+      if hasMidtones { mpv_observe_property(handle, 0, "midtones", MPV_FORMAT_INT64) }
+#endif
       if Logger.isEmitting(.verbose), let configuration = getString(MPVProperty.mpvConfiguration) {
         log("Configuration when building mpv: \(configuration)", level: .verbose)
       }
@@ -822,19 +828,22 @@ class MPVController: NSObject {
         !userOptionsContains(MPVOption.WatchLater.watchLaterOptions) ? Utility.watchLaterURL : nil
       DispatchQueue.main.async {
         self.closingProgressDirectory = closeDirectory
+#if IINA_ENABLE_METAL_RENDERER
+        self.supportsMidtones = hasMidtones
+#endif
         self.initialIgnorePathInWatchLaterConfig = ignorePath
         self.finishInitialization(true)
       }
     }
   }
 
-  // Keep the source range independent of the display. The Metal VO screenshot path
-  // renders to 8-bit sRGB and can fail in pl_upload_plane. Use mpv's software path.
+  // Native readback applies Dolby Vision reshaping before writing tagged RGB.
+  // Earlier Metal builds only have a safe software path.
   private func screenshotSettings() -> (format: String, software: Bool) {
     let preferred: Preference.ScreenshotFormat = Preference.enum(for: .screenshotFormat)
     let hdr = player.info.sourceIsHDR
 #if IINA_ENABLE_METAL_RENDERER
-    let software = true
+    let software = !hdr || !supportsMidtones
 #else
     let software = hdr || preferred == .avif || preferred == .jxl
 #endif
@@ -846,11 +855,9 @@ class MPVController: NSObject {
     guard !userOptionsContains(option),
           !(Preference.bool(for: .enableAdvancedSettings) && Preference.bool(for: .useUserDefinedConfDir)) else { return }
     let capture = screenshotSettings()
-#if !IINA_ENABLE_METAL_RENDERER
     if !userOptionsContains(MPVOption.Screenshot.screenshotSw) {
       setAsync(MPVOption.Screenshot.screenshotSw, .flag(capture.software))
     }
-#endif
     setAsync(option, .string(capture.format))
   }
 
@@ -1893,6 +1900,13 @@ class MPVController: NSObject {
         DispatchQueue.main.async { self.player.subPosChanged(data) }
       } else {
         DispatchQueue.main.async { self.player.secondarySubPosChanged(data) }
+      }
+
+    case "midtones":
+      guard let data = property.data?.load(as: Int64.self) else { break }
+      DispatchQueue.main.async { [self] in
+        player.info.midtones = Int(data)
+        player.postNotification(.yinaVideoEqualizerChanged)
       }
 
     case MPVOption.Equalizer.contrast:
