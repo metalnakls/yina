@@ -535,14 +535,14 @@ class MPVController: NSObject {
                   forName: MPVOption.Subtitles.secondarySubAssOverride, verboseIfDefault: true,
                   transformer: subOverrideHandler)
 
-    // A subtitle style is a complete override of the file's own styling, so selecting one has to
-    // rewrite every appearance preference it owns rather than a single mpv option. Observe the
-    // selection here so settings and quick settings share one path.
-    AppEnvironment.defaults.addObserver(self, forKeyPath: PK.subStyle.rawValue, options: [.new, .old],
-                                        context: nil)
-
-    let subFontNameHandler: OptionObserverInfo.Transformer = { key in
-      Preference.string(for: key).map(SubtitleStyles.mpvFontName)
+    for event: Notification.Name in [.yinaFileLoaded, .yinaTracklistChanged, .yinaSIDChanged, .yinaSubVisibilityChanged] {
+      player.observe(event) { [weak self] _ in self?.prepareSubtitleFont() }
+    }
+    let subFontNameHandler: OptionObserverInfo.Transformer = { [weak self] key in
+      let name = SubtitleStyles.fontName
+      self?.needsSubtitleFont = name != SubtitleGaramond.name && Preference.string(for: key) == SubtitleGaramond.name
+      self?.prepareSubtitleFont()
+      return SubtitleStyles.mpvFontName(name)
     }
     setUserOption(PK.subTextFont, type: .other, forName: MPVOption.Subtitles.subFont,
                   verboseIfDefault: true, transformer: subFontNameHandler)
@@ -562,8 +562,8 @@ class MPVController: NSObject {
     setUserOption(PK.subSpacing, type: .float, forName: MPVOption.Subtitles.subSpacing,
                   verboseIfDefault: true)
 
-    setUserOption(PK.subBorderSize, type: .float, forName: MPVOption.Subtitles.subOutlineSize,
-                  verboseIfDefault: true)
+    setUserOption(PK.subBorderSize, type: .other, forName: MPVOption.Subtitles.subOutlineSize,
+                  verboseIfDefault: true) { _ in String(SubtitleStyles.outlineSize) }
     setUserOption(PK.subBorderColorString, type: .color, forName: MPVOption.Subtitles.subOutlineColor,
                   verboseIfDefault: true)
 
@@ -879,6 +879,30 @@ class MPVController: NSObject {
     if let action = readAheadAction() { performOrdered([action]) }
   }
 
+  private var needsSubtitleFont = false
+  private var requestingSubtitleFont = false
+
+  /// A hidden or bitmap track needs no font. Quick Settings can still request one for its sample.
+  func prepareSubtitleFont(forSample: Bool = false) {
+    guard needsSubtitleFont, !requestingSubtitleFont, !quitEnqueuePending, !destructionRequested,
+          !userOptionsContains(MPVOption.Subtitles.subFont) else { return }
+    let info = player.info
+    guard forSample || (info.isSubVisible && info.currentTrack(.sub)?.isImageSub == false) ||
+      (info.isSecondSubVisible && info.currentTrack(.secondSub)?.isImageSub == false) else { return }
+    requestingSubtitleFont = true
+    Task { @MainActor [weak self] in
+      let ready = await SubtitleGaramond.activate()
+      guard let self else { return }
+      requestingSubtitleFont = false
+      guard ready, needsSubtitleFont, !quitEnqueuePending, !destructionRequested,
+            Preference.string(for: .subTextFont) == SubtitleGaramond.name,
+            !userOptionsContains(MPVOption.Subtitles.subFont) else { return }
+      needsSubtitleFont = false
+      setAsync(MPVOption.Subtitles.subFont, .string(SubtitleStyles.mpvFontName(SubtitleGaramond.name)))
+      player.postNotification(SubtitleGaramond.didLoad)
+    }
+  }
+
   /// Reapplies global subtitle preferences after mpv restores a legacy watch-later file.
   /// Explicit advanced mpv options, including a custom watch-later option list, retain precedence.
   func restoreGlobalSubtitlePreferences(excluding fileOptions: [String: String],
@@ -1046,17 +1070,10 @@ class MPVController: NSObject {
   }
 
   /// Remove observers for YINA preferences.
-  /// Preference keys observed by this controller that are *not* option observers, because they
-  /// drive more than a single mpv option.
-  private static let extraObservedKeys: [Preference.Key] = [.subStyle]
-
   private func removeOptionObservers() {
     ObjcUtils.silenced {
       self.optionObservers.forEach { (k, _) in
         AppEnvironment.defaults.removeObserver(self, forKeyPath: k)
-      }
-      MPVController.extraObservedKeys.forEach { k in
-        AppEnvironment.defaults.removeObserver(self, forKeyPath: k.rawValue)
       }
     }
   }
@@ -2242,12 +2259,6 @@ class MPVController: NSObject {
       return
     }
     if keyPath == PK.defaultCacheSize.rawValue, userOptionsContains(MPVOption.Demuxer.demuxerMaxBytes) { return }
-    if keyPath == Preference.Key.subStyle.rawValue {
-      // Handled here rather than through `optionObservers` because a style spans many options.
-      // `push` leaves `subStyle` untouched, so this cannot re-trigger itself.
-      SubtitleStyles.push(SubtitleStyleID(key: .subStyle) ?? .bitchy)
-      return
-    }
     if keyPath == Preference.Key.atmosSpatialization.rawValue {
       DispatchQueue.main.async { self.player.postNotification(.yinaAtmosChanged) }
     }

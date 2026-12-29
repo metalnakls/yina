@@ -551,6 +551,7 @@ fileprivate class SubStyleView: NSView {
     prefObserver.add(.subStyle) { [unowned self] _ in
       self.updateSelectedStyle()
     }
+    player.observe(SubtitleGaramond.didLoad) { [weak self] _ in self?.updateTextStyle() }
     prefObserver.add(.subScale) { [unowned self] _ in
       updateScale()
     }
@@ -580,9 +581,9 @@ fileprivate class SubStyleView: NSView {
   }
 
   private func updateTextStyle() {
-    fontChooser.title = Preference.string(for: .subTextFont) ?? "sans-serif"
+    fontChooser.title = SubtitleStyles.fontName
 
-    let borderWidth = Preference.float(for: .subBorderSize)
+    let borderWidth = SubtitleStyles.outlineSize
     borderSizePicker.selectItem(at: -1)
     borderSizePicker.itemArray.forEach { item in
       if Double(borderWidth) == Double(item.title) {

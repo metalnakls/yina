@@ -38,7 +38,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     super.init(window: nil)
     model.dismiss = { [weak self] in self?.dismiss() }
     model.perform = { [weak self] in self?.perform($0) }
-    preferences.addAll([.subStyle, .subOverrideLevel, .subVisibility]) { [weak self] _ in
+    preferences.addAll([.subStyle, .subTextFont, .subOverrideLevel, .subVisibility]) { [weak self] _ in
       DispatchQueue.main.async {
         self?.refresh()
       }
@@ -140,7 +140,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
         .yinaTracklistChanged, .yinaVIDChanged, .yinaAIDChanged, .yinaSIDChanged,
         .yinaVideoEqualizerChanged, .yinaAFChanged, .yinaSubVisibilityChanged, .yinaSubDelayChanged,
         .yinaHDRChanged, .yinaAtmosChanged, .yinaAutoGainChanged, .yinaSubtitleTextChanged, .yinaSubScaleChanged,
-        .yinaFileLoaded, .yinaPlayerStopped, .yinaPlayerShutdown,
+        .yinaFileLoaded, .yinaPlayerStopped, .yinaPlayerShutdown, SubtitleGaramond.didLoad,
       ]
       for name in names {
         observations.append(NotificationCenter.default.addObserver(forName: name, object: player, queue: .main) {
@@ -191,11 +191,11 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     snapshot.subtitleID = info.sid ?? 0
     snapshot.secondarySubtitleID = info.secondSid ?? 0
     snapshot.subtitleStyle = Preference.integer(for: .subStyle)
-    snapshot.cue.font = Preference.string(for: .subTextFont) ?? "Helvetica"
+    snapshot.cue.font = SubtitleStyles.fontName
     snapshot.cue.size = CGFloat(Preference.float(for: .subTextSize)) * info.subScale
     snapshot.cue.bold = Preference.bool(for: .subBold)
     snapshot.cue.italic = Preference.bool(for: .subItalic)
-    snapshot.cue.outline = CGFloat(Preference.float(for: .subBorderSize)) * info.subScale
+    snapshot.cue.outline = CGFloat(SubtitleStyles.outlineSize) * info.subScale
     snapshot.cue.horizontalMargin = CGFloat(Preference.float(for: .subMarginX)) * info.subScale
     snapshot.cue.margin = CGFloat(Preference.float(for: .subMarginY)) * info.subScale
     snapshot.cue.position = CGFloat(Preference.float(for: .subPos)) / 100
@@ -233,6 +233,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
 
   private func setSampleOverlay(_ command: [String]?, for player: PlayerCore) {
     guard command != sampleOverlay else { return }
+    if command != nil { player.mpv.prepareSubtitleFont(forSample: true) }
     sampleOverlay = command
     player.mpv.performOrdered([.command(command ?? ["osd-overlay", Self.sampleOverlayID, "none", ""])])
   }
@@ -252,7 +253,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     let foreground = color(.subTextColorString, 1, fallback: .white)
     let outline = color(.subBorderColorString, 3, fallback: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
     let shadow = color(.subShadowColorString, 4, fallback: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0))
-    let border = CGFloat(Preference.float(for: .subBorderSize)) * scale
+    let border = CGFloat(SubtitleStyles.outlineSize) * scale
     let blur = CGFloat(Preference.float(for: .subBlur)) * scale
     let offset = CGFloat(Preference.float(for: .subShadowSize)) * scale
     let spacing = CGFloat(Preference.float(for: .subSpacing)) * scale
@@ -289,11 +290,6 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     case .style(let id):
       guard let style = SubtitleStyleID(rawValue: id) else { return }
       SubtitleStyles.apply(style)
-      if style == .none {
-        // Embedded really means the file's styling, regardless of shipped defaults.
-        Preference.set(Preference.SubOverrideLevel.no.rawValue, for: .subOverrideLevel)
-        Preference.set(Preference.SubOverrideLevel.no.rawValue, for: .secondarySubOverrideLevel)
-      }
       refresh()
       return
     case .subtitleOverride(let value):

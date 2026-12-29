@@ -3403,7 +3403,7 @@ extension MainWindowController: PIPViewControllerDelegate {
     pipSubtitlePanel?.detach()
     let names: [Notification.Name] = [
       .yinaSubtitleTextChanged, .yinaSIDChanged, .yinaSubVisibilityChanged, .yinaSubScaleChanged,
-      .yinaFileLoaded, .yinaPlayerStopped, .yinaPlayerShutdown
+      .yinaFileLoaded, .yinaPlayerStopped, .yinaPlayerShutdown, SubtitleGaramond.didLoad
     ]
     for name in names {
       pipSubtitleObservers.append(NotificationCenter.default.addObserver(forName: name,

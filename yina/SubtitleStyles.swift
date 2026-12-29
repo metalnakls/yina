@@ -6,15 +6,86 @@
 //
 
 import AppKit
+import CryptoKit
+
+// MARK: - House typeface
+
+/// The original Latin-only face has the same PostScript name as the Cyrillic build.
+/// Keep the requested name in preferences while an offline player uses a local serif.
+enum SubtitleGaramond {
+  static let name = "AppleGaramond"
+  static let didLoad = Notification.Name("yinaSubtitleFontChanged")
+  static let fallback = "TimesNewRomanPSMT"
+  private static let alphabet = CharacterSet(charactersIn: "А"..."я")
+  private static let source = URL(string: "https://raw.githubusercontent.com/metalnakls/Garamond/b536c1d48d922eb40cf1fe84bf54d4481f1fcbfd0159486ee6373fa2c9dfd5dc/AppleGaramond.ttf")!
+  private static let byteCount = 129_148
+  private static let checksum = "c594b55d5675c7b847b70a6c62973dacfd2ea25ece619fc6e16a4fbb71a971de"
+  @MainActor private static var loading: Task<Bool, Never>?
+  @MainActor private static var retryAfter = Date.distantPast
+
+  static var available: Bool {
+    guard let font = NSFont(name: name, size: NSFont.systemFontSize), font.fontName == name else { return false }
+    return font.coveredCharacterSet.isSuperset(of: alphabet)
+  }
+
+  /// All players share one request. Core Text's process scope keeps the file out of Font Book.
+  @MainActor static func activate() async -> Bool {
+    if available { return true }
+    if let loading { return await loading.value }
+    guard !AppEnvironment.isCleanStart, Date() >= retryAfter else { return false }
+    let file = Utility.cacheURL.appendingPathComponent("Fonts/AppleGaramond.ttf")
+    let task = Task.detached(priority: .utility) {
+      do {
+        try await prepare(file)
+        CTFontManagerRegisterFontsForURL(file as CFURL, .process, nil)
+        return available
+      } catch {
+        return false
+      }
+    }
+    loading = task
+    let success = await task.value
+    loading = nil
+    if !success {
+      retryAfter = Date().addingTimeInterval(60)
+      Logger.log("Cyrillic Garamond unavailable. Using the local serif for subtitles.", level: .warning)
+    }
+    return success
+  }
+
+  private static func valid(_ data: Data) -> Bool {
+    data.count == byteCount && SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() == checksum
+  }
+
+  /// Check both cache hits and fresh responses before exposing a font to either font parser.
+  static func prepare(_ file: URL) async throws {
+    if let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+       values.isRegularFile == true, values.fileSize == byteCount,
+       let data = try? Data(contentsOf: file), valid(data) { return }
+
+    let session = URLSession(configuration: .ephemeral)
+    defer { session.invalidateAndCancel() }
+    let (bytes, response) = try await session.bytes(for: URLRequest(url: source, timeoutInterval: 15))
+    guard let http = response as? HTTPURLResponse, http.statusCode == 200, http.url == source,
+          http.expectedContentLength <= byteCount else { throw URLError(.badServerResponse) }
+    var data = Data()
+    data.reserveCapacity(byteCount)
+    for try await byte in bytes {
+      guard data.count < byteCount else { throw URLError(.dataLengthExceedsMaximum) }
+      data.append(byte)
+    }
+    guard valid(data) else { throw URLError(.cannotDecodeContentData) }
+    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try data.write(to: file, options: .atomic)
+  }
+}
 
 // MARK: - Subtitle style
 
 /// A named subtitle look.
 ///
-/// A style is not a partial tweak. Selecting one rewrites every appearance preference listed in
-/// `SubtitleStyles.ownedKeys` and raises mpv's `sub-ass-override` to `force`, so the styling
-/// baked into the subtitle file itself is discarded. `SubtitleStyleID.none` is the escape hatch:
-/// it restores YINA's shipped defaults and lets every subtitle file style itself.
+/// A preset sets the dialogue appearance on both tracks. Embedded lets mpv honor the file's
+/// own styles and keeps the shipped appearance for plain text.
 ///
 /// - Important: Raw values are persisted. Never renumber an existing case.
 enum SubtitleStyleID: Int, InitializingFromKey, CaseIterable {
@@ -96,6 +167,7 @@ struct SubtitleStyleProfile {
   /// This only touches preferences: the `MPVController` option observers push each write straight
   /// into mpv, so applying a style restyles every open player window without any extra plumbing.
   func apply() {
+    if let borderStyle { Preference.set(borderStyle.rawValue, for: .subBorderStyle) }
     if let font { Preference.set(font, for: .subTextFont) }
     if let size { Preference.set(size, for: .subTextSize) }
     if let bold { Preference.set(bold, for: .subBold) }
@@ -107,13 +179,27 @@ struct SubtitleStyleProfile {
     if let outlineColor { Preference.set(outlineColor, for: .subBorderColorString) }
     if let shadowSize { Preference.set(shadowSize, for: .subShadowSize) }
     if let shadowColor { Preference.set(shadowColor, for: .subShadowColorString) }
-    if let borderStyle { Preference.set(borderStyle.rawValue, for: .subBorderStyle) }
   }
 }
 
 // MARK: - Subtitle styles
 
 enum SubtitleStyles {
+  static var fontName: String {
+    let requested = Preference.string(for: .subTextFont) ?? Constants.String.mpvDefaultFont
+    guard requested == SubtitleGaramond.name, !SubtitleGaramond.available else { return requested }
+    return SubtitleGaramond.fallback
+  }
+
+  /// libass skips the box entirely at zero width. Honor previously saved White on Black
+  /// selections without rewriting preferences when a player opens.
+  static var outlineSize: Float {
+    let width = Preference.float(for: .subBorderSize)
+    guard width == 0, SubtitleStyleID(key: .subStyle) == .whiteOnBlack,
+          Preference.enum(for: .subBorderStyle) == Preference.SubBorderStyle.opaqueBox else { return width }
+    return profiles[.whiteOnBlack]?.outlineSize ?? width
+  }
+
   /// libass matches TrueType faces by full name. The font picker stores their PostScript name.
   static func mpvFontName(_ name: String) -> String {
     guard name != Constants.String.mpvDefaultFont else { return name }
@@ -122,22 +208,15 @@ enum SubtitleStyles {
 
   /// The appearance preferences a style owns.
   ///
-  /// Applying a style overwrites every key in here — that is what makes a style a *complete*
-  /// override rather than a partial tweak. Applying `SubtitleStyleID.none` restores YINA's shipped
-  /// value for each.
+  /// Embedded restores the shipped values for unstyled captions.
   static let ownedKeys: [Preference.Key] = [
     .subTextFont, .subTextSize, .subBold, .subItalic, .subTextColorString, .subBlur, .subSpacing,
-    .subBorderSize, .subBorderColorString, .subShadowSize, .subShadowColorString, .subBorderStyle,
-    .subOverrideLevel, .secondarySubOverrideLevel,
+    .subBorderStyle, .subBorderSize, .subBorderColorString, .subShadowSize, .subShadowColorString,
   ]
-
-  /// The `sub-ass-override` level that makes a style a complete override: every `sub-*` option
-  /// above is applied instead of the subtitle file's own styling.
-  static let completeOverride: Preference.SubOverrideLevel = .force
 
   static let profiles: [SubtitleStyleID: SubtitleStyleProfile] = [
     // Serif white with no outline, a touch of blur and a small shadow. Subtle on purpose.
-    .bitchy: .init(id: .bitchy, font: "AppleGaramond", size: 42, bold: false, italic: false,
+    .bitchy: .init(id: .bitchy, font: SubtitleGaramond.name, size: 42, bold: false, italic: false,
                    textColor: mpvColor(0xFFFFFF), blur: 0.42, spacing: 0,
                    outlineSize: 0, outlineColor: mpvColor(0xFFFFFF),
                    shadowSize: 0.2, shadowColor: mpvColor(0x000000, alpha: 0),
@@ -153,7 +232,7 @@ enum SubtitleStyles {
     // White on a fully opaque black box. Maximum legibility, minimum taste.
     .whiteOnBlack: .init(id: .whiteOnBlack, font: "Helvetica", size: 42, bold: false, italic: false,
                          textColor: mpvColor(0xFFFFFF), blur: 0, spacing: 0,
-                         outlineSize: 0, outlineColor: mpvColor(0x000000),
+                         outlineSize: 2.5, outlineColor: mpvColor(0x000000),
                          shadowSize: 0, shadowColor: mpvColor(0x000000),
                          borderStyle: .opaqueBox),
 
@@ -177,40 +256,23 @@ enum SubtitleStyles {
     profiles[id]
   }
 
-  /// Select `id` and restyle subtitles.
-  ///
-  /// Writes `subStyle`; the observer in `MPVController` reacts by calling `push`. Returns the
-  /// applied profile, or `nil` for `none`.
+  /// Write the profile once, even with multiple players open. Each player observes the
+  /// individual appearance keys. Publish the selection after those values are ready.
   @discardableResult
   static func apply(_ id: SubtitleStyleID) -> SubtitleStyleProfile? {
+    let profile = profiles[id]
+    let level: Preference.SubOverrideLevel = profile == nil ? .no : .force
+    Preference.set(level.rawValue, for: .subOverrideLevel)
+    Preference.set(level.rawValue, for: .secondarySubOverrideLevel)
+    if let profile {
+      profile.apply()
+    } else {
+      for key in ownedKeys {
+        Preference.set(Preference.defaultPreference[key], for: key)
+      }
+    }
     Preference.set(id.rawValue, for: .subStyle)
-    return push(id)
-  }
-
-  /// Write `id`'s appearance into preferences.
-  ///
-  /// Deliberately does not write `subStyle`: that key is what drives this method, so writing it
-  /// back here would re-trigger the observer forever.
-  @discardableResult
-  static func push(_ id: SubtitleStyleID) -> SubtitleStyleProfile? {
-    guard let profile = profiles[id] else {
-      // `none` is a style in its own right: no override, restore YINA's shipped look.
-      restoreDefaults()
-      return nil
-    }
-    // Apply the complete-override level first so the profile's own values are the ones libass
-    // ends up honouring.
-    Preference.set(completeOverride.rawValue, for: .subOverrideLevel)
-    Preference.set(completeOverride.rawValue, for: .secondarySubOverrideLevel)
-    profile.apply()
     return profile
-  }
-
-  private static func restoreDefaults() {
-    for key in ownedKeys {
-      guard let value = Preference.defaultPreference[key] else { continue }
-      Preference.set(value, for: key)
-    }
   }
 
   /// Build an mpv `r/g/b/a` color string from a packed `0xRRGGBB` value.
@@ -247,7 +309,7 @@ enum SubtitleStyles {
       if Preference.bool(for: .subBold) { traits.insert(.bold) }
       if Preference.bool(for: .subItalic) { traits.insert(.italic) }
 
-      let fontName = Preference.string(for: .subTextFont) ?? ""
+      let fontName = SubtitleStyles.fontName
       let base = NSFont(name: fontName, size: size) ?? NSFont.systemFont(ofSize: size)
       let font: NSFont
       if traits.isEmpty {
@@ -260,7 +322,7 @@ enum SubtitleStyles {
       return Preview(font: font,
                      textColor: color(for: .subTextColorString, fallback: .white),
                      outlineColor: color(for: .subBorderColorString, fallback: .black),
-                     outlineSize: CGFloat(Preference.float(for: .subBorderSize)),
+                     outlineSize: CGFloat(SubtitleStyles.outlineSize),
                      shadowColor: color(for: .subShadowColorString, fallback: .clear),
                      shadowSize: CGFloat(Preference.float(for: .subShadowSize)),
                      isBox: borderStyle != .outlineAndShadow)

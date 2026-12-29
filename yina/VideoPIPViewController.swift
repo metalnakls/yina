@@ -163,7 +163,7 @@ final class PiPSubtitlePanel {
     let width = window.frame.width
     let baseFont = NSFont.preferredFont(forTextStyle: .title2)
     let baseSize = baseFont.pointSize * CGFloat(Preference.float(for: .subTextSize)) / defaultSubtitleSize
-    let fontName = Preference.string(for: .subTextFont) ?? ""
+    let fontName = SubtitleStyles.fontName
     func captionFont(_ scale: Double) -> NSFont? {
       let size = max(1, baseSize * CGFloat(scale))
       let selected = fontName == Constants.String.mpvDefaultFont ?
@@ -233,7 +233,9 @@ final class PiPSubtitlePanel {
     var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .shadow: shadow]
     let spacing = CGFloat(Preference.float(for: .subSpacing))
     if spacing != 0 { attributes[.kern] = spacing }
-    if border > 0 {
+    if Preference.integer(for: .subBorderStyle) == Preference.SubBorderStyle.opaqueBox.rawValue {
+      attributes[.backgroundColor] = outline
+    } else if border > 0 {
       attributes[.strokeColor] = outline
       attributes[.strokeWidth] = -100 * border / max(font.pointSize, 1)
     }

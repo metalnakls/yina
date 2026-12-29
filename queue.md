@@ -1,7 +1,7 @@
 # yina
 
 ## Ideas
-- 2026-12-29 — Compare subtitle rendering in the existing mpv and libass build on SDR and HDR before changing the renderer. · owner: metalnakls
+- 2026-12-29 — Compare the merged Garamond in mpv and Core Text at 1× and 2× on SDR and HDR. Check sharpness and contrast on bright scenes before changing libass. · owner: metalnakls
 - 2026-12-29 — Compare lighter chroma scaling in real PiP and Low Power Mode. Measure battery drain and picture quality against the [Metal results](docs/history/perf-investigation.md#playback-power-and-scaling-2026-12-29). · owner: metalnakls
 - 2026-12-29 — Skip unchanged Metal layer settings without losing HDR metadata or display changes. · owner: metalnakls
 - 2026-12-29 — Reuse unchanged subtitle bitmaps across frames. Check texture reuse and both tracks during fades and resizing. · owner: metalnakls
@@ -13,7 +13,6 @@
 - 2026-12-29 — Welcome fullscreen handoff for 13. Live expansion, direct Command entry and window restoration passed. Check the revealed 52-point toolbar over video. · owner: metalnakls
 - 2026-12-29 — Coordinate local installs for yina 13 in the main release thread. Other threads install only for explicitly requested tests. · owner: metalnakls
 - 2026-12-29 — Investigate dark HDR and Dolby Vision playback · owner: metalnakls
-- 2026-12-29 — Subtitle styles and Garamond availability · owner: metalnakls
 - 2026-12-29 — Restore cached Welcome pictures on launch and preserve the last watched frame on quit with source HDR and bounded work · owner: metalnakls
 
 ## Completed
@@ -145,3 +144,4 @@
 - 2026-12-28 — Publish yina 12.1 and verify the released download and both Sparkle feeds · owner: metalnakls
 - 2026-12-29 — Playback energy and performance research · owner: metalnakls
 - 2026-12-29 — Preserve HDR in player screenshots and clipboard · owner: metalnakls
+- 2026-12-29 — Subtitle styles and Garamond availability · owner: metalnakls
