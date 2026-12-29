@@ -16,6 +16,7 @@
 - 2026-12-29 — Check Dolby Vision reshaping in software screenshots · owner: metalnakls
 - 2026-12-29 — Preserve native HDR levels and lift midtones with highlight protection · owner: metalnakls
 - 2026-12-29 — Compare the merged Garamond in mpv and Core Text at 1× and 2× on SDR and HDR. Check sharpness and contrast on bright scenes before changing libass. · owner: metalnakls
+- 2026-12-29 — Match the player midtone control on Welcome cards without changing cached pixels · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
