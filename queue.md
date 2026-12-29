@@ -16,6 +16,7 @@
 ## Queue
 - 2026-12-29 — Coordinate local installs for yina 13. Keep the integrated libmpv from 2b49116b or its verified successor. Other threads install only for explicitly requested tests. · owner: metalnakls
 - 2026-12-29 — Tune Auto HDR to outrun scene highlights or use soft gray when contrast runs out. · owner: metalnakls
+- 2026-12-29 — Keep the native fullscreen title bar thick without a gray strip over the video · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
