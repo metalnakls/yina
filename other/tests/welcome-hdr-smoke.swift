@@ -44,8 +44,11 @@ private final class Capture: NSObject, FFmpegControllerDelegate {
     let show = ShowFolder(folderURL: root, primaryTitle: "Fixture", resumeURL: root, secondaryTitle: "",
       lastPlayedAt: Date(), position: 360, duration: 720, thumbnailCacheName: "fixture")
     let labels = renderer.labels(for: show, metrics: .standard)!
-    func draw(_ image: CGImage, range: Float, progress: Bool = false) -> [Float] {
-      let art = renderer.artwork(image)!
+    let original = Data(#"{"brightness":8,"contrast":0,"saturation":0,"gamma":0,"hue":0}"#.utf8)
+    let legacy = try JSONDecoder().decode(ShowCardPicture.self, from: original)
+    precondition(legacy.brightness == 8 && (legacy.midtones ?? 0) == 0)
+    func draw(_ image: CGImage, range: Float, progress: Bool = false, midtones: Int = 0) -> [Float] {
+      let art = renderer.artwork(image, midtones: midtones)!
       let tip: SIMD4<Float> = progress ? pose.metrics.progressTip(for: show) : [-1, 0, 0, 1]
       let item = ShowCarouselRenderer.Draw(pose: pose, labels: labels, image: art, previous: nil,
                                            blend: 1, progress: tip, play: 0)
@@ -93,12 +96,18 @@ private final class Capture: NSObject, FFmpegControllerDelegate {
           precondition(zip(bars, bars.dropFirst()).allSatisfy { $0 < $1 })
         }
         precondition(sdr.allSatisfy { $0 >= 0 && $0 <= 1 })
+        let lifted = draw(decoded, range: 4, midtones: 50)
+        precondition(lifted[0] > cached[0] && lifted[1] > cached[1] * 1.3 && lifted[2] > cached[2])
+        precondition(abs(lifted[3] - cached[3]) < 0.005, "Lifted a protected HDR highlight")
+        print("\(name) midtones at 50 \(lifted)")
         precondition(ThumbnailCache.readOneFrame(forName: episode.artworkCacheName, nearest: episode.position,
                                                  maximumDistance: ShowFolder.artworkTolerance) == nil)
         let timeline = capture.frame(url, card: false)
         let peek = ShowFolderCardArtwork.make(from: timeline.image!)!.image
         precondition(peek.bitsPerComponent == 8 && peek.colorSpace?.isHDR() == false)
-        _ = draw(peek, range: 4, progress: true)
+        let normal = draw(peek, range: 4, progress: true)
+        let raised = draw(peek, range: 4, progress: true, midtones: 50)
+        precondition(raised[1] > normal[1] && raised.allSatisfy { $0 >= 0 && $0 <= 1 })
       } else {
         precondition(!FileManager.default.fileExists(atPath: url.path))
       }
@@ -140,7 +149,7 @@ private final class Capture: NSObject, FFmpegControllerDelegate {
       print("\(name) \(phase) \(Int(1000 * (CACurrentMediaTime() - start))) ms. Restored \(restoredBars)")
     }
     if CommandLine.arguments.contains("--relaunch") {
-      print("PASS: latest HDR stop frame, offline relaunch, first paint, Metal, SDR display and compact timeline")
+      print("PASS: latest HDR stop frame, offline relaunch, first paint, midtones, protected highlights and SDR")
     }
   }
 }

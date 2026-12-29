@@ -165,6 +165,9 @@ final class ShowCarouselRenderer {
 
   let device: MTLDevice
   private let queue: MTLCommandQueue
+  private let library: MTLLibrary
+  private let midtoneLock = NSLock()
+  private var midtonePipeline: MTLComputePipelineState?
   private let pipeline: MTLRenderPipelineState
   private let shadowPipeline: MTLRenderPipelineState
   private let blurPipeline: MTLRenderPipelineState
@@ -176,6 +179,7 @@ final class ShowCarouselRenderer {
   init?(source: URL, pixelFormat: MTLPixelFormat = ShowCarouselRenderer.surfaceFormat) throws {
     guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
     let library = try device.makeLibrary(source: String(contentsOf: source, encoding: .utf8), options: nil)
+    self.library = library
     let descriptor = MTLRenderPipelineDescriptor()
     descriptor.vertexFunction = library.makeFunction(name: "carouselVertex")
     descriptor.fragmentFunction = library.makeFunction(name: "carouselFragment")
@@ -242,17 +246,29 @@ final class ShowCarouselRenderer {
     return context
   }
 
-  private static func upload(_ context: CGContext, queue: MTLCommandQueue) -> MTLTexture? {
+  private static func upload(_ context: CGContext, queue: MTLCommandQueue,
+                             midtones: MTLComputePipelineState? = nil, strength: Int = 0) -> MTLTexture? {
     let format: MTLPixelFormat = context.bitsPerPixel == 8 ? .r8Unorm :
       (context.bitsPerComponent == 16 ? .rgba16Float : .rgba8Unorm)
     let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format,
       width: context.width, height: context.height, mipmapped: true)
     desc.usage = format == .rgba8Unorm ? [.shaderRead, .pixelFormatView] : .shaderRead
+    if midtones != nil { desc.usage.insert(.shaderWrite) }
     desc.storageMode = .shared
     guard let bytes = context.data, let texture = queue.device.makeTexture(descriptor: desc),
-          let buffer = queue.makeCommandBuffer(), let blit = buffer.makeBlitCommandEncoder() else { return nil }
+          let buffer = queue.makeCommandBuffer() else { return nil }
     texture.replace(region: MTLRegionMake2D(0, 0, context.width, context.height), mipmapLevel: 0,
                     withBytes: bytes, bytesPerRow: context.bytesPerRow)
+    if let midtones, let encoder = buffer.makeComputeCommandEncoder() {
+      var control = SIMD2<Float>(Float(min(strength, 100)), format == .rgba16Float ? 1 : 0)
+      encoder.setComputePipelineState(midtones)
+      encoder.setTexture(texture, index: 0)
+      encoder.setBytes(&control, length: MemoryLayout.size(ofValue: control), index: 0)
+      encoder.dispatchThreads(MTLSize(width: context.width, height: context.height, depth: 1),
+                              threadsPerThreadgroup: MTLSize(width: 16, height: 8, depth: 1))
+      encoder.endEncoding()
+    }
+    guard let blit = buffer.makeBlitCommandEncoder() else { return nil }
     // Average SDR light in linear space. Sampling the original view keeps
     // the shader's perceptual RGB contract without a second image allocation.
     let mip = format == .rgba8Unorm ? texture.makeTextureView(pixelFormat: .rgba8Unorm_srgb) : nil
@@ -264,7 +280,7 @@ final class ShowCarouselRenderer {
 
   /// Preserve the episode's native shape. Only exceptionally narrow or wide
   /// sources need a crop to fit within the card's supported aspect range.
-  func artwork(_ source: CGImage) -> Artwork? {
+  func artwork(_ source: CGImage, midtones: Int = 0) -> Artwork? {
     let size = ShowFolderCardMetrics(image: source).size
     let width = Int((size.width * 2.5).rounded()), height = Int((size.height * 2.5).rounded())
     let hdr = source.colorSpace?.isHDR() == true || source.contentHeadroom > 1 ||
@@ -274,7 +290,15 @@ final class ShowCarouselRenderer {
     let w = CGFloat(source.width) * scale, h = CGFloat(source.height) * scale
     bitmap.interpolationQuality = .high
     bitmap.draw(source, in: CGRect(x: (CGFloat(width) - w) / 2, y: (CGFloat(height) - h) / 2, width: w, height: h))
-    guard let texture = Self.upload(bitmap, queue: queue), let data = bitmap.data else { return nil }
+    // Compile on the artwork worker only if a card actually uses the control.
+    let correction: MTLComputePipelineState? = midtones > 0 ? midtoneLock.withLock {
+      if let midtonePipeline { return midtonePipeline }
+      guard let function = library.makeFunction(name: "cardMidtones") else { return nil }
+      midtonePipeline = try? device.makeComputePipelineState(function: function)
+      return midtonePipeline
+    } : nil
+    guard let texture = Self.upload(bitmap, queue: queue, midtones: correction, strength: midtones),
+          let data = bitmap.data else { return nil }
 
     // Favor the colored midtones over black mattes and white highlights.
     var tint = SIMD3<Float>(repeating: 0.01)

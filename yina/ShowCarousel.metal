@@ -86,6 +86,22 @@ static float3 toPerceptual(float3 color) {
   return sign(color) * select(12.92f * v, 1.055f * powr(v, float3(1.f / 2.4f)) - 0.055f, v > 0.0031308f);
 }
 
+// Run once before generating mipmaps. Match the player's light adjustment
+// without baking display headroom or the user's controls into the disk cache.
+kernel void cardMidtones(texture2d<float, access::read_write> image [[texture(0)]],
+                         constant float2 &control [[buffer(0)]],
+                         uint2 p [[thread_position_in_grid]]) {
+  float4 sample = image.read(p);
+  bool hdr = control.y > 0;
+  float3 rgb = hdr ? sample.rgb : toLinear(sample.rgb);
+  float peak = max(rgb.r, max(rgb.g, rgb.b)) * 203.f;
+  float knee = hdr ? 600.f : 203.f;
+  if (peak <= 0 || peak >= knee) return;
+  float room = 1 - peak / knee;
+  rgb *= 1 + 0.015f * control.x * peak / (peak + 0.5f) * room * room;
+  image.write(float4(hdr ? rgb : toPerceptual(rgb), sample.a), p);
+}
+
 static float3 picture(float3 rgb, float hdr, float4 display) {
   float limit = max(1.f, display.x);
   bool expand = display.w > 0 && limit > 1;

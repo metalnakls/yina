@@ -367,16 +367,18 @@ extension ShowFolder {
   }
 }
 
-/// Record the five mpv controls per episode. Keep cached pixels unadjusted
+/// Record mpv picture controls per episode. Keep cached pixels unadjusted
 /// so changing a control never compounds it.
 struct ShowCardPicture: Codable, Equatable {
   static let saved = ShowCardMemory<Self>("YINAWelcomePictureV1")
-  static let properties = ["brightness", "contrast", "saturation", "gamma", "hue"]
+  static let properties = ["brightness", "contrast", "saturation", "gamma", "hue", "midtones"]
   var brightness = 0
   var contrast = 0
   var saturation = 0
   var gamma = 0
   var hue = 0
+  // Existing snapshots contain just the five signal controls.
+  var midtones: Int? = 0
 
   /// Older episodes and unopened movies have no playback snapshot yet.
   static var configured: Self {
@@ -385,11 +387,13 @@ struct ShowCardPicture: Codable, Equatable {
           let options = defaults.array(forKey: "userOptions") as? [[String]] else { return Self() }
     var controls: [String: Int] = [:]
     for item in options where item.count == 2 && properties.contains(item[0]) {
-      guard let number = Double(item[1]), (-100...100).contains(number) else { continue }
+      let minimum = item[0] == "midtones" ? 0.0 : -100.0
+      guard let number = Double(item[1]), (minimum...100).contains(number) else { continue }
       controls[item[0]] = Int(number.rounded())
     }
     return Self(brightness: controls["brightness"] ?? 0, contrast: controls["contrast"] ?? 0,
-                saturation: controls["saturation"] ?? 0, gamma: controls["gamma"] ?? 0, hue: controls["hue"] ?? 0)
+                saturation: controls["saturation"] ?? 0, gamma: controls["gamma"] ?? 0, hue: controls["hue"] ?? 0,
+                midtones: controls["midtones"] ?? 0)
   }
 
   // Match gpu-next's signal-space correction before ColorSync decodes
@@ -397,7 +401,9 @@ struct ShowCardPicture: Codable, Equatable {
   private static let context = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
 
   func applying(to source: CGImage) -> CGImage {
-    guard self != Self(), let space = source.colorSpace, space.model == .rgb else { return source }
+    // Midtones operate on linear light later in the texture upload.
+    guard brightness != 0 || contrast != 0 || saturation != 0 || gamma != 0 || hue != 0,
+          let space = source.colorSpace, space.model == .rgb else { return source }
     let hdr = space.isHDR() || source.contentHeadroom > 1 || source.bitmapInfo.contains(.floatComponents)
     let rgb = CIImage(cgImage: source, options: [.colorSpace: NSNull()])
     // Rotate normalized Cb/Cr as in mpv's equalizer. Reconstruct the

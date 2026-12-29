@@ -171,7 +171,7 @@ final class ShowFolderCardView: NSButton {
     guard let renderer else { return }
     uploading = true
     worker.async { [weak self] in
-      let prepared = renderer.artwork(settings.applying(to: image))
+      let prepared = renderer.artwork(settings.applying(to: image), midtones: settings.midtones ?? 0)
       DispatchQueue.main.async {
         guard let self, self.source === image, self.picture == settings, let shelf = self.shelf else { return }
         self.uploading = false

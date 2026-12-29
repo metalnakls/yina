@@ -164,7 +164,8 @@ class PlaybackInfo {
     let picture = ShowCardPicture(brightness: value("brightness", brightness),
                                   contrast: value("contrast", contrast),
                                   saturation: value("saturation", saturation),
-                                  gamma: value("gamma", gamma), hue: value("hue", hue))
+                                  gamma: value("gamma", gamma), hue: value("hue", hue),
+                                  midtones: max(0, value("midtones", midtones)))
     ShowCardPicture.saved[key] = picture == ShowCardPicture() && picture == .configured ? nil : picture
   }
 
