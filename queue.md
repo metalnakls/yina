@@ -15,7 +15,6 @@
 ## Queue
 - 2026-12-29 — Coordinate local installs for yina 13. Keep the integrated libmpv from 2b49116b or its verified successor. Other threads install only for explicitly requested tests. · owner: metalnakls
 - 2026-12-29 — Show a current cached card with working input before Metal finishes. Preserve its pose until the first matching presentation. Measure launch and first hit separately. · owner: metalnakls
-- 2026-12-29 — Verify and install fullscreen quit with early dismissal and background bookmark saves. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -185,3 +184,5 @@
 - 2026-12-29 — Keep fullscreen traffic lights out of the camera area while the transparent title bar is tucked away. Preserve full-height video and native rollover. · owner: metalnakls
 - 2026-12-29 — Install signed 12.1.202612290711 with the camera inset fix from fd017a2f. Verified offscreen rollover, playback and signed backup. Live hover remains unverified. · owner: metalnakls
 - 2026-12-29 — Install the full local 13.202612290725 build from 9e8b86a6 with cached Welcome, compiled shaders, fullscreen fixes and integrated HDR. Verified playback and signed 12.1.202612290711 backup. · owner: metalnakls
+- 2026-12-29 — Install signed 13.202612290734 from 1edc3908. Offscreen quit save and playback recovery passed. Verified backup 13.202612290725. Live Space transition unmeasured. · owner: metalnakls
+- 2026-12-29 — Verify and install fullscreen quit with early dismissal and background bookmark saves. · owner: metalnakls
