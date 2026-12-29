@@ -4,9 +4,19 @@ REPO_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 TEST_DIR="$(mktemp -d /tmp/yina-videotoolbox.XXXXXX)"
 trap 'rm -rf "$TEST_DIR"' EXIT
 LIBRARY="${YINA_TEST_MPV_LIBRARY:-$REPO_DIR/deps/lib/libmpv.2.dylib}"
+rpaths=(-Wl,-rpath,"$(dirname "$LIBRARY")")
+if [[ "$(dirname "$LIBRARY")" != "$REPO_DIR/deps/lib" ]]; then
+  rpaths+=(-Wl,-rpath,"$REPO_DIR/deps/lib")
+fi
 clang -fobjc-arc -I "$REPO_DIR/deps/include" "$REPO_DIR/other/metal-deps/metal-smoke.m" \
-  "$LIBRARY" -Wl,-rpath,"$(dirname "$LIBRARY")" \
+  "$LIBRARY" "${rpaths[@]}" \
   -framework AppKit -framework Metal -framework QuartzCore -o "$TEST_DIR/probe"
+if [[ "${1:-}" == --chroma ]]; then
+  for size in 3840x1740 4096x2160 1920x1080; do
+    "$TEST_DIR/probe" "av://lavfi:testsrc2=size=$size:duration=1" --chroma
+  done
+  exit 0
+fi
 ffmpeg -hide_banner -loglevel error -f lavfi -i 'testsrc2=size=640x360:rate=24:duration=5' \
   -c:v libx264 -pix_fmt yuv420p -y "$TEST_DIR/h264.mkv"
 ffmpeg -hide_banner -loglevel error -f lavfi -i 'testsrc2=size=640x360:rate=24:duration=5' \

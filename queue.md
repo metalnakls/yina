@@ -1,7 +1,7 @@
 # yina
 
 ## Ideas
-- 2026-12-29 — Test bilinear chroma for downscaled 4K on either power source. Check saturated motion and real PiP against the [film comparison](docs/history/perf-investigation.md#film-comparison). · owner: metalnakls
+- 2026-12-29 — Measure energy per minute in system PiP and fullscreen with [downscaled 4K](docs/history/perf-investigation.md#film-comparison). Check saturated graphics and both subtitle tracks. · owner: metalnakls
 - 2026-12-29 — Skip unchanged Metal layer settings without losing HDR metadata or display changes. · owner: metalnakls
 - 2026-12-29 — Reuse unchanged subtitle bitmaps across frames. Check texture reuse and both tracks during fades and resizing. · owner: metalnakls
 - 2026-12-29 — Track CPU wakeups and decoder fallback across a full episode. Check memory after scrubbing and switching files. · owner: metalnakls
@@ -18,7 +18,6 @@
 - 2026-12-29 — Coordinate local installs for yina 13. Use isolated libmpv from bc21041a for the next build to keep SDR black at zero at full lift. Other threads install only for explicitly requested tests. · owner: metalnakls
 - 2026-12-29 — Match Dolby Vision and SDR card pictures to the first playback frame · owner: metalnakls
 - 2026-12-29 — Add two exclusive scene-aware Midtones modes with protected highlights. Controls and engine ready. Verify the coordinated signed installation. · owner: metalnakls
-- 2026-12-29 — Test motion and default to bilinear chroma when downscaling 4K · owner: metalnakls
 - 2026-12-29 — Build a native adaptive subtitle prototype and measure continuous playback against the original Garamond. · owner: metalnakls
 
 ## Completed
@@ -168,3 +167,4 @@
 - 2026-12-29 — Compare chroma filters on native 4K Dolby Vision frames · owner: metalnakls
 - 2026-12-29 — Identify the fastest path to interactive cached Welcome cards · owner: metalnakls
 - 2026-12-29 — Check native playback and sample-buffer delivery for a 4K Dolby Vision MKV · owner: metalnakls
+- 2026-12-29 — Test motion and default to bilinear chroma when downscaling 4K · owner: metalnakls

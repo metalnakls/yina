@@ -14,15 +14,84 @@ static void fail(const char *step, int error)
     exit(1);
 }
 
+@interface ChromaLayer : CAMetalLayer
+@property(nonatomic, strong) id<CAMetalDrawable> lastDrawable;
+@end
+
+@implementation ChromaLayer
+- (id<CAMetalDrawable>)nextDrawable
+{
+    self.lastDrawable = [super nextDrawable];
+    return self.lastDrawable;
+}
+@end
+
+// Read a colored region of the same paused SDR frame for each filter. Retain
+// the first drawable until the swapchain has retired its command buffer.
+static NSData *sampleChroma(mpv_handle *mpv, mpv_render_context *render,
+                            ChromaLayer *layer, const char *filter)
+{
+    int error = mpv_set_property_string(mpv, "cscale", filter);
+    if (error < 0)
+        fail("cscale", error);
+    id<CAMetalDrawable> first = nil;
+    for (NSUInteger i = 0; i < layer.maximumDrawableCount; i++) @autoreleasepool {
+        mpv_render_context_update(render);
+        mpv_render_param params[] = {{0}};
+        error = mpv_render_context_render(render, params);
+        if (error < 0)
+            fail("chroma render", error);
+        if (!i)
+            first = layer.lastDrawable;
+    }
+    id<MTLTexture> texture = first.texture;
+    if (texture.pixelFormat != MTLPixelFormatBGRA8Unorm || texture.width < 512 || texture.height < 128 ||
+        texture.width != layer.drawableSize.width || texture.height != layer.drawableSize.height)
+        fail("chroma drawable", MPV_ERROR_GENERIC);
+    enum { stride = 512 * 4, bytes = stride * 128 };
+    id<MTLBuffer> buffer = [layer.device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+    id<MTLCommandBuffer> command = [[layer.device newCommandQueue] commandBuffer];
+    id<MTLBlitCommandEncoder> blit = [command blitCommandEncoder];
+    [blit copyFromTexture:texture sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
+              sourceSize:MTLSizeMake(512, 128, 1) toBuffer:buffer destinationOffset:0
+   destinationBytesPerRow:stride destinationBytesPerImage:bytes];
+    [blit endEncoding];
+    [command commit];
+    [command waitUntilCompleted];
+    if (command.status != MTLCommandBufferStatusCompleted)
+        fail("chroma readback", MPV_ERROR_GENERIC);
+    return [NSData dataWithBytes:buffer.contents length:bytes];
+}
+
+static void checkChroma(mpv_handle *mpv, mpv_render_context *render, ChromaLayer *layer,
+                        int64_t width, int64_t height)
+{
+    const int sizes[] = {960, (int)width, 960};
+    for (int i = 0; i < 3; i++) @autoreleasepool {
+        layer.drawableSize = CGSizeMake(sizes[i], round((double)height * sizes[i] / width));
+        NSData *automatic = sampleChroma(mpv, render, layer, "");
+        NSData *bilinear = sampleChroma(mpv, render, layer, "bilinear");
+        NSData *lanczos = sampleChroma(mpv, render, layer, "lanczos");
+        bool reduced4K = (width == 3840 || width == 4096) && sizes[i] == 960;
+        NSData *expected = reduced4K ? bilinear : lanczos;
+        if ([bilinear isEqual:lanczos] || ![automatic isEqual:expected]) {
+            fprintf(stderr, "Unexpected chroma for %lld → %d\n", width, sizes[i]);
+            exit(1);
+        }
+    }
+    printf("chroma ok: %lld × %lld, reduced → native → reduced\n", width, height);
+}
+
 int main(int argc, const char **argv)
 {
     if (argc != 2 && argc != 3) {
-        fprintf(stderr, "usage: %s <video> [expected-hwdec]\n", argv[0]);
+        fprintf(stderr, "usage: %s <video> [expected-hwdec|--chroma]\n", argv[0]);
         return 2;
     }
 
     @autoreleasepool {
-        CAMetalLayer *layer = [CAMetalLayer layer];
+        bool chroma = argc == 3 && !strcmp(argv[2], "--chroma");
+        CAMetalLayer *layer = chroma ? [ChromaLayer layer] : [CAMetalLayer layer];
         layer.device = MTLCreateSystemDefaultDevice();
         layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
         layer.framebufferOnly = YES;
@@ -35,6 +104,10 @@ int main(int argc, const char **argv)
         mpv_set_option_string(mpv, "hwdec", "auto");
         mpv_set_option_string(mpv, "video-sync", "display-desync");
         mpv_set_option_string(mpv, "screenshot-sw", "yes");
+        if (chroma) {
+            mpv_set_option_string(mpv, "pause", "yes");
+            mpv_set_option_string(mpv, "dither", "ordered");
+        }
         int error = mpv_initialize(mpv);
         if (error < 0)
             fail("mpv_initialize", error);
@@ -53,15 +126,17 @@ int main(int argc, const char **argv)
         error = mpv_render_context_create(&render, mpv, create_params);
         if (error < 0)
             fail("mpv_render_context_create(metal)", error);
+        if (chroma)
+            layer.framebufferOnly = NO;
 
         const char *command[] = {"loadfile", argv[1], NULL};
         error = mpv_command(mpv, command);
         if (error < 0)
             fail("loadfile", error);
 
-        bool configured = false;
+        bool configured = false, ready = false;
         int rendered = 0;
-        for (int tick = 0; tick < 600 && rendered < 60; tick++) {
+        for (int tick = 0; tick < 600 && (chroma ? !ready : rendered < 60); tick++) {
             CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.001, false);
 
             for (;;) {
@@ -70,6 +145,8 @@ int main(int argc, const char **argv)
                     break;
                 if (event->event_id == MPV_EVENT_VIDEO_RECONFIG)
                     configured = true;
+                if (event->event_id == MPV_EVENT_PLAYBACK_RESTART)
+                    ready = true;
                 if (event->event_id == MPV_EVENT_SHUTDOWN)
                     fail("unexpected shutdown", MPV_ERROR_GENERIC);
             }
@@ -94,6 +171,17 @@ int main(int argc, const char **argv)
             fprintf(stderr, "smoke incomplete: configured=%d rendered=%d width=%lld error=%d\n",
                     configured, rendered, width, error);
             return 2;
+        }
+
+        if (chroma) {
+            int64_t height = 0;
+            error = mpv_get_property(mpv, "video-params/h", MPV_FORMAT_INT64, &height);
+            if (!ready || error < 0 || height <= 0)
+                fail("paused chroma fixture", MPV_ERROR_GENERIC);
+            checkChroma(mpv, render, (ChromaLayer *)layer, width, height);
+            mpv_render_context_free(render);
+            mpv_terminate_destroy(mpv);
+            return 0;
         }
 
         char *hwdec = mpv_get_property_string(mpv, "hwdec-current");
