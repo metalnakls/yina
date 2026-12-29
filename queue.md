@@ -6,6 +6,7 @@
 - 2026-12-29 — Reuse unchanged subtitle bitmaps across frames. Check texture reuse and both tracks during fades and resizing. · owner: metalnakls
 - 2026-12-29 — Track CPU wakeups and decoder fallback across a full episode. Check memory after scrubbing and switching files. · owner: metalnakls
 - 2026-12-29 — Compare direct sample-buffer playback with Metal for plain video. Check picture controls and PiP limits in [mpv #18954](https://github.com/mpv-player/mpv/pull/18954). · owner: metalnakls
+- 2026-12-29 — Try 0.21 blur and a subtle shadow on Garamond for bright scenes. See the [renderer comparison](docs/unified-settings.md#compare-mpv-with-core-text). · owner: metalnakls
 
 
 ## Queue
@@ -15,7 +16,6 @@
 - 2026-12-29 — Compare chroma scaling on 4K HDR film and investigate Apple video output · owner: metalnakls
 - 2026-12-29 — Check Dolby Vision reshaping in software screenshots · owner: metalnakls
 - 2026-12-29 — Preserve native HDR levels and lift midtones with highlight protection · owner: metalnakls
-- 2026-12-29 — Compare the merged Garamond in mpv and Core Text at 1× and 2× on SDR and HDR. Check sharpness and contrast on bright scenes before changing libass. · owner: metalnakls
 - 2026-12-29 — Match the player midtone control on Welcome cards without changing cached pixels · owner: metalnakls
 
 ## Completed
@@ -150,3 +150,4 @@
 - 2026-12-29 — Subtitle styles and Garamond availability · owner: metalnakls
 - 2026-12-29 — Restore cached Welcome pictures on launch and preserve the last watched frame on quit with source HDR and bounded work · owner: metalnakls
 - 2026-12-29 — Small fixes — Show the local finish time by default on the playback timeline. · owner: metalnakls
+- 2026-12-29 — Compare the merged Garamond in mpv and Core Text at 1× and 2× on SDR and HDR. Check sharpness and contrast on bright scenes before changing libass. · owner: metalnakls

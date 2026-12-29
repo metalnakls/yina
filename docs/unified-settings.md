@@ -12,6 +12,14 @@ The regular Garamond face needs Cyrillic coverage. If the installed face lacks i
 
 Run `python3 other/tests/subtitle-style-smoke.py --download` to render English and Russian cues through the bundled mpv with an isolated cache. Add `--preview /path/to/Subtitles.png` for a strip of the five rendered presets. Omit `--download` for an offline run.
 
+### Compare mpv with Core Text
+
+Run `python3 other/tests/subtitle-style-smoke.py --compare /path/to/output --download` on a Mac with Metal and FFmpeg with 10-bit libx264. For an offline comparison use `--font /path/to/AppleGaramond.ttf` in place of `--download`. The probe checks the merged face against its pinned digest. It writes 1× and 2× sheets for SDR and BT.2100 PQ.
+
+The left column captures mpv's Metal drawable before display mapping. The right column draws the same English and Russian lines with Core Text. It matches the [libass line height](https://github.com/libass/libass/blob/0.17.5/libass/ass_font.c#L267-L280) and approximates [blur](https://github.com/libass/libass/blob/0.17.5/libass/ass_render.c#L968-L986), outlines, shadows and boxes. The half-blur and zero-blur rows affect only the probe.
+
+On the 2× sample with blur off the Garamond text occupied 459 × 151 pixels in mpv and 455 × 151 in Core Text. Halving blur from 0.42 to 0.21 restored fine strokes in both. Both lost contrast against the 180-nit field because the preset has no outline and a fully transparent shadow. This comparison covers still frames only.
+
 ## Owners
 
 Subtitle text and window size changes use `refreshCue` to update the current caption, secondary caption visibility and sample overlay. Track and filter changes still rebuild the playback snapshot. Verify with `python3 other/tests/quick-settings-refresh-smoke.py`.

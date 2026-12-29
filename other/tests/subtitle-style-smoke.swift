@@ -137,6 +137,13 @@ extension Notification.Name {
     Preference.defaultPreference = Dictionary(uniqueKeysWithValues: defaults.map { (PK($0.key), $0.value) })
     AppEnvironment.defaults.register(defaults: defaults)
     defer { AppEnvironment.defaults.removePersistentDomain(forName: AppEnvironment.domain) }
+#if COMPARE_SUBTITLES
+    if let index = CommandLine.arguments.firstIndex(of: "--compare") {
+      let output = URL(fileURLWithPath: CommandLine.arguments[index + 1], isDirectory: true)
+      try await compareSubtitles(in: output)
+      return
+    }
+#endif
     let probe = StyleProbe()
     probe.isImageSub = true
     probe.readStyle()
