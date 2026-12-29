@@ -33,6 +33,21 @@ On both observed selections its renderer reported active rendering and
 returned a displayed pixel buffer. The checks did not establish whether
 macOS copied pixels internally or how much power continuous playback uses.
 
+### Moving Dolby Vision MKV
+
+A second file contained HEVC Main 10 with Dolby Vision Profile 8.1 in
+Matroska. The Mac reported HEVC hardware support. AVPlayer still failed
+with −11828 and AVFoundation returned no readable video track.
+
+With the bundled FFmpeg demuxer and VideoToolbox the offscreen sample
+buffer renderer accepted 48 consecutive frames at 23.976 fps without
+backpressure. All 48 used the original 10-bit IOSurface at enqueue and
+carried BT.2020 and PQ. FFmpeg exposed the Dolby Vision RPU and parsed
+metadata on every frame. The propagated pixel buffer attachments did
+not confirm their delivery to the renderer. This establishes an HDR
+input path only. Displayed output, audio, subtitles and battery use
+remain unverified. Keep Profile 8.1 on Metal.
+
 ### What would ship well
 
 - First compare the native layer with **bilinear chroma** on the same
