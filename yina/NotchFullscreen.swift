@@ -8,7 +8,8 @@ import ObjectiveC
 
 @MainActor final class NotchFullscreen {
   private var display: CGRect?
-  private var originalFrame: CGRect?
+  // The movie may cover the camera strip. Native controls stay in this tile.
+  private(set) var originalFrame: CGRect?
   private var previousLevel: NSWindow.Level?
   private(set) var horizontalExtension: CGFloat = 0
 

@@ -99,11 +99,21 @@ import AppKit
 @MainActor final class FullscreenTitlebar: NSObject {
   private weak var player: NSWindow?
   private weak var row: NSView?
+  private weak var clippedHost: CALayer?
+  private let clip = CALayer()
+  var controlFrame: CGRect? {
+    didSet {
+      guard controlFrame != oldValue else { return }
+      if controlFrame == nil { removeClip() }
+      else if let player { refresh(player) }
+    }
+  }
 
   func follow(_ window: NSWindow?) {
     let center = NotificationCenter.default
     center.removeObserver(self)
     row = nil
+    controlFrame = nil
     player = window
     guard let window else { return }
     // AppKit may not have moved the buttons when fullscreen entry finishes.
@@ -124,11 +134,39 @@ import AppKit
     if let host = row?.window { refresh(host) }
   }
 
+  private func removeClip() {
+    if clippedHost?.mask === clip { clippedHost?.mask = nil }
+    clippedHost = nil
+  }
+
+  // AppKit parks the row just above the native tile. When video fills the
+  // display that position is visible beside the camera. Clip the stationary
+  // host so the row can still slide and receive events in its normal place.
+  private func clipControls(in content: NSView, host: NSWindow) {
+    guard let controlFrame, let layer = content.layer,
+          layer.mask == nil || layer.mask === clip else { return }
+    let local = content.convert(host.convertFromScreen(controlFrame), from: nil)
+    let visible = local.intersection(content.bounds)
+    let frame = visible.isNull ? CGRect.zero : visible
+    guard layer.mask !== clip || clip.frame != frame else { return }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    if clippedHost !== layer {
+      removeClip()
+      clippedHost = layer
+    }
+    clip.backgroundColor = NSColor.white.cgColor
+    clip.frame = frame
+    layer.mask = clip
+    CATransaction.commit()
+  }
+
   private func refresh(_ changed: NSWindow) {
     guard let player, let button = player.standardWindowButton(.closeButton),
           let host = button.window, host !== player, changed === host || changed === player,
           let content = host.contentView,
           let controls = content.subviews.first(where: { button.isDescendant(of: $0) }) else { return }
+    clipControls(in: content, host: host)
     if controls !== row {
       let center = NotificationCenter.default
       if let row { center.removeObserver(self, name: NSView.frameDidChangeNotification, object: row) }

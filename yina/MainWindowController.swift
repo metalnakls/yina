@@ -1730,6 +1730,7 @@ class MainWindowController: PlayerWindowController {
     guard case .fullscreen = fsState, let window = window as? MainWindow, let screen = window.screen else { return }
     window.notchFullscreen.update(window: window, eligible: eligibleForNotch(on: screen),
                                   enabled: Preference.bool(for: .useFullDisplayHeight))
+    fullscreenTitlebar.controlFrame = window.notchFullscreen.originalFrame
     titleBarView?.fullscreenNotchInset = window.notchFullscreen.isExpanded ? screen.safeAreaInsets.top : 0
     applyNotchExtension(window.notchFullscreen.horizontalExtension)
   }
