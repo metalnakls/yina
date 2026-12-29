@@ -4,19 +4,26 @@ Working notes for the open CPU / memory issue. Not user documentation.
 
 ## Playback power and scaling (2026-12-29)
 
-**Test color scaling in small PiP first.** Even at 960 × 540 the current
-4K path renders to 1920 × 2160 and 3840 × 2160 textures before shrinking
-the picture. mpv inherits Lanczos for chroma. Changing only [`cscale`](https://mpv.io/manual/stable/#options-cscale)
-removed the first pass while keeping the main picture filter and PQ output.
-Bilinear chroma cut GPU time by 66% at the small size and 53% at the
-large size. The tradeoff is possible softening along colored edges.
+**Downscaled 4K uses bilinear chroma on either power source.** The
+[Metal renderer](../../other/metal-deps/patches/mpv-metal-macos.patch)
+checks the decoded long edge (3840–4096 pixels) and requires both
+dimensions of the visible picture to shrink. For that draw only it
+replaces inherited Lanczos with bilinear on the color planes. An explicit
+[`cscale`](https://mpv.io/manual/stable/#options-cscale) or a customized
+inherited filter wins. Screenshots and the main picture filter keep
+their existing behavior.
 
-### What the renderer spent
+The earlier Lanczos path used 1920 × 2160 and 3840 × 2160 textures even
+for a 960 × 540 output. Bilinear removes the first pass. It can soften
+colored edges. See [moving HDR footage](#moving-hdr-footage) for the
+comparison on the updated renderer.
+
+### What the renderer spent on test patterns
 
 GPU milliseconds per frame. Each figure is the median of three run means.
 The small target models PiP. The large target includes letterboxing.
 
-| Source → output | Target pixels | Current | `cscale=bilinear` | `cscale=bicubic_fast` |
+| Source → output | Target pixels | Inherited Lanczos | `cscale=bilinear` | `cscale=bicubic_fast` |
 | --- | --- | ---: | ---: | ---: |
 | 4K PQ → PQ | 960 × 540 | 9.16 | 3.16 | 3.64 |
 | 4K PQ → PQ | 3024 × 1964 | 10.17 | 4.77 | 5.20 |
@@ -32,8 +39,8 @@ power cost is outside this measurement.
 
 | 4K PQ target | Median CPU as % of one core | Median physical footprint |
 | --- | ---: | ---: |
-| Small · current → bilinear chroma | 4.65 → 5.15 | 320 → 302 MiB |
-| Large · current → bilinear chroma | 4.24 → 4.94 | 561 → 591 MiB |
+| Small · Lanczos → bilinear chroma | 4.65 → 5.15 | 320 → 302 MiB |
+| Large · Lanczos → bilinear chroma | 4.24 → 4.94 | 561 → 591 MiB |
 
 CPU varied between launches. The larger target's footprint ranges overlap
 (560–607 and 545–591 MiB). There is no general CPU or memory saving here.
@@ -68,15 +75,72 @@ depends on color and brightness.
 
 The largest single-channel difference on the large target reached 28
 steps in the car scene. A cluster of differences sits near a license
-plate. Try bilinear chroma when reducing 4K video
-on either power source. Before using it for every file check saturated
-edges in motion at native size and when enlarging 1080p. Preserve explicit
-mpv settings. The [Apple output comparison](playback-engines-2026-12-01.md#native-hdr-output-2026-12-29)
+plate. The [Apple output comparison](playback-engines-2026-12-01.md#native-hdr-output-2026-12-29)
 uses the same three frames.
+
+### Moving HDR footage
+
+Three moving shots from a 4K Dolby Vision Profile 8.1 MKV were decoded
+through VideoToolbox in P010. The offscreen test stepped two renderers
+through 72 consecutive frames per shot at each of two sizes. All 432
+pairs had matching timestamps. For each pixel take the maximum absolute
+difference over RGB channels on the BGRA10_XR PQ surface. For motion
+compare the change in each channel since the previous frame between the
+two filters. The table shows the lowest percentage across the three
+shots at each size. It includes normal dithering.
+
+| Target | Within one code step | Frame-to-frame change within two steps |
+| --- | ---: | ---: |
+| 960 × 435 | 99.98% | 99.9987% |
+| 3024 × 1370 | 99.60% | 99.9426% |
+
+The largest cluster of changing differences in the toughest shot was
+around backlit hair. Five consecutive crops showed no obvious color
+trail. The largest difference in a single channel reached nine steps
+at screen size. These are short samples before display adaptation.
+
+To check the new default we fixed dithering to ordered in both test
+contexts. The output then matched forced bilinear pixel for pixel at
+both reduced sizes. At native size and enlarged it matched forced
+Lanczos. The two explicit settings produced different pixels. Run
+`bash other/tests/metal-videotoolbox-smoke.sh --chroma` against the
+patched library for a generated paused resize test. It checks cropped
+4K, cinema 4K and 1080p. Use `YINA_TEST_MPV_LIBRARY` for a staged build.
+
+### Real-time playback cost
+
+In separate runs on the updated library we played the three shots at
+23.976 fps with no readback. After 48 warmup frames each run measured
+72 fresh frames. We varied the order of the filters. These are
+medians across shots. Each cell shows forced Lanczos → new default.
+
+| Target | GPU ms/frame | Render encoders/frame | CPU % of one core | Footprint MiB |
+| --- | ---: | ---: | ---: | ---: |
+| 960 × 435 | 8.05 → 3.66 | 5 → 4 | 5.99 → 5.65 | 278 → 265 |
+| 3024 × 1370 | 10.81 → 6.66 | 6 → 5 | 6.59 → 4.38 | 447 → 433 |
+
+Both paths kept direct hardware decode and PQ. All 864 measured frames
+had GPU completion times and neither drop counter increased. GPU time
+fell by 55% and 38% respectively. The short CPU and footprint samples
+overlap. The process energy counter varied in both directions.
+
+A second comparison sampled the macOS `GPU Energy` counter in the
+[IOReport Energy Model](https://docs.rs/crate/macmon/latest/source/src/sources.rs)
+on AC power. Divide the change in nanojoules by elapsed seconds and
+10⁹. Each pair used the same shot and target for 192 fresh frames per
+setting after 48 warmup frames. Two pairs had playback drops and one
+also had a zero counter reading. Repeating those pairs with intermediate
+samples every 12 frames gave complete intervals without drops.
+
+The estimated whole-GPU power fell in all six valid pairs. At 3024 × 1370
+the differences ranged from 0.55 to 0.84 W. At 960 × 435 they ranged
+from 0.33 to 2.71 W. Other apps contribute to this counter. The wide
+range at the smaller size makes the magnitude especially uncertain.
+These offscreen tests cannot establish battery life or panel power.
 
 ### Scope and reproduction
 
-- The temporary windowless probe used the installed patched mpv 0.42.0
+- The test pattern probe used the installed patched mpv 0.42.0
   and libplacebo 7.387.0 on M1 Pro. Their Mach-O UUIDs matched the prepared
   libraries. Use the [Metal smoke harness](../../other/metal-deps/metal-smoke.m)
   as a starting point. Replace its polling and screenshot steps with the
@@ -96,8 +160,8 @@ uses the same three frames.
   run order. Some starts dropped frames during warmup. No drop counter
   increased during the measured intervals.
 - This excludes the app UI and display link as well as WindowServer and
-  the panel. It measures neither battery life nor startup speed. Dolby
-  Vision and actual system PiP still need on-screen checks.
+  the panel. It measures neither battery life nor startup speed. Actual
+  system PiP and sustained battery drain still need on-screen checks.
 
 ### What to test next
 
@@ -105,7 +169,7 @@ uses the same three frames.
    Alternate settings after warmup. Measure energy per playback minute
    alongside frame drops and audio sync. Check saturated edges and
    gradients in motion with both subtitle tracks. Verify the real PiP
-   drawable size and restore custom options on exit. Watch the first
+   drawable size when entering and leaving PiP. Watch the first
    presented frame for shader stalls when switching.
 2. Keep native HDR. [Low Power Mode](../../yina/VideoView.swift#L502-L507)
    already suppresses SDR expansion. The [display callback](../../yina/VideoView.swift#L195-L214)

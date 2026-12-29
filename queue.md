@@ -167,4 +167,4 @@
 - 2026-12-29 — Compare chroma filters on native 4K Dolby Vision frames · owner: metalnakls
 - 2026-12-29 — Identify the fastest path to interactive cached Welcome cards · owner: metalnakls
 - 2026-12-29 — Check native playback and sample-buffer delivery for a 4K Dolby Vision MKV · owner: metalnakls
-- 2026-12-29 — Test motion and default to bilinear chroma when downscaling 4K · owner: metalnakls
+- 2026-12-29 — Use bilinear chroma for downscaled 4K on both power sources. Check [HDR motion and GPU cost](docs/history/perf-investigation.md#moving-hdr-footage). · owner: metalnakls
