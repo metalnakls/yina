@@ -31,7 +31,15 @@ Run `python3 other/tests/subtitle-style-smoke.py --compare /path/to/output --dow
 
 The left column captures mpv's Metal drawable before display mapping. The right column draws the same English and Russian lines with Core Text. It matches the [libass line height](https://github.com/libass/libass/blob/0.17.5/libass/ass_font.c#L267-L280) and approximates [blur](https://github.com/libass/libass/blob/0.17.5/libass/ass_render.c#L968-L986), outlines, shadows and boxes. The half-blur and zero-blur rows affect only the probe.
 
-On the 2× sample with blur off the Garamond text occupied 459 × 151 pixels in mpv and 455 × 151 in Core Text. Halving blur from 0.42 to 0.21 restored fine strokes in both. Both lost contrast against the 180-nit field because the preset has no outline and a fully transparent shadow. This comparison covers still frames only.
+On the 2× sample with blur off the Garamond text occupied 459 × 151 pixels in mpv and 455 × 151 in Core Text. Both lost contrast against the 180-nit field because the preset has no outline and a fully transparent shadow. **Keep the 0.42 blur.** The softness is intentional.
+
+### Adaptive contrast study
+
+The [offscreen Metal prototype](../other/tests/subtitle-adaptive.metal) compares the original with a moving shadow, dark ink, brighter HDR white and local exposure. Core Text supplies one cached Garamond mask per cue. Metal meters the picture behind it. Playback still uses mpv.
+
+In the moving reflection the shadow followed the light but left a visible edge. Dark ink could reverse partway through a word. Brighter white alone still blended into glare. Local exposure kept the letters white and compressed highlights immediately around the strokes. It merits a playback test before any renderer change.
+
+The 2× study uses a 16-pixel metering grid with 42 ms attack and 260 ms release. Reset its history on cuts and seeks. Pass the soft glyph coverage and its 5 px and 15 px Gaussian blurs in the three mask channels. The scene uses linear RGB in nits with 203-nit paper white and a 1,000-nit peak. Local exposure caps the lift of the type at 40% or the available headroom. The preview has fixed headroom and does not measure the display.
 
 ## Owners
 
