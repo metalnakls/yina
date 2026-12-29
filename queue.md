@@ -176,3 +176,4 @@
 - 2026-12-29 — Keep the native fullscreen title bar thick without a gray strip over the video · owner: metalnakls
 - 2026-12-29 — Precompile the Welcome Metal library and measure the installed and compressed size change · owner: metalnakls
 - 2026-12-29 — Record a cold launch to the first visible interactive Welcome card and playback · owner: metalnakls
+- 2026-12-29 — Install signed 12.1.202612290629 with only the fullscreen title bar fix from 52847e98 over ce3d3bc0. Verified native controls offscreen and preserved the previous signed build. · owner: metalnakls
