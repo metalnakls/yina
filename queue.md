@@ -7,12 +7,14 @@
 - 2026-12-29 — Track CPU wakeups and decoder fallback across a full episode. Check memory after scrubbing and switching files. · owner: metalnakls
 - 2026-12-29 — Compare [native MKV video output](docs/history/playback-engines-2026-12-01.md#native-hdr-output-2026-12-29) with lighter Metal playback on battery. Keep mpv transport and check HDR and subtitle fallback. · owner: metalnakls
 - 2026-12-29 — Test [local exposure](docs/unified-settings.md#adaptive-contrast-study) with the existing subtitle masks in playback. Keep both tracks, fades and PiP in sync. · owner: metalnakls
+- 2026-12-29 — Check SDR expansion with Reinhard. The renderer held SDR white at 203 nits despite a 1600 nit target. Compare an inverse-capable curve before changing defaults. · owner: metalnakls
+- 2026-12-29 — Compare native PQ precision and bandwidth on RGB10A2 and BGRA10_XR. Check dark ramps and display compatibility. · owner: metalnakls
+- 2026-12-29 — Trace FFmpeg's duplicate Dolby Vision RPU warning when precise seeks skip frames. A full decode reached the same picture without the warning. · owner: metalnakls
 
 
 ## Queue
 - 2026-12-29 — Fix Welcome fullscreen stalls and windowed fallback. Remove the gray toolbar over video. Verify a real resume by recording the handoff · owner: metalnakls
 - 2026-12-29 — Coordinate local installs for yina 13. Use isolated libmpv from bc21041a for the next build to keep SDR black at zero at full lift. Other threads install only for explicitly requested tests. · owner: metalnakls
-- 2026-12-29 — Investigate dark HDR and Dolby Vision playback · owner: metalnakls
 - 2026-12-29 — Match Dolby Vision and SDR card pictures to the first playback frame · owner: metalnakls
 
 ## Completed
@@ -158,3 +160,4 @@
 - 2026-12-29 — Install and verify the signed yina 13 test build through e6546097 with cached frames, subtitle styles, native PQ, Dolby Vision screenshots and per-video Midtones · owner: metalnakls
 - 2026-12-29 — Keep Garamond at 0.42 blur. Compare adaptive contrast on bright scenes in motion. · owner: metalnakls
 - 2026-12-29 — Exercise HDR screenshots and midtone response in Metal · owner: metalnakls
+- 2026-12-29 — Investigate dark HDR and Dolby Vision playback · owner: metalnakls

@@ -117,6 +117,34 @@ Rebuild libmpv with the updated patch. Its public headers are unchanged.
 The app checks for `option-info/midtones/name` at initialization and retains
 the software path on older libraries.
 
+### Verifying the picture
+
+Run `python3 other/tests/hdr-screenshot-smoke.py --metal` from the checkout
+with `YINA_TEST_MPV_LIBRARY` set to the patched libmpv. It creates a half-size
+offscreen target, reads source-size PNGs and measures the decoded samples.
+At 50 the 100-nit step should reach about 152 nits. Black and the 1000-nit
+step stay fixed. Returning to zero restores the original samples.
+
+For native PQ the app requests `target-peak=auto` and `tone-mapping=clip`.
+The PQ target can carry 10,000 nits. A lower explicit peak or SDR output
+would make the same clip setting truncate highlights. Keep those paths
+separate. ColorSync handles the display's available range.
+
+The table shows the pre-compositor Metal output in nits for a 10-bit PQ
+staircase with the pinned libdovi Profile 8 test metadata. This fixture
+uses identity reshaping and a mastering black point of 0.005 nits. The
+automatic mapper changes low levels by an amount that depends on that
+black point. These numbers are specific to the fixture.
+
+| Input | Automatic mapper | Native PQ | Midtones 50 | Midtones 100 |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 0 | 0 | 0 | 0 |
+| 1 | 0.77 | 0.98 | 1.47 | 1.94 |
+| 10 | 8.86 | 10.04 | 17.01 | 23.90 |
+| 100 | 90.45 | 99.77 | 152.47 | 202.42 |
+| 1000 | 940 | 992 | 992 | 992 |
+| 4000 | 3906 | 3977 | 3977 | 3977 |
+
 ## Update validation and source provenance
 
 The original native integration came from lhc70000/mpv `97179bce` and
