@@ -68,35 +68,46 @@ private final class Capture: NSObject, FFmpegControllerDelegate {
     }
     for name in ["smpte2084", "arib-std-b67"] {
       let url = root.appendingPathComponent(name + ".S01E01.mkv")
-      let capture = Capture()
-      let thumb = capture.frame(url, card: true)
-      let image = ShowFolderCardArtwork.make(from: thumb.image!)!.image
-      print("\(name) FFmpeg frame \(image.bitsPerComponent)-bit \(String(describing: image.colorSpace?.name)), headroom \(image.contentHeadroom)")
-      fflush(stdout)
-      precondition(image.bitsPerComponent >= 10 && image.colorSpace?.isHDR() == true, "Lost source transfer function")
       let episode = ShowFolder.episodeCard(folderURL: root, latest: ShowFolderHistoryItem(
         url: url, lastPlayedAt: Date(), position: 0.5, duration: 1, thumbnailCacheName: name))
-      ThumbnailCache.write([thumb], forName: episode.artworkCacheName, forVideo: url, cardArtwork: true)
-      let saved = ThumbnailCache.readOneFrame(forName: episode.artworkCacheName)!
-      precondition(saved.preservesHDR)
-      let decoded = ShowFolderCardArtwork.make(from: saved.image)!.image
-      let fresh = draw(image, range: 4)
-      let cached = draw(decoded, range: 4)
-      let sdr = draw(decoded, range: 1)
-      print("\(name) fresh \(fresh), cached \(cached), SDR \(sdr)")
-      fflush(stdout)
-      for bars in [fresh, cached] {
-        precondition(bars.allSatisfy { $0.isFinite && $0 <= 4.001 })
-        precondition(bars[0] < 0.2 && bars[1] < 1 && bars[2] > 1 && bars[3] > 2)
-        precondition(zip(bars, bars.dropFirst()).allSatisfy { $0 < $1 })
+      let relaunch = CommandLine.arguments.contains("--relaunch")
+      if !relaunch {
+        let capture = Capture()
+        let thumb = capture.frame(url, card: true)
+        let image = ShowFolderCardArtwork.make(from: thumb.image!)!.image
+        print("\(name) FFmpeg frame \(image.bitsPerComponent)-bit \(String(describing: image.colorSpace?.name)), headroom \(image.contentHeadroom)")
+        fflush(stdout)
+        precondition(image.bitsPerComponent >= 10 && image.colorSpace?.isHDR() == true, "Lost source transfer function")
+        ThumbnailCache.write([thumb], forName: episode.artworkCacheName, forVideo: url, cardArtwork: true)
+        let saved = ThumbnailCache.readOneFrame(forName: episode.artworkCacheName)!
+        precondition(saved.preservesHDR)
+        let decoded = ShowFolderCardArtwork.make(from: saved.image)!.image
+        let fresh = draw(image, range: 4)
+        let cached = draw(decoded, range: 4)
+        let sdr = draw(decoded, range: 1)
+        print("\(name) fresh \(fresh), cached \(cached), SDR \(sdr)")
+        fflush(stdout)
+        for bars in [fresh, cached] {
+          precondition(bars.allSatisfy { $0.isFinite && $0 <= 4.001 })
+          precondition(bars[0] < 0.2 && bars[1] < 1 && bars[2] > 1 && bars[3] > 2)
+          precondition(zip(bars, bars.dropFirst()).allSatisfy { $0 < $1 })
+        }
+        precondition(sdr.allSatisfy { $0 >= 0 && $0 <= 1 })
+        precondition(ThumbnailCache.readOneFrame(forName: episode.artworkCacheName, nearest: episode.position,
+                                                 maximumDistance: ShowFolder.artworkTolerance) == nil)
+        let timeline = capture.frame(url, card: false)
+        let peek = ShowFolderCardArtwork.make(from: timeline.image!)!.image
+        precondition(peek.bitsPerComponent == 8 && peek.colorSpace?.isHDR() == false)
+        _ = draw(peek, range: 4, progress: true)
+      } else {
+        precondition(!FileManager.default.fileExists(atPath: url.path))
       }
-      precondition(sdr.allSatisfy { $0 >= 0 && $0 <= 1 })
-      precondition(ThumbnailCache.readOneFrame(forName: episode.artworkCacheName, nearest: episode.position,
-                                               maximumDistance: ShowFolder.artworkTolerance) == nil)
       let start = CACurrentMediaTime()
-      WelcomeArtworkRequest.cacheClosingFrame(url: url, key: name, position: episode.position, duration: 1)
-      WelcomeArtworkRequest.cacheClosingFrame(url: url, key: name, position: episode.position, duration: 1)
-      precondition(HistoryController.shared.outstanding == 1)
+      if !relaunch {
+        WelcomeArtworkRequest.cacheClosingFrame(url: url, key: name, position: episode.position, duration: 1)
+        WelcomeArtworkRequest.cacheClosingFrame(url: url, key: name, position: episode.position, duration: 1)
+        precondition(HistoryController.shared.outstanding == 1)
+      }
       let shelf = ShowFolderShelfView(frame: CGRect(origin: .zero, size: size))
       shelf.install(renderer)
       shelf.reload(shows: [episode], target: NSApp, openAction: #selector(NSApplication.hide(_:)),
@@ -125,12 +136,11 @@ private final class Capture: NSObject, FFmpegControllerDelegate {
       precondition(painted && HistoryController.shared.outstanding == 0)
       let restoredBars = draw(restored!.image, range: 4)
       precondition(restoredBars[0] > 2 && restoredBars[3] < 0.2, "Restored stale or clipped frame")
-      print("\(name) stop and restore \(Int(1000 * (CACurrentMediaTime() - start))) ms. Restored \(restoredBars)")
-      let timeline = capture.frame(url, card: false)
-      let peek = ShowFolderCardArtwork.make(from: timeline.image!)!.image
-      precondition(peek.bitsPerComponent == 8 && peek.colorSpace?.isHDR() == false)
-      _ = draw(peek, range: 4, progress: true)
+      let phase = relaunch ? "offline relaunch" : "stop and restore"
+      print("\(name) \(phase) \(Int(1000 * (CACurrentMediaTime() - start))) ms. Restored \(restoredBars)")
     }
-    print("PASS: latest HDR stop frame, first paint, Metal, glass highlights, SDR display and compact timeline")
+    if CommandLine.arguments.contains("--relaunch") {
+      print("PASS: latest HDR stop frame, offline relaunch, first paint, Metal, SDR display and compact timeline")
+    }
   }
 }

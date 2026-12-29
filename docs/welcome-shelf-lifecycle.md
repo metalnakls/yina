@@ -101,7 +101,7 @@ For a single saved-position frame, `FFmpegController` keeps PQ or HLG samples in
 
 `ShowCarouselRenderer` converts HDR artwork to extended linear sRGB in a half-float texture. The Metal shader uses the same display headroom as the playback controls for the title and the illuminated face of the play control. The episode number and subtitle stay dimmer. The shader raises frame highlights while protecting shadows and rolls bright colors into the available range. The surface uses premultiplied linear light. The HDR preference and the current display determine whether to request EDR. Extra frame brightness also follows the tone mapping preference and Low Power Mode. See [Apple's Metal guidance](https://developer.apple.com/documentation/metal/performing-your-own-tone-mapping).
 
-Run `python3 other/tests/welcome-hdr-smoke.py` with FFmpeg and the prepared local dependencies. It reverses generated PQ and HLG bars halfway through each clip and saves that checkpoint over a stale picture. It checks the first visible draw, 4× headroom, the 1× fallback and a progress highlight over an SDR frame. It measures offscreen pixels. The actual display and desktop composition determine perceived brightness.
+Run `python3 other/tests/welcome-hdr-smoke.py` with FFmpeg and the prepared local dependencies. It reverses generated PQ and HLG bars halfway through each clip and saves that checkpoint over a stale picture. A new process must show the newer picture on its first visible draw with the source clips offline. The fixture also checks 4× headroom, the 1× fallback and a progress highlight over an SDR frame. It measures offscreen pixels. The actual display and desktop composition determine perceived brightness.
 
 ## Render a fixture
 

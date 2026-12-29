@@ -65,3 +65,8 @@ void YINAFFmpegLogError(const char *s) { fprintf(stderr, "%s\\n", s); }
             f"setparams=range=limited:color_primaries=bt2020:color_trc={transfer}:colorspace=bt2020nc",
             "-c:v", "ffv1", out / (transfer + ".S01E01.mkv"))
     run(out / "probe", out, "--clean-start")
+    # A second process must show the newer frame with only the disk cache.
+    for transfer in ("smpte2084", "arib-std-b67"):
+        clip = out / (transfer + ".S01E01.mkv")
+        clip.rename(clip.with_suffix(".offline"))
+    run(out / "probe", out, "--clean-start", "--relaunch")
