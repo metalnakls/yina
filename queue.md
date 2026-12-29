@@ -11,6 +11,7 @@
 - 2026-12-29 — Subtitle styles and Garamond availability · owner: metalnakls
 - 2026-12-29 — Restore cached Welcome pictures on launch and preserve the last watched frame on quit with source HDR and bounded work · owner: metalnakls
 - 2026-12-29 — Keep screenshots in HDR when the source is HDR · owner: metalnakls
+- 2026-12-29 — Playback energy and performance research · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
