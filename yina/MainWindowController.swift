@@ -935,9 +935,8 @@ class MainWindowController: PlayerWindowController {
 
     let compactUI = Preference.bool(for: .compactUI)
     let hasLeadingSidebar = sidebars.leadingSidebar.status != .hidden
-    // The empty sizing toolbar leaves an opaque row over the movie when
-    // AppKit moves the title and traffic lights to the fullscreen host.
-    if fsState.isFullscreen || (compactUI && !hasLeadingSidebar) {
+    // Keep the full native title and traffic light spacing in fullscreen.
+    if !fsState.isFullscreen && compactUI && !hasLeadingSidebar {
       window.toolbar = nil
     } else if window.toolbar == nil {
       window.toolbar = NSToolbar()
@@ -946,6 +945,7 @@ class MainWindowController: PlayerWindowController {
     }
     window.titlebarAppearsTransparent = true
     window.titlebarSeparatorStyle = .none
+    if fsState.isFullscreen { window.clearFullscreenTitlebarFill() }
   }
 
   /// Returns the position in seconds for the given percent of the total duration of the video the percentage represents.
@@ -2020,7 +2020,9 @@ class MainWindowController: PlayerWindowController {
     refreshNotchFullscreen()
     wasFullscreenOnActiveSpace = window?.isOnActiveSpace == true
 
-    window?.titlebarAppearsTransparent = true
+    setWindowToolbar()
+    // AppKit can finish installing the detached title host after the callback.
+    DispatchQueue.main.async { [weak window] in window?.clearFullscreenTitlebarFill() }
 
     liveText.requestAnalysis()
 
