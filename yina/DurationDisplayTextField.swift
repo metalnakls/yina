@@ -21,7 +21,7 @@ class DurationDisplayTextField: NSTextField {
       if let saved = Self(rawValue: Preference.integer(for: .rightTimeDisplayMode)), saved != .current {
         return saved
       }
-      return Preference.bool(for: .showRemainingTime) ? .remaining : .duration
+      return .finish
     }
 
     static func advance() {

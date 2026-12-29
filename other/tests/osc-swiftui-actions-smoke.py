@@ -24,10 +24,8 @@ state = state.replace("@Observable final class", "final class")
 code = r'''import AppKit
 @@STATE@@
 enum Preference {
-  enum Key { case showRemainingTime, rightTimeDisplayMode, timeDisplayPrecision }
-  static var remaining = false
+  enum Key { case rightTimeDisplayMode, timeDisplayPrecision }
   static var values: [Key: Int] = [:]
-  static func bool(for key: Key) -> Bool { remaining }
   static func integer(for key: Key) -> Int { values[key] ?? 0 }
   static func set(_ value: Int, for key: Key) { values[key] = value }
 }
@@ -90,9 +88,7 @@ final class Harness {
     precondition(h.player.abLoopA == 40 && h.player.abLoopB == 120)
     precondition(h.oscTimeline.loopA == 20 && h.oscTimeline.loopB == 60)
     typealias Mode = DurationDisplayTextField.DisplayMode
-    precondition(Mode.preferred == .duration)
-    Preference.remaining = true
-    precondition(Mode.preferred == .remaining)
+    precondition(Mode.preferred == .finish)
     let label = DurationDisplayTextField(frame: .zero)
     let now = Calendar.current.date(from: DateComponents(year: 2026, month: 5, day: 10, hour: 14))!
     func display(_ speed: Double, _ position: Double, at date: Date) -> String {
@@ -101,7 +97,6 @@ final class Harness {
                        speed: speed, now: date)
       return label.stringValue
     }
-    actions.toggleTime()
     precondition(display(2, 1200, at: now) == "2:20 PM")
     precondition(display(1, 1200, at: now) == "2:40 PM")
     precondition(display(2, 1800, at: now) == "2:15 PM")
@@ -112,6 +107,8 @@ final class Harness {
     precondition(display(1, 1200, at: now) == "1:00:00")
     actions.toggleTime()
     precondition(display(1, 1200, at: now) == "-40:00")
+    actions.toggleTime()
+    precondition(display(2, 1200, at: now) == "2:20 PM")
     actions.setPrecision(3)
     precondition(DurationDisplayTextField.precision == 3)
     actions.hover(nil, .zero)

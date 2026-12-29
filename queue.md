@@ -148,3 +148,4 @@
 - 2026-12-29 — Preserve HDR in player screenshots and clipboard · owner: metalnakls
 - 2026-12-29 — Subtitle styles and Garamond availability · owner: metalnakls
 - 2026-12-29 — Restore cached Welcome pictures on launch and preserve the last watched frame on quit with source HDR and bounded work · owner: metalnakls
+- 2026-12-29 — Small fixes — Show the local finish time by default on the playback timeline. · owner: metalnakls

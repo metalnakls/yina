@@ -44,7 +44,7 @@ Change a resting glyph in `PlaybackButtonState.Action.symbol`. The seeking branc
 
 Holding Command during launch or reopen resolves the latest entry’s Finder bookmark on the media preparation queue. After a rename, the old checkpoint is a one-open fallback behind the resolved file’s native checkpoint. An explicit open takes priority. Empty history uses the configured launch action. Verify with `python3 other/tests/playback-close-position-smoke.py`.
 
-The right timeline label cycles through remaining time, local finish time (for example, `2:20 PM`) and total duration. Both layouts use `DurationDisplayTextField.DisplayMode`. Add the unplayed media time divided by playback speed to the local clock, independently of countdown scaling. While paused, a visible finish time refreshes at its next minute boundary. Check the cycle with `python3 other/tests/osc-swiftui-actions-smoke.py`.
+The right timeline label defaults to local finish time (for example, `2:20 PM`). Clicking cycles through total duration, remaining time and finish time. The player remembers the last selection. Both layouts use `DurationDisplayTextField.DisplayMode`. Add the unplayed media time divided by playback speed to the local clock, independently of countdown scaling. While paused, a visible finish time refreshes at its next minute boundary. Check the cycle with `python3 other/tests/osc-swiftui-actions-smoke.py`.
 
 The Settings command opens Quick Settings. The legacy settings host is scoped to the Key Bindings and Plugins windows.
 
