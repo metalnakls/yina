@@ -6,11 +6,12 @@
 - 2026-12-29 — Reuse unchanged subtitle bitmaps across frames. Check texture reuse and both tracks during fades and resizing. · owner: metalnakls
 - 2026-12-29 — Track CPU wakeups and decoder fallback across a full episode. Check memory after scrubbing and switching files. · owner: metalnakls
 - 2026-12-29 — Compare [native MKV video output](docs/history/playback-engines-2026-12-01.md#native-hdr-output-2026-12-29) with lighter Metal playback on battery. Keep mpv transport and check HDR and subtitle fallback. · owner: metalnakls
+- 2026-12-29 — Compare Dolby Vision Profile 5 Welcome frames with a reshaped native screenshot before changing the preview decoder · owner: metalnakls
 
 
 ## Queue
 - 2026-12-29 — Welcome fullscreen handoff for 13 installed for testing. Live expansion, direct Command entry and window restoration passed. Await visual feedback on the revealed 52-point toolbar. · owner: metalnakls
-- 2026-12-29 — Coordinate local installs for yina 13. Fullscreen, cached frames, HDR screenshots and subtitle presets installed. Other threads install only for explicitly requested tests. · owner: metalnakls
+- 2026-12-29 — Coordinate local installs for yina 13. Use isolated libmpv from bc21041a for the next build to keep SDR black at zero at full lift. Other threads install only for explicitly requested tests. · owner: metalnakls
 - 2026-12-29 — Investigate dark HDR and Dolby Vision playback · owner: metalnakls
 - 2026-12-29 — Keep Garamond at 0.42 blur. Compare adaptive contrast on bright scenes in motion. · owner: metalnakls
 
@@ -154,3 +155,4 @@
 - 2026-12-29 — Preserve native HDR levels and lift midtones with highlight protection · owner: metalnakls
 - 2026-12-29 — Keep midtones local to each video · owner: metalnakls
 - 2026-12-29 — Preserve SDR black at full midtone lift · owner: metalnakls
+- 2026-12-29 — Install and verify the signed yina 13 test build through e6546097 with cached frames, subtitle styles, native PQ, Dolby Vision screenshots and per-video Midtones · owner: metalnakls
