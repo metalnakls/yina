@@ -1,18 +1,17 @@
 # yina
 
 ## Ideas
-- 2026-12-29 — Compare lighter chroma scaling in real PiP and Low Power Mode. Measure battery drain and picture quality against the [Metal results](docs/history/perf-investigation.md#playback-power-and-scaling-2026-12-29). · owner: metalnakls
+- 2026-12-29 — Test bilinear chroma for downscaled 4K on either power source. Check saturated motion and real PiP against the [film comparison](docs/history/perf-investigation.md#film-comparison). · owner: metalnakls
 - 2026-12-29 — Skip unchanged Metal layer settings without losing HDR metadata or display changes. · owner: metalnakls
 - 2026-12-29 — Reuse unchanged subtitle bitmaps across frames. Check texture reuse and both tracks during fades and resizing. · owner: metalnakls
 - 2026-12-29 — Track CPU wakeups and decoder fallback across a full episode. Check memory after scrubbing and switching files. · owner: metalnakls
-- 2026-12-29 — Compare direct sample-buffer playback with Metal for plain video. Check picture controls and PiP limits in [mpv #18954](https://github.com/mpv-player/mpv/pull/18954). · owner: metalnakls
+- 2026-12-29 — Compare [native MKV video output](docs/history/playback-engines-2026-12-01.md#native-hdr-output-2026-12-29) with lighter Metal playback on battery. Keep mpv transport and check HDR and subtitle fallback. · owner: metalnakls
 
 
 ## Queue
 - 2026-12-29 — Welcome fullscreen handoff for 13 installed for testing. Live expansion, direct Command entry and window restoration passed. Await visual feedback on the revealed 52-point toolbar. · owner: metalnakls
 - 2026-12-29 — Coordinate local installs for yina 13. Fullscreen, cached frames, HDR screenshots and subtitle presets installed. Other threads install only for explicitly requested tests. · owner: metalnakls
 - 2026-12-29 — Investigate dark HDR and Dolby Vision playback · owner: metalnakls
-- 2026-12-29 — Compare chroma scaling on 4K HDR film and investigate Apple video output · owner: metalnakls
 - 2026-12-29 — Preserve native HDR levels and lift midtones with highlight protection · owner: metalnakls
 - 2026-12-29 — Keep Garamond at 0.42 blur. Compare adaptive contrast on bright scenes in motion. · owner: metalnakls
 
@@ -152,3 +151,4 @@
 - 2026-12-29 — Check Dolby Vision reshaping in software screenshots · owner: metalnakls
 - 2026-12-29 — Match the player midtone control on Welcome cards without changing cached pixels · owner: metalnakls
 - 2026-12-29 — Compare all 61 yina icon studies and revisions in one gallery · owner: metalnakls
+- 2026-12-29 — Compare chroma scaling on 4K HDR film and investigate Apple video output · owner: metalnakls

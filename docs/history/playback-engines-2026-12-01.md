@@ -4,6 +4,59 @@
 
 Keep mpv for the existing Metal renderer, MKV handling, styled subtitles and dual subtitle tracks. The clearest energy risk in the current code is software fallback during damaged 4K HEVC playback. YINA already gives VideoToolbox a recovery window before moving decoding to the CPU. The repository has measurements of work avoided during hidden rendering. A matched whole-player energy comparison with another engine remains open. [Decoder policy](../../yina/MPVController.swift) · [Hidden rendering check](../performance/hidden-rendering-comparison-2026-11-08.txt)
 
+## Native HDR output (2026-12-29)
+
+**Try Apple as the last step for plain video.** Keep mpv in charge of
+opening files and handling playback. The potential saving is avoiding
+full-resolution Metal color and scaling passes when macOS can present
+the decoder's own image. Hardware decode already works in yina.
+[Apple's rendering guidance](https://developer.apple.com/documentation/xcode/improving-your-app-s-rendering-efficiency)
+favors a sample-buffer layer for efficient video playback.
+
+### Same HEVC stream in two containers
+
+The comparison used the [three 4K PQ frames from Meridian](perf-investigation.md#film-comparison)
+as a silent Main 10 MP4 and remuxed the identical video stream into MKV.
+On macOS 27.4 with the existing configuration the following happened.
+
+| Path | Result |
+| --- | --- |
+| MP4 → AVPlayer | The [player layer](https://developer.apple.com/documentation/avfoundation/avplayerlayer/isreadyfordisplay) became ready at 3840 × 2160. Playback advanced. AVAssetReader returned 10-bit `x420` with P3-D65 and PQ. |
+| MKV → AVPlayer | AVURLAsset found no playable video track. The player item failed with error −11828. |
+| MKV → bundled FFmpeg → VideoToolbox → AVSampleBufferDisplayLayer | All three frames were 3840 × 2160 `x420` IOSurfaces tagged P3-D65 and PQ with a BT.2020 matrix. The native layer reported ready. The renderer reported no error or flush request. |
+
+The last test passed each decoded pixel buffer directly into
+`CMSampleBufferCreateReadyWithImageBuffer` at a paused timebase.
+The offscreen renderer returned no displayed buffer for comparison.
+Internal copies and panel output remain unknown. The interactive
+comparison's Apple view used the matching MP4 frames from AVAssetReader.
+Neither check measures energy or tests continuous playback.
+
+### What would ship well
+
+- First compare the native layer with **bilinear chroma** on the same
+  moving film at fixed brightness. Track energy per minute, startup,
+  seek latency, audio drift, dropped frames and memory after switching
+  episodes. A win over the current Lanczos path alone is insufficient.
+- [mpv #18954](https://github.com/mpv-player/mpv/pull/18954) proposes
+  a standalone video output. It expects VideoToolbox frames and has
+  its own window integration and overlay layer. yina embeds libmpv
+  through [its Metal render API](../../other/metal-deps/patches/mpv-metal-macos.patch).
+  It would need a frame handoff inside that integration to keep one
+  decoder and playback clock. The experiment above used the underlying
+  FFmpeg libraries directly. The proposed driver was not installed.
+- Begin with unfiltered SDR or HDR10. Keep Metal for picture adjustments
+  and Dolby Vision until each profile has a verified path. The RFC's
+  Profile 5 conversion is hardware-specific. Apple's [Profile 8.4 guidance](https://developer.apple.com/av-foundation/Incorporating-HDR-video-with-Dolby-Vision-into-your-apps.pdf#page=5)
+  requires the per-frame metadata to survive.
+- Preserve both subtitle tracks and their appearance. Test frame-accurate
+  seeks and HDR capture. Keep the existing PiP host until the real system
+  transition works in both directions. If a new filter requires Metal
+  the switch should preserve the displayed frame and audio clock.
+- AVPlayer remains a candidate for simple MP4 or MOV playback after
+  checking actual asset and track support. A second transport would also
+  need matching resume, subtitles, audio selection and recovery behavior.
+
 ## Other players
 
 | Player | Published implementation |

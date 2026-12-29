@@ -44,6 +44,36 @@ considering it. Avoid applying the entire [mpv fast profile](https://github.com/
 because it changes dithering and HDR processing too. [IINA's investigation](https://github.com/iina/iina/issues/5697#issuecomment-3321412031)
 also traced higher GPU load to scaling.
 
+### Film comparison
+
+Three frames from Netflix's [Meridian](https://opencontent.netflix.com/)
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) cover street
+signs, a face in shadow and cars in daylight. The P3-D65 PQ masters were
+3840 × 2160 RGB TIFFs with 16 bits per channel. Frames 00552, 07592 and
+17535 were encoded together as HEVC Main 10 with 4:2:0 chroma at CRF 10.
+Each pair used the same paused VideoToolbox P010 frame. Only `cscale`
+changed. The original setting restored the exact 1440 × 810 pixels in
+all three scenes.
+
+The table counts pixels where **every** RGB channel stayed within one
+BGRA10_XR code step. It compares the rendered P3 PQ surfaces before
+display adaptation. A code step is a digital difference. Its visibility
+depends on color and brightness.
+
+| Target | Street | Face | Cars |
+| --- | ---: | ---: | ---: |
+| 960 × 540 | 100.00% | 99.97% | 99.64% |
+| 1440 × 810 | 99.98% | 98.29% | 96.87% |
+| 3024 × 1701 | 99.54% | 86.05% | 82.68% |
+
+The largest single-channel difference on the large target reached 28
+steps in the car scene. A cluster of differences sits near a license
+plate. Try bilinear chroma when reducing 4K video
+on either power source. Before using it for every file check saturated
+edges in motion at native size and when enlarging 1080p. Preserve explicit
+mpv settings. The [Apple output comparison](playback-engines-2026-12-01.md#native-hdr-output-2026-12-29)
+uses the same three frames.
+
 ### Scope and reproduction
 
 - The temporary windowless probe used the installed patched mpv 0.42.0
