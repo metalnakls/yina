@@ -434,18 +434,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
   private func routeInitialWindow(_ notification: Notification) {
     guard !isTerminating, !handledOpenRequest, pendingURL == nil,
           !commandLineStatus.isCommandLine, !shouldIgnoreOpenFile else { return }
-    // Finder, Services and state restoration own non-default launches.
+    // AppKit can report false even on a clean start with no open request.
+    // Only use a positive hint to take the immediate path.
     let ordinaryLaunch = notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool
-    guard ordinaryLaunch != false else { return }
     if ordinaryLaunch == true, !resumeOnLaunch,
        Preference.integer(for: .actionAfterLaunch) == Preference.ActionAfterLaunch.welcomeWindow.rawValue {
       menuNewWindow(self)
       return
     }
-    // Leave modal panels, Command-resume and launches without a hint until
-    // the next turn. An open delivered in the meantime must still win.
+    // Let explicit opens win before a fallback, modal panel or Command-resume.
     DispatchQueue.main.async { [weak self] in
-      guard let self, !self.isTerminating, !self.handledOpenRequest else { return }
+      guard let self, !self.isTerminating, !self.handledOpenRequest, self.pendingURL == nil else { return }
       self.showWelcomeWindow(resumingLatest: self.resumeOnLaunch)
     }
   }

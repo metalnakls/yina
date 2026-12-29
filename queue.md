@@ -175,3 +175,4 @@
 - 2026-12-29 — Build a native adaptive subtitle prototype and measure continuous playback against the original Garamond. Use white HDR text with automatic brightness. Keep 0.42 blur and omit shadows and inversion. · owner: metalnakls
 - 2026-12-29 — Route Welcome without the 100 ms launch delay and preserve explicit opens · owner: metalnakls
 - 2026-12-29 — Tune Auto HDR to outrun scene highlights or use soft gray when contrast runs out. Remove the delay and smooth the change in playback. · owner: metalnakls
+- 2026-12-29 — Show Welcome on a non-default launch with no open request · owner: metalnakls

@@ -158,6 +158,11 @@ welcome.launch()
 precondition(welcome.windows == ["welcome"], "An ordinary launch must show Welcome synchronously")
 unknown.launch(nil)
 nonDefault.launch(false)
+let lateLink = AppDelegate(), lateFinder = AppDelegate()
+lateLink.launch(false)
+lateLink.pendingURL = "yina://open"
+lateFinder.launch(false)
+lateFinder.application(app, openFiles: [files[0]])
 let cli = AppDelegate(), link = AppDelegate(), quitting = AppDelegate()
 cli.commandLineStatus.isCommandLine = true
 cli.launch()
@@ -170,22 +175,23 @@ let latest = URL(fileURLWithPath: files[1])
 HistoryController.shared.entries = [Entry(url: latest)]
 command.resumeOnLaunch = true
 command.launch()
-precondition(unknown.windows.isEmpty && PlayerCore.activeOrNew.opened.isEmpty)
+precondition(unknown.windows.isEmpty && nonDefault.windows.isEmpty && PlayerCore.activeOrNew.opened.isEmpty)
 drain()
+precondition(nonDefault.windows == ["welcome"], "A false hint alone must not leave the app windowless")
 precondition(PlayerCore.activeOrNew.opened == [latest])
 lateFile.resumeOnLaunch = true
 lateFile.launch()
 lateFile.application(app, openFiles: [files[0]])
 drain()
 precondition(welcome.windows == ["welcome"] && unknown.windows == ["welcome"])
-precondition([delegate, nonDefault, cli, link, quitting, command, lateFile].allSatisfy { $0.windows.isEmpty })
+precondition([delegate, lateFinder, lateLink, cli, link, quitting, command, lateFile].allSatisfy { $0.windows.isEmpty })
 precondition(PlayerCore.activeOrNew.opened == [latest], "A late explicit open must suppress Command-resume")
 PlayerCore.finish()
 
 let clean = AppDelegate(), empty = AppDelegate(), none = AppDelegate()
 AppEnvironment.isCleanStart = true
 clean.resumeOnLaunch = true
-clean.launch()
+clean.launch(false)
 drain()
 precondition(clean.windows == ["welcome"] && PlayerCore.activeOrNew.opened == [latest])
 AppEnvironment.isCleanStart = false
@@ -200,7 +206,7 @@ Preference.action = .none
 none.launch()
 drain()
 precondition(none.windows.isEmpty)
-print("PASS: immediate Welcome, explicit opens, CLI, Command-resume, launch preferences and Finder replies")
+print("PASS: immediate and deferred Welcome, explicit opens, CLI, Command-resume, launch preferences and Finder replies")
 '''
 
 with tempfile.TemporaryDirectory(prefix="yina-finder-open-") as temp:
