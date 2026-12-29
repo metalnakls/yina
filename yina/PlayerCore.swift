@@ -1389,7 +1389,7 @@ class PlayerCore: NSObject {
 #endif
 
       stopSavePending = true
-      savePlaybackPosition { [weak self] in
+      savePlaybackPosition(background: AppDelegate.shared.isTerminating) { [weak self] in
         guard let self else { return }
         self.stopSavePending = false
         self.finishStopping()
@@ -2759,7 +2759,7 @@ class PlayerCore: NSObject {
     mpv.asyncClient.command(["delete-watch-later-config", path])
   }
 
-  private func savePlaybackPosition(completion: @escaping () -> Void = {}) {
+  private func savePlaybackPosition(background: Bool = false, completion: @escaping () -> Void = {}) {
     finishSubtitleDissolve()
     let sharedMedia = info.currentURL
     let sharedPosition = info.videoPosition?.second
@@ -2772,11 +2772,23 @@ class PlayerCore: NSObject {
     // Publish the observed frame while the closing file still owns its identity.
     let bookmarkKey = info.mpvMd5
     let bookmarkDirectory = mpv.closingProgressDirectory
-    func preservePosition(_ seconds: Double) {
+    // Read the engine immediately, but keep its final write behind the
+    // observed fallback. Stop and shutdown must wait for both writes.
+    let bookmark = DispatchGroup()
+    func afterBookmark(_ action: @escaping () -> Void) {
+      if background { bookmark.notify(queue: .main, execute: action) }
+      else { action() }
+    }
+    func preservePosition(_ seconds: Double, onlyIfMissing: Bool = false) {
       guard sharedMedia?.isFileURL == true, seconds.isFinite, seconds >= 0,
             let key = bookmarkKey, let directory = bookmarkDirectory else { return }
-      do { try Utility.saveClosingProgress(seconds, key: key, directory: directory) }
-      catch { log("Unable to preserve the closing playback position: \(error)", level: .warning) }
+      let write = DispatchWorkItem { [weak self] in
+        if onlyIfMissing, Utility.playbackProgressFromWatchLater(key, in: directory) != nil { return }
+        do { try Utility.saveClosingProgress(seconds, key: key, directory: directory) }
+        catch { self?.log("Unable to preserve the closing playback position: \(error)", level: .warning) }
+      }
+      if background { DispatchQueue.global(qos: .userInitiated).async(group: bookmark, execute: write) }
+      else { write.perform() }
     }
     if cachedSavePositionOnQuit, info.state.loaded, !info.justStartedFile, !transport.eof,
        let seconds = sharedPosition {
@@ -2802,21 +2814,21 @@ class PlayerCore: NSObject {
         info.setCachedVideoDurationAndProgress(url.path, (duration: sharedDuration, progress: position))
       }
       saveShared(sharedPosition, sharedDuration)
-      DispatchQueue.main.async(execute: completion)
+      bookmark.notify(queue: .main, execute: completion)
       return
     }
 
     // The UI's last observation may precede a pending seek. Read the engine
     // only after accepted mutations have completed, before stopping the file.
     mpv.asyncClient.flushLatest { [weak self] error in
-      guard let self else { completion(); return }
+      guard let self else { afterBookmark(completion); return }
       if error < 0 { self.log("Unable to flush playback settings (\(error))", level: .warning) }
       self.mpv.getPropertiesAsync([MPVProperty.path, MPVProperty.timePos, MPVProperty.duration] +
                                   ShowCardPicture.properties + WelcomeArtworkRequest.videoProperties,
                                   forMedia: identity) { [weak self] values in
         guard let self, self.playbackCheckpoint.generation == checkpointGeneration,
               self.info.currentURL == sharedMedia, values[MPVProperty.path] != nil else {
-          completion()
+          afterBookmark(completion)
           return
         }
         self.info.rememberCardPicture(values)
@@ -2839,16 +2851,18 @@ class PlayerCore: NSObject {
           }
         }
         saveShared(position ?? sharedPosition, duration)
-        guard let position else { completion(); return }
-        self.mpv.asyncClient.command(["write-watch-later-config"]) { [weak self] error in
-          // mpv can successfully save track options without a start entry.
-          if let self, self.playbackCheckpoint.generation == checkpointGeneration,
-             self.info.currentURL == sharedMedia, let key = bookmarkKey, let directory = bookmarkDirectory,
-             Utility.playbackProgressFromWatchLater(key, in: directory) == nil {
-            preservePosition(position)
+        afterBookmark { [weak self] in
+          guard let self, let position, self.playbackCheckpoint.generation == checkpointGeneration,
+                self.info.currentURL == sharedMedia else { completion(); return }
+          self.mpv.asyncClient.command(["write-watch-later-config"]) { [weak self] error in
+            // mpv can successfully save track options without a start entry.
+            if let self, self.playbackCheckpoint.generation == checkpointGeneration,
+               self.info.currentURL == sharedMedia {
+              preservePosition(position, onlyIfMissing: true)
+            }
+            if error < 0 { self?.log("Unable to save the final playback position (\(error))", level: .warning) }
+            afterBookmark(completion)
           }
-          if error < 0 { self?.log("Unable to save the final playback position (\(error))", level: .warning) }
-          completion()
         }
       }
     }

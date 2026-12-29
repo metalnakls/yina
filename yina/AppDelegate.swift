@@ -41,7 +41,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
   private var commandLineStatus = CommandLineStatus()
 
-  private var isTerminating = false
+  private(set) var isTerminating = false
 
   /// Longest time to wait for asynchronous shutdown tasks to finish before giving up on waiting and proceeding with termination.
   ///
@@ -498,6 +498,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     Logger.log("App should terminate")
     isTerminating = true
+    // Give the Space back before walking the menus or draining playback.
+    // Keep the normal close below so every player still saves and stops.
+    let quittingWindows = NSApp.windows
+    for case let window as MainWindow in quittingWindows
+      where window.isVisible && window.styleMask.contains(.fullScreen) {
+      window.animationBehavior = .none
+      window.orderOut(nil)
+    }
     MemoryUsage.shared.logUsage("before terminating")
 
     // Normally termination happens fast enough that the user does not have time to initiate
@@ -547,7 +555,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     Logger.log("Closing all windows")
     let intro = initialWindow?.beginQuitBlur() == true ? initialWindow : nil
     var waitingForIntro = intro != nil
-    for window in NSApp.windows where window !== intro?.window {
+    for window in quittingWindows where window !== intro?.window {
       window.close()
     }
 

@@ -146,6 +146,20 @@ test = r'''
                  "The original close save must survive an overlapping quit")
     precondition(WelcomeArtworkRequest.stops == [18, 18],
                  "Only confirmed engine positions may replace the Welcome picture")
+    let quitting = Core()
+    let directory = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
+    quitting.mpv.closingProgressDirectory = directory
+    var stopped = false
+    quitting.savePlaybackPosition(background: true) { stopped = true }
+    quitting.mpv.asyncClient.flush?(0)
+    quitting.mpv.reply()
+    precondition(!stopped && quitting.mpv.asyncClient.commands.isEmpty)
+    Utility.allowWrite.signal()
+    let deadline = Date(timeIntervalSinceNow: 2)
+    while !stopped && Date() < deadline { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.005)) }
+    let result = try! String(contentsOf: directory.appendingPathComponent("FIXTURE"), encoding: .utf8)
+    precondition(stopped && result == "start=18.0\n" && quitting.mpv.asyncClient.commands.count == 1)
+    print("PASS: quit returns before disk access and drains the fallback before the final writer")
     print("PASS: final engine position, stale reply fencing, EOF, disabled resume and close/quit overlap")
   }
 }
@@ -158,7 +172,10 @@ with tempfile.TemporaryDirectory(prefix="yina-close-position-", dir="/private/tm
     utility_source = (root / "yina/Utility.swift").read_text()
     i = utility_source.index("  static func saveClosingProgress(")
     writer = utility_source[i:utility_source.index("\n  }", i) + len("\n  }")]
-    fixture.write_text(stub + method + test + "\nenum Utility {\n" + writer +
+    gated = writer.replace("    let file =", """    precondition(!Thread.isMainThread)
+    if seconds == 6 { precondition(allowWrite.wait(timeout: .now() + 2) == .success) }
+    let file =""")
+    fixture.write_text(stub + method + test + "\nenum Utility {\nstatic let allowWrite = DispatchSemaphore(value: 0)\n" + gated +
                        "\nstatic func playbackProgressFromWatchLater(_ key: String, in directory: URL) -> VideoTime? { nil }\n}")
     binary = scratch / "probe"
     subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-module-cache-path", os.environ.get("SWIFT_MODULE_CACHE_PATH", str(scratch / "modules")),

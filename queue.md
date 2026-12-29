@@ -15,7 +15,7 @@
 ## Queue
 - 2026-12-29 — Coordinate local installs for yina 13. Keep the integrated libmpv from 2b49116b or its verified successor. Other threads install only for explicitly requested tests. · owner: metalnakls
 - 2026-12-29 — Show a current cached card with working input before Metal finishes. Preserve its pose until the first matching presentation. Measure launch and first hit separately. · owner: metalnakls
-- 2026-12-29 — Investigate reported fullscreen quit stutter. Separate native Space exit from synchronous position saves before changing behavior. Pending approval. · owner: metalnakls
+- 2026-12-29 — Verify and install fullscreen quit with early dismissal and background bookmark saves. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
