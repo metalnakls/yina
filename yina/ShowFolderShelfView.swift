@@ -739,8 +739,9 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
       }
     }
     if let playback {
-      let t = Float(min(1, max(0, (time - playback.start) / 0.16)))
-      poses.removeAll { $0.index == playback.from.index }
+      let t = Float(min(1, max(0, (time - playback.start) / ShowCardPose.focusDuration)))
+      poses.removeAll { t == 1 || $0.index == playback.from.index }
+      for i in poses.indices { poses[i].defocus(t) }
       poses.append(playback.from.approaching(playback.to, fraction: 1 - pow(1 - t, 3)))
     }
     // Keep hover through the card's own bobbing at the pointer boundary.

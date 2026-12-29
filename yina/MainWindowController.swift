@@ -936,9 +936,11 @@ class MainWindowController: PlayerWindowController {
     let compactUI = Preference.bool(for: .compactUI)
     let hasLeadingSidebar = sidebars.leadingSidebar.status != .hidden
 
-    if (compactUI && !hasLeadingSidebar) || fsState != .windowed {
+    // AppKit moves this row into the fullscreen menu-bar window. Removing
+    // the toolbar here collapses the native title and traffic lights.
+    if !fsState.isFullscreen && compactUI && !hasLeadingSidebar {
       window.toolbar = nil
-    } else {
+    } else if window.toolbar == nil {
       window.toolbar = NSToolbar()
       window.toolbarStyle = .unified
       window.toolbar?.displayMode = .iconOnly
@@ -1693,7 +1695,6 @@ class MainWindowController: PlayerWindowController {
   private var pictureViewport: CGSize = .zero
   private var pictureTopMargin = 0.0
   private var consumedNotchPinch = false
-  private var adjustedNotchDuringSession = false
   private var lastNotchExtension: CGFloat = 0
 
   func notchPictureDidChange(width: Int64, height: Int64, top: Int64) {
@@ -1727,7 +1728,6 @@ class MainWindowController: PlayerWindowController {
     guard case .fullscreen = fsState, let window = window as? MainWindow, let screen = window.screen else { return }
     window.notchFullscreen.update(window: window, eligible: eligibleForNotch(on: screen),
                                   enabled: Preference.bool(for: .useFullDisplayHeight))
-    adjustedNotchDuringSession = adjustedNotchDuringSession || window.notchFullscreen.isExpanded
     titleBarView?.fullscreenNotchInset = window.notchFullscreen.isExpanded ? screen.safeAreaInsets.top : 0
     applyNotchExtension(window.notchFullscreen.horizontalExtension)
   }
@@ -1906,6 +1906,9 @@ class MainWindowController: PlayerWindowController {
     playerOverlayView.alphaValue = 0
     fadeableViews.update()
     source.prepare(window, video: videoViewContainer)
+#if IINA_ENABLE_METAL_RENDERER
+    videoView.videoLayer.setWelcomeViewport(on: window.screen)
+#endif
     source.observeVideo(in: self)
   }
 
@@ -1914,6 +1917,7 @@ class MainWindowController: PlayerWindowController {
     welcomePlayback = nil
 #if IINA_ENABLE_METAL_RENDERER
     videoView.videoLayer.observeWelcomeFrame(nil)
+    videoView.videoLayer.setWelcomeViewport(on: nil)
 #endif
     source.finish(window, video: videoViewContainer, restore: fsState == .windowed)
     playerOverlayView.alphaValue = 1
@@ -1930,7 +1934,11 @@ class MainWindowController: PlayerWindowController {
 
   func window(_ window: NSWindow, startCustomAnimationToEnterFullScreenOn screen: NSScreen, withDuration duration: TimeInterval) {
     if let welcomePlayback {
-      welcomePlayback.expand(window, to: screen.frame, video: videoViewContainer, duration: duration)
+      var destination = screen.frame
+      if (window as? MainWindow)?.notchFullscreen.isExpanded != true {
+        destination.size.height -= screen.safeAreaInsets.top
+      }
+      welcomePlayback.expand(window, to: destination, video: videoViewContainer, duration: duration)
       return
     }
     NSAnimationContext.runAnimationGroup({ context in
@@ -2161,17 +2169,14 @@ class MainWindowController: PlayerWindowController {
 
     liveText.requestAnalysis()
 
-    if adjustedNotchDuringSession || Preference.bool(for: PK.disableAnimations) {
-      adjustedNotchDuringSession = false
-      // When animation is not used exiting full screen does not restore the previous size of the
-      // window. Restore it now.
-      window!.setFrame(fsState.priorWindowedFrame!, display: true, animate: false)
-    }
-
-    window?.titlebarAppearsTransparent = true
-
+    let priorFrame = fsState.priorWindowedFrame
     fsState.finishAnimating()
     setWindowToolbar()
+    // AppKit can complete the Space switch without running our exit animation.
+    // Restore the normal playback frame, never the small card used at entry.
+    if let priorFrame, window?.frame != priorFrame {
+      window?.setFrame(priorFrame, display: true, animate: false)
+    }
     fadeableViews.update()
 
     if Preference.bool(for: .blackOutMonitor) {

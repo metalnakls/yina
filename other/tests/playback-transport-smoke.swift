@@ -29,6 +29,10 @@ import Foundation
     precondition(model.nextRequest() == nil, "Explicit pause during load must win")
 
     model.setPaused(false)
+    model.setHold(.welcomeFrame, active: true)
+    precondition(!model.effectivePaused && model.nextRequest() == nil,
+                 "Playback must keep its intent without running ahead of the first card frame")
+    model.setHold(.welcomeFrame, active: false)
     let play = request(&model, .pause(false))
     model.setPaused(true)
     model.observePause(true, media: first)

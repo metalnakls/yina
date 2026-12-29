@@ -4007,7 +4007,17 @@ class PlayerCore: NSObject {
       }
       refreshSyncUITimer()
       if let source = mainWindow.welcomePlayback, !pipOwnsPresentation {
-        MainActor.assumeIsolated { source.awaitVideo(in: mainWindow) }
+        // Keep the existing load pause until the first visible picture. A
+        // cold renderer must not spend the opening seconds behind the artwork.
+        let media = transport.media
+        transport.setHold(.welcomeFrame, active: true)
+        MainActor.assumeIsolated {
+          source.awaitVideo(in: mainWindow) { [weak self] in
+            guard let self, self.transport.media == media, self.transport.isReady else { return }
+            self.transport.setHold(.welcomeFrame, active: false)
+            self.runTransport()
+          }
+        }
       } else if requestedOpeningFullscreen && !pipOwnsPresentation {
         mpv.setAsync(MPVOption.Window.fullscreen, .flag(mainWindow.fsState.isFullscreen))
       }

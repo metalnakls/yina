@@ -160,6 +160,7 @@ final class ShowCarouselRenderer {
     let developing: SIMD4<Float>
     let playBend: SIMD2<Float>
     let exposure: UInt32
+    let labelOpacity: Float
   }
 
   let device: MTLDevice
@@ -598,7 +599,7 @@ final class ShowCarouselRenderer {
         light: draw.light,
         glass: previous.glass.toward(image.glass, by: draw.blend),
         playLens: sphere, developing: draw.developing, playBend: draw.playBend,
-        exposure: draw.exposure.rawValue)
+        exposure: draw.exposure.rawValue, labelOpacity: p.labelOpacity)
       encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
       encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
       encoder.setFragmentTexture(image.texture, index: 0)

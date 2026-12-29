@@ -24,6 +24,7 @@ struct Card {
   float4 developing;     // time, phase offset, image reveal, waiting for a frame
   float2 playBend;       // displacement of the soft tip inside the rigid sphere
   uint exposure;         // ShowCarouselRenderer.Exposure
+  float labelOpacity;    // lift the type off the picture as the pane turns forward
 };
 
 struct Vertex {
@@ -1213,7 +1214,7 @@ fragment float4 carouselFragment(Vertex in [[stage_in]], constant Card &card [[b
     // to the right. Let the glass make room before showing either.
     float2 maskSize = float2(labels.get_width(), labels.get_height()) * 0.25f;
     float2 gap = max(maskSize - size, 0.f);
-    float typeAlpha = 1 - smoothstep(0.f, 0.13f * min(size.x,size.y), max(gap.x,gap.y));
+    float typeAlpha = card.labelOpacity * (1 - smoothstep(0.f, 0.13f * min(size.x,size.y), max(gap.x,gap.y)));
     float2 textPoint = p + float2(0,gap.y) - parallax * float2(3.47f, 2.13f);
     if (typeAlpha > 0 && (card.surface.y == 0 || textPoint.y >= 36) && all(textPoint >= 0) && all(textPoint < maskSize)) {
       float glyph = labelInk(labels, textPoint, typeLOD, dx, dy) * typeAlpha;

@@ -306,6 +306,7 @@ struct ShowCardLight {
 /// A plane projects from centered card points to top-left-origin view points.
 /// The Metal vertex stage and AppKit hit testing share exactly this homography.
 struct ShowCardPose {
+  static let focusDuration: TimeInterval = 0.16
   let index: Int
   let metrics: ShowFolderCardMetrics
   let scale: Float
@@ -319,6 +320,7 @@ struct ShowCardPose {
   var alpha: Float
   var glint: Float = 0
   var orbit = SIMD2<Float>.zero
+  var labelOpacity: Float = 1
 
   func project(_ local: SIMD2<Float>) -> CGPoint {
     let p = projection * SIMD3(local, 1)
@@ -345,7 +347,7 @@ struct ShowCardPose {
                         projection: projection * remaining + target.projection * t,
                         parallax: parallax * remaining, light: light, cast: cast, radiance: radiance,
                         depth: depth * remaining, blur: blur * remaining, alpha: alpha * remaining + t,
-                        glint: glint * remaining, orbit: orbit * remaining)
+                        glint: glint * remaining, orbit: orbit * remaining, labelOpacity: remaining)
   }
 
   /// Soften the pane and its lettering together, including cards

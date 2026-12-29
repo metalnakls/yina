@@ -1,7 +1,7 @@
 # Playback transport
 
 PlayerCore reduces transport inputs on the main queue. PlaybackTransport owns the
-media phase, requested and observed pause, temporary scrub holds, seek status,
+media phase, requested and observed pause, scrub and first-frame holds, seek status,
 and EOF. PlayerCore publishes the result to PlaybackInfo and the player's
 observable PlaybackControls. The transport keeps loading until libmpv has loaded metadata
 and the video output has usable geometry, or the file has no selected video.
@@ -26,7 +26,7 @@ explicit pause. The remote-recovery hook restores file-local start and track
 options before continuing, and a successful reconnect leaves the recovered
 position paused.
 
-The player window opens while media preparation runs. With fullscreen-on-open enabled the transition starts before mpv loads metadata or seeks. Short clips follow the same presentation preference and retain automatic looping. A direct PiP launch waits for a playable surface.
+The player window normally opens while media preparation runs. A Welcome open waits for the winning card. Command opens fullscreen directly. For animated entry the existing load pause stays in effect until the card can show the first picture. The hold releases the current media's play intent when that picture appears or staging ends. Short clips retain automatic looping. A direct PiP launch waits for a playable surface.
 
 Folder enumeration, subtitle matching and the initial Now Playing metadata update begin once the output is ready and the transport has submitted the playback command. A file switch invalidates the previous folder scan immediately.
 

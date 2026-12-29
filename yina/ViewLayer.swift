@@ -128,6 +128,21 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
   func observeWelcomeFrame(_ callback: ((UInt64) -> Void)?) {
     welcomeFrame = callback.map(WelcomeFrame.init)
   }
+
+  // Render the movie at its destination size from the first frame. Switching
+  // from downscaling to upscaling during the zoom can compile a second set of
+  // video shaders and leave the original picture frozen for the whole move.
+  private var welcomeDrawableSize: CGSize?
+
+  func setWelcomeViewport(on screen: NSScreen?) {
+    welcomeDrawableSize = screen.map {
+      CGSize(width: $0.frame.width * $0.backingScaleFactor,
+             height: ($0.frame.height - $0.safeAreaInsets.top) * $0.backingScaleFactor)
+    }
+    contentsGravity = screen == nil ? .resizeAspect : .resizeAspectFill
+    setNeedsLayout()
+  }
+
   private lazy var imageContext = CIContext(mtlDevice: metalDevice)
 
   private var metalDevice: MTLDevice {
@@ -210,8 +225,8 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
     super.layoutSublayers()
     if Thread.isMainThread { refreshPresentationEligibility() }
     let scale = contentsScale
-    let size = CGSize(width: max(bounds.width * scale, 1),
-                      height: max(bounds.height * scale, 1))
+    let size = welcomeDrawableSize ?? CGSize(width: max(bounds.width * scale, 1),
+                                             height: max(bounds.height * scale, 1))
     guard drawableSize != size else { return }
 #if DEBUG
     pipTrace?.record("drawable-resize", "old=\(drawableSize) new=\(size)")

@@ -5,7 +5,7 @@
 
 
 ## Queue
-- 2026-12-29 — Welcome fullscreen handoff for 13. Keep video moving through expansion and open directly with Command. Check the taller transparent title bar on both routes. · owner: metalnakls
+- 2026-12-29 — Welcome fullscreen handoff for 13. Live expansion, direct Command entry and window restoration passed. Check the revealed 52-point toolbar over video. · owner: metalnakls
 - 2026-12-29 — Coordinate local installs for yina 13 in the main release thread. Other threads install only for explicitly requested tests. · owner: metalnakls
 - 2026-12-29 — Investigate dark HDR and Dolby Vision playback · owner: metalnakls
 - 2026-12-29 — Subtitle styles and Garamond availability · owner: metalnakls

@@ -13,7 +13,7 @@ import QuartzCore
   private let frame: CGRect
   private let radius: CGFloat
   private let focusedAt = CACurrentMediaTime()
-  static let focusDuration: TimeInterval = 0.16
+  private var releaseFrameHold: (() -> Void)?
   private enum Phase {
     case waiting, focusing, playing(first: UInt64), expanding
   }
@@ -73,7 +73,8 @@ import QuartzCore
 #endif
   }
 
-  func awaitVideo(in controller: MainWindowController) {
+  func awaitVideo(in controller: MainWindowController, releaseHold: @escaping () -> Void) {
+    releaseFrameHold = releaseHold
     outputReady = true
     if controller.player.info.isAudio == .isAudio { latestFrame = 1 }
     reveal(in: controller)
@@ -95,7 +96,7 @@ import QuartzCore
   private func reveal(in controller: MainWindowController) {
     guard case .waiting = phase, latestFrame > 0, outputReady else { return }
     phase = .focusing
-    let delay = max(0, focusedAt + Self.focusDuration - CACurrentMediaTime())
+    let delay = max(0, focusedAt + ShowCardPose.focusDuration - CACurrentMediaTime())
     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak controller] in
       guard let self, let controller, controller.welcomePlayback === self else { return }
       self.playInCard(in: controller)
@@ -110,13 +111,15 @@ import QuartzCore
       context.duration = 0
       controller.videoViewContainer.alphaValue = 1
     }
+    releaseFrameHold?()
+    releaseFrameHold = nil
     if controller.player.effectivePaused || controller.player.info.isAudio == .isAudio {
       beginExpansion(in: controller)
       return
     }
     // Stills, very low frame rates and a pause during the handoff have no
     // prompt second frame. Don't leave the player waiting with hidden controls.
-    DispatchQueue.main.asyncAfter(deadline: .now() + Self.focusDuration) { [weak self, weak controller] in
+    DispatchQueue.main.asyncAfter(deadline: .now() + ShowCardPose.focusDuration) { [weak self, weak controller] in
       guard let self, let controller, controller.welcomePlayback === self else { return }
       self.beginExpansion(in: controller)
     }
@@ -182,6 +185,8 @@ import QuartzCore
   }
 
   func finish(_ window: NSWindow, video: NSView, restore: Bool) {
+    releaseFrameHold?()
+    releaseFrameHold = nil
     video.layer?.removeAnimation(forKey: "welcomeExpansion")
     video.layer?.cornerRadius = 0
     video.layer?.masksToBounds = false
