@@ -93,6 +93,15 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbarDel
     layer.device = MTLCreateSystemDefaultDevice()
     layer.maximumDrawableCount = 3
     layer.contentsGravity = .resizeAspect
+    if CommandLine.arguments.contains("--verify-presentation") {
+      layer.firstPresentation = { [weak self] in
+        guard let self else {return}
+        print("Presented adaptive text. Visible \(self.window.isVisible), muted \(self.player.isMuted), " +
+              "format \(self.layer.pixelFormat.rawValue), drawable \(self.layer.drawableSize), " +
+              "decoder \(self.player.string("hwdec-current")), HDR headroom \(self.lastRoom)")
+        fflush(stdout)
+      }
+    }
     layer.drawableSize = CGSize(width:size.width*window.backingScaleFactor,height:size.height*window.backingScaleFactor)
     picture.frame = NSRect(origin:.zero,size:size)
     picture.layer = layer
@@ -103,6 +112,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbarDel
     do {
       player = try Playback(layer:layer,measuring:false)
     } catch {
+      fputs("Preview: \(error.localizedDescription)\n",stderr)
       NSAlert(error:error).runModal()
       NSApp.terminate(nil)
       return
@@ -121,7 +131,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbarDel
     window.center()
     window.makeKeyAndOrderFront(nil)
     window.makeFirstResponder(picture)
-    NSApp.activate(ignoringOtherApps:true)
     resize()
     player.play()
     reveal()
@@ -263,18 +272,24 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbarDel
       sound.image = NSImage(systemSymbolName:player.isMuted ? "speaker.slash.fill":"speaker.wave.2.fill",
                             accessibilityDescription:player.isMuted ? "Unmute":"Mute")
     }
+    guard glass.alphaValue > 0 else { return }
+    refreshTime()
+  }
+
+  private func refreshTime() {
     guard player.time.isFinite && player.duration.isFinite else {return}
     let now = max(0,Int(player.time))
     let stamp = String(format:"%d:%02d",now/60,now%60)
     if stamp != counter.stringValue {counter.stringValue = stamp}
     if !timeline.isHighlighted {
-      timeline.maxValue = max(0.01,player.duration)
+      if timeline.maxValue != max(0.01,player.duration) { timeline.maxValue = max(0.01,player.duration) }
       timeline.doubleValue = max(0,player.time)
     }
   }
 
   private func reveal() {
     hide?.invalidate()
+    if glass.alphaValue == 0 {refreshTime()}
     glass.alphaValue = 1
     guard !player.isPaused else {return}
     hide = Timer.scheduledTimer(withTimeInterval:2.4,repeats:false) { [weak self] _ in
@@ -301,6 +316,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbarDel
   @objc private func forward() {player.command("seek","5","relative+exact")}
   @objc private func fullScreen() {window.toggleFullScreen(nil)}
   @objc private func water() {player.play()}
+  @objc private func sample() {
+    player.addSubtitles(Bundle.main.url(forResource:"Sample",withExtension:"srt")!)
+  }
 
   private func warning(_ text:String) {
     guard window.attachedSheet == nil else {return}
@@ -342,6 +360,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbarDel
     }
     menu.addItem(.separator())
     menu.addItem(withTitle:"Add Subtitles…",action:#selector(openSubtitle),keyEquivalent:"").target = self
+    if player.source != Playback.movie {
+      menu.addItem(withTitle:"Show Sample",action:#selector(sample),keyEquivalent:"").target = self
+    }
     menu.addItem(withTitle:"Water",action:#selector(water),keyEquivalent:"").target = self
     menu.popUp(positioning:nil,at:window.mouseLocationOutsideOfEventStream,in:window.contentView)
   }

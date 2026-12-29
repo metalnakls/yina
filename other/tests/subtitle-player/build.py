@@ -107,6 +107,7 @@ def bundle():
             studio / "icon.plist", icon)
     shutil.copyfile(icons / "Assets.car", resources / "Assets.car")
     shutil.copyfile(src / "Water.srt", resources / "Water.srt")
+    (resources / "Sample.srt").write_text((src / "Water.srt").read_text().replace("00:00:06,000", "23:59:59,999"))
     shutil.copyfile(opt.movie, resources / "Water.mov")
     defaults = plistlib.loads((repo / "yina/DefaultPreferences.plist").read_bytes())
     keys = {"sub-font": "subTextFont", "sub-font-size": "subTextSize", "sub-blur": "subBlur",

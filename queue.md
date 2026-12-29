@@ -16,7 +16,7 @@
 ## Queue
 - 2026-12-29 — Coordinate local installs for yina 13. Stage libmpv from 2b49116b with automatic Midtones and downscaled 4K chroma. Other threads install only for explicitly requested tests. · owner: metalnakls
 - 2026-12-29 — Add two exclusive scene-aware Midtones modes with protected highlights. Controls and engine ready. Verify the coordinated signed installation. · owner: metalnakls
-- 2026-12-29 — Build a native adaptive subtitle prototype and measure continuous playback against the original Garamond. Renderer working. Refine light falloff and count drops across loops. · owner: metalnakls
+- 2026-12-29 — Build a native adaptive subtitle prototype and measure continuous playback against the original Garamond. Replace the rejected shadow with adaptive ink confined to the glyphs. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.

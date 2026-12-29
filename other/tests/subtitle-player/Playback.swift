@@ -45,6 +45,12 @@ final class Playback {
                    "target-peak":"auto","tone-mapping":"clip","inverse-tone-mapping":"no",
                    "icc-profile-auto":"no","target-trc":"pq","target-prim":"bt.2020"]
     options.merge(style) { _, value in value }
+    // load-scripts controls external files only. The test player supplies its
+    // own controls and needs no bundled Lua interpreters or JIT entitlement.
+    for key in ["ytdl", "load-stats-overlay", "load-console", "load-auto-profiles",
+                "load-select", "load-positioning", "load-commands", "load-context-menu"] {
+      options[key] = "no"
+    }
     options["sub-font"] = name
     if measuring { options["ao"] = "null" }
     for (option,value) in options {
