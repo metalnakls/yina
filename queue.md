@@ -6,7 +6,7 @@
 - 2026-12-29 — Reuse unchanged subtitle bitmaps across frames. Check texture reuse and both tracks during fades and resizing. · owner: metalnakls
 - 2026-12-29 — Track CPU wakeups and decoder fallback across a full episode. Check memory after scrubbing and switching files. · owner: metalnakls
 - 2026-12-29 — Compare [native MKV video output](docs/history/playback-engines-2026-12-01.md#native-hdr-output-2026-12-29) with lighter Metal playback on battery. Keep mpv transport and check HDR and subtitle fallback. · owner: metalnakls
-- 2026-12-29 — Check [Auto HDR text](docs/unified-settings.md#auto-hdr-playback-prototype) with both tracks, fades, PiP and long battery playback before changing yina. · owner: metalnakls
+- 2026-12-29 — [HDR subtitles](docs/unified-settings.md#auto-hdr-playback-prototype) are on hold. Keep the experiment separate until approved for yina. Check both tracks, fades, PiP and battery use if resumed. · owner: metalnakls
 - 2026-12-29 — Check SDR expansion with Reinhard. The renderer held SDR white at 203 nits despite a 1600 nit target. Compare an inverse-capable curve before changing defaults. · owner: metalnakls
 - 2026-12-29 — Compare native PQ precision and bandwidth on RGB10A2 and BGRA10_XR. Check dark ramps and display compatibility. · owner: metalnakls
 - 2026-12-29 — Trace FFmpeg's duplicate Dolby Vision RPU warning when precise seeks skip frames. A full decode reached the same picture without the warning. · owner: metalnakls
