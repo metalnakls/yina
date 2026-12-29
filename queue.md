@@ -183,3 +183,4 @@
 - 2026-12-29 — Install signed 12.1.202612290658 with the fullscreen hover change from f4bb90c1. Verified the offscreen composite, player callbacks and previous signed build. Live hover remains unverified. · owner: metalnakls
 - 2026-12-29 — Keep fullscreen traffic lights out of the camera area while the transparent title bar is tucked away. Preserve full-height video and native rollover. · owner: metalnakls
 - 2026-12-29 — Install signed 12.1.202612290711 with the camera inset fix from fd017a2f. Verified offscreen rollover, playback and signed backup. Live hover remains unverified. · owner: metalnakls
+- 2026-12-29 — Install the full local 13.202612290725 build from 9e8b86a6 with cached Welcome, compiled shaders, fullscreen fixes and integrated HDR. Verified playback and signed 12.1.202612290711 backup. · owner: metalnakls
