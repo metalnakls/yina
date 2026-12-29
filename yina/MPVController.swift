@@ -766,7 +766,18 @@ class MPVController: NSObject {
 #if IINA_ENABLE_METAL_RENDERER
       // Older prepared libraries lack both the Midtones hook and HDR readback.
       let hasMidtones = getString("option-info/midtones/name") == "midtones"
-      if hasMidtones { mpv_observe_property(handle, 0, "midtones", MPV_FORMAT_INT64) }
+      if hasMidtones {
+        mpv_observe_property(handle, 0, "midtones", MPV_FORMAT_INT64)
+        // Back up the baseline before mpv restores a file's watch-later value.
+        // Both a restored lift and a fresh edit must end with that video.
+        let reset = MPVOption.ProgramBehavior.resetOnNextFile
+        if !userOptionsContains(reset), let list = getString(reset) {
+          let names = list.split(separator: ",")
+          if !names.contains("all") && !names.contains("midtones") {
+            chkErr(setOptionString(reset, list.isEmpty ? "midtones" : list + ",midtones", level: .verbose))
+          }
+        }
+      }
 #endif
       if Logger.isEmitting(.verbose), let configuration = getString(MPVProperty.mpvConfiguration) {
         log("Configuration when building mpv: \(configuration)", level: .verbose)
