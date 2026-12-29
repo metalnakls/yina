@@ -410,21 +410,12 @@ class MPVController: NSObject {
                   level: .verbose, transformer: setScreenshotPath)
 
     setUserOption(PK.screenshotFormat, type: .other, forName: MPVOption.Screenshot.screenshotFormat,
-                  verboseIfDefault: true) { key in
-      let format: Preference.ScreenshotFormat = Preference.enum(for: key)
-      // Software capture preserves source HDR for AVIF and JPEG XL even on an SDR display
-      // (mpv #15107). Leave color tagging to mpv, independent of display changes.
-      // The experimental libmpv gpu-next Metal backend also crashes while taking VO screenshots in
-      // libplacebo's pl_upload_plane. Keep screenshot encoding, templates, subtitles, and clipboard
-      // handling in mpv/YINA, but obtain the frame through mpv's software screenshot fallback.
-#if IINA_ENABLE_METAL_RENDERER
-      let useSoftwareScreenshot = true
-#else
-      let useSoftwareScreenshot = format == .avif || format == .jxl
-#endif
-      self.chkErr(self.setOptionFlag(MPVOption.Screenshot.screenshotSw, useSoftwareScreenshot,
+                  verboseIfDefault: true) { [weak self] _ in
+      guard let self else { return nil }
+      let capture = self.screenshotSettings()
+      self.chkErr(self.setOptionFlag(MPVOption.Screenshot.screenshotSw, capture.software,
                                      verboseIfDefault: true))
-      return String(describing: format)
+      return capture.format
     }
 
     setUserOption(PK.screenshotTemplate, type: .string,
@@ -835,6 +826,42 @@ class MPVController: NSObject {
         self.finishInitialization(true)
       }
     }
+  }
+
+  // Keep the source range independent of the display. The Metal VO screenshot path
+  // renders to 8-bit sRGB and can fail in pl_upload_plane. Use mpv's software path.
+  private func screenshotSettings() -> (format: String, software: Bool) {
+    let preferred: Preference.ScreenshotFormat = Preference.enum(for: .screenshotFormat)
+    let hdr = player.info.sourceIsHDR
+#if IINA_ENABLE_METAL_RENDERER
+    let software = true
+#else
+    let software = hdr || preferred == .avif || preferred == .jxl
+#endif
+    return (preferred.forSource(hdr: hdr).description, software)
+  }
+
+  func refreshScreenshotFormat() {
+    let option = MPVOption.Screenshot.screenshotFormat
+    guard !userOptionsContains(option),
+          !(Preference.bool(for: .enableAdvancedSettings) && Preference.bool(for: .useUserDefinedConfDir)) else { return }
+    let capture = screenshotSettings()
+#if !IINA_ENABLE_METAL_RENDERER
+    if !userOptionsContains(MPVOption.Screenshot.screenshotSw) {
+      setAsync(MPVOption.Screenshot.screenshotSw, .flag(capture.software))
+    }
+#endif
+    setAsync(option, .string(capture.format))
+  }
+
+  // libmpv owns the command result until its next event. Copy the filename
+  // before dispatching to AppKit, even if another capture has already finished.
+  static func screenshotURL(from event: mpv_event) -> URL? {
+    guard event.error >= 0,
+          let result = event.data?.assumingMemoryBound(to: mpv_event_command.self).pointee.result,
+          let fields = (try? MPVNode.parse(result)) as? [String: Any],
+          let path = fields["filename"] as? String, !path.isEmpty else { return nil }
+    return URL(fileURLWithPath: path)
   }
 
   private var readAheadSeconds: Int {
@@ -1550,7 +1577,11 @@ class MPVController: NSObject {
           }
           break
         }
-        DispatchQueue.main.async { self.player.screenshotCallback() }
+        guard let url = Self.screenshotURL(from: event.pointee) else {
+          log("Screenshot reply did not include a filename", level: .warning)
+          break
+        }
+        DispatchQueue.main.async { self.player.screenshotCallback(at: url) }
       }
 
     case MPV_EVENT_QUEUE_OVERFLOW:

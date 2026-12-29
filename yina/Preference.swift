@@ -759,6 +759,14 @@ struct Preference {
 
     static var defaultValue = ScreenshotFormat.png
 
+    func forSource(hdr: Bool) -> ScreenshotFormat {
+      guard hdr else { return self }
+      switch self {
+      case .jpg, .jpeg, .webp: return .png
+      case .png, .avif, .jxl: return self
+      }
+    }
+
     init?(key: Key) {
       self.init(rawValue: Preference.integer(for: key))
     }

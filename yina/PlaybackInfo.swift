@@ -139,7 +139,11 @@ class PlaybackInfo {
   var hwdecEnabled: Bool {
     hwdec != "no"
   }
-  var sourceIsHDR = false
+  var sourceIsHDR = false {
+    didSet {
+      if sourceIsHDR != oldValue { player.mpv?.refreshScreenshotFormat() }
+    }
+  }
   var hdrAvailable: Bool = false
   var hdrEnabled: Bool = true
 

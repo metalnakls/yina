@@ -1539,8 +1539,7 @@ class PlayerCore: NSObject {
     runTransport()
   }
 
-  /// Takes a screenshot, attempting to augment mpv's `screenshot` command with additional functionality & control, for example
-  /// the ability to save to clipboard instead of or in addition to file, and displaying the screenshot's thumbnail via the OSD.
+  /// Takes a screenshot and optionally copies it to the clipboard.
   /// Returns `true` if a command was sent to mpv; `false` if no command was sent.
   ///
   /// If the prefs for `Preference.Key.screenshotSaveToFile` and `Preference.Key.screenshotCopyToClipboard` are both `false`,
@@ -1640,26 +1639,18 @@ class PlayerCore: NSObject {
     return FFmpegController.createNSImage(withContentsOf: url)
   }
 
-  func screenshotCallback() {
+  func screenshotCallback(at url: URL) {
     let saveToFile = Preference.bool(for: .screenshotSaveToFile)
     let saveToClipboard = Preference.bool(for: .screenshotCopyToClipboard)
     guard saveToFile || saveToClipboard else { return }
     log("Screenshot done: saveToFile=\(saveToFile), saveToClipboard=\(saveToClipboard)", level: .verbose)
 
-    mpv.getPropertiesAsync([MPVOption.Screenshot.screenshotDir]) { [weak self] values in
-      guard let self, let folder = values[MPVOption.Screenshot.screenshotDir] as? String else { return }
-      self.processScreenshot(in: folder, saveToFile: saveToFile, saveToClipboard: saveToClipboard)
-    }
-  }
-
-  private func processScreenshot(in imageFolder: String, saveToFile: Bool, saveToClipboard: Bool) {
-    guard let lastScreenshotURL = Utility.getLatestScreenshot(from: imageFolder) else { return }
-    if saveToClipboard, let image = createImage(lastScreenshotURL) {
+    if saveToClipboard, let image = Utility.screenshotPasteboardItem(at: url) ?? createImage(url) {
       NSPasteboard.general.clearContents()
       NSPasteboard.general.writeObjects([image])
     }
-    if !saveToFile {
-      try? FileManager.default.removeItem(at: lastScreenshotURL)
+    if !saveToFile, url.deletingLastPathComponent().standardizedFileURL == Utility.screenshotCacheURL.standardizedFileURL {
+      try? FileManager.default.removeItem(at: url)
     }
   }
 

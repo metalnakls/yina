@@ -579,14 +579,20 @@ class Utility {
     return result
   }
 
-  static func getLatestScreenshot(from path: String) -> URL? {
-    let folder = URL(fileURLWithPath: NSString(string: path).expandingTildeInPath)
-    guard let contents = try? FileManager.default.contentsOfDirectory(
-      at: folder,
-      includingPropertiesForKeys: [.creationDateKey],
-      options: .skipsSubdirectoryDescendants),
-          !contents.isEmpty else { return nil }
-    return contents.filter { $0.creationDate != nil }.max { $0.creationDate! < $1.creationDate! }
+  // Keep the encoded HDR pixels and color tags. NSImage's default pasteboard
+  // representations can flatten them when converting through TIFF.
+  static func screenshotPasteboardItem(at url: URL) -> NSPasteboardWriting? {
+    let type: NSPasteboard.PasteboardType
+    switch url.pathExtension.lowercased() {
+    case "png": type = .png
+    case "avif": type = .init("public.avif")
+    case "jxl": type = .init(UTType.jpegxl.identifier)
+    default: return nil
+    }
+    guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+    let item = NSPasteboardItem()
+    guard item.setData(data, forType: type) else { return nil }
+    return item
   }
 
   /// Make sure the block is executed on the main thread. Be careful since it uses `sync`. Keep the block minimal.
