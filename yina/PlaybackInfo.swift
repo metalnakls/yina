@@ -154,6 +154,9 @@ class PlaybackInfo {
   var gamma: Int = 0
   var hue: Int = 0
   var midtones: Int = 0
+  var automaticMidtones: Int = 0
+  var midtonesLimit: Int = 50
+  var currentMidtones: Int?
 
   func rememberCardPicture(_ values: [String: Any] = [:]) {
     guard currentURL?.isFileURL == true, let key = mpvMd5,

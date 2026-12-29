@@ -120,6 +120,7 @@ class MPVController: NSObject {
   private let initializationQueue = DispatchQueue(label: "tsmc.yina.engine-lifecycle", qos: .userInitiated)
   private var initializationStarted = false
   private(set) var supportsMidtones = false
+  private(set) var supportsAutomaticMidtones = false
   private var initializationFinished = false
   private var initializationSucceeded = false
   @Atomic private var destructionRequested = false
@@ -766,15 +767,23 @@ class MPVController: NSObject {
 #if IINA_ENABLE_METAL_RENDERER
       // Older prepared libraries lack both the Midtones hook and HDR readback.
       let hasMidtones = getString("option-info/midtones/name") == "midtones"
+      let hasAutomaticMidtones = hasMidtones && getString("option-info/midtones-auto/name") == "midtones-auto"
       if hasMidtones {
-        mpv_observe_property(handle, 0, "midtones", MPV_FORMAT_INT64)
+        let options = hasAutomaticMidtones ? ["midtones", "midtones-auto", "midtones-limit"] : ["midtones"]
+        for name in options {
+          mpv_observe_property(handle, 0, name, MPV_FORMAT_INT64)
+        }
+        if hasAutomaticMidtones {
+          mpv_observe_property(handle, 0, "midtones-current", MPV_FORMAT_INT64)
+        }
         // Back up the baseline before mpv restores a file's watch-later value.
         // Both a restored lift and a fresh edit must end with that video.
         let reset = MPVOption.ProgramBehavior.resetOnNextFile
         if !userOptionsContains(reset), let list = getString(reset) {
-          let names = list.split(separator: ",")
-          if !names.contains("all") && !names.contains("midtones") {
-            chkErr(setOptionString(reset, list.isEmpty ? "midtones" : list + ",midtones", level: .verbose))
+          let names = list.split(separator: ",").map(String.init)
+          let missing = options.filter { !names.contains($0) }
+          if !names.contains("all") && !missing.isEmpty {
+            chkErr(setOptionString(reset, (names + missing).joined(separator: ","), level: .verbose))
           }
         }
       }
@@ -841,6 +850,7 @@ class MPVController: NSObject {
         self.closingProgressDirectory = closeDirectory
 #if IINA_ENABLE_METAL_RENDERER
         self.supportsMidtones = hasMidtones
+        self.supportsAutomaticMidtones = hasAutomaticMidtones
 #endif
         self.initialIgnorePathInWatchLaterConfig = ignorePath
         self.finishInitialization(true)
@@ -1913,10 +1923,18 @@ class MPVController: NSObject {
         DispatchQueue.main.async { self.player.secondarySubPosChanged(data) }
       }
 
-    case "midtones":
+    case "midtones", "midtones-auto", "midtones-limit", "midtones-current":
       guard let data = property.data?.load(as: Int64.self) else { break }
       DispatchQueue.main.async { [self] in
-        player.info.midtones = Int(data)
+        switch name {
+        case "midtones-auto": player.info.automaticMidtones = Int(data)
+        case "midtones-limit": player.info.midtonesLimit = Int(data)
+        case "midtones-current":
+          player.info.currentMidtones = Int(data)
+          guard player.info.automaticMidtones != 0,
+                PlaybackSettingsWindowController.isShown(for: player) else { return }
+        default: player.info.midtones = Int(data)
+        }
         player.postNotification(.yinaVideoEqualizerChanged)
       }
 
