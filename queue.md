@@ -1,7 +1,6 @@
 # yina
 
 ## Ideas
-- 2026-12-29 — Compare the merged Garamond in mpv and Core Text at 1× and 2× on SDR and HDR. Check sharpness and contrast on bright scenes before changing libass. · owner: metalnakls
 - 2026-12-29 — Compare lighter chroma scaling in real PiP and Low Power Mode. Measure battery drain and picture quality against the [Metal results](docs/history/perf-investigation.md#playback-power-and-scaling-2026-12-29). · owner: metalnakls
 - 2026-12-29 — Skip unchanged Metal layer settings without losing HDR metadata or display changes. · owner: metalnakls
 - 2026-12-29 — Reuse unchanged subtitle bitmaps across frames. Check texture reuse and both tracks during fades and resizing. · owner: metalnakls
@@ -17,6 +16,7 @@
 - 2026-12-29 — Compare chroma scaling on 4K HDR film and investigate Apple video output · owner: metalnakls
 - 2026-12-29 — Check Dolby Vision reshaping in software screenshots · owner: metalnakls
 - 2026-12-29 — Preserve native HDR levels and lift midtones with highlight protection · owner: metalnakls
+- 2026-12-29 — Compare the merged Garamond in mpv and Core Text at 1× and 2× on SDR and HDR. Check sharpness and contrast on bright scenes before changing libass. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
