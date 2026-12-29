@@ -4,7 +4,8 @@
 
 
 ## Queue
-- 2026-12-29 — Welcome fullscreen handoff paused. Live card expansion and direct Command opening are untested. Finish the taller transparent title bar, verify moving video and the revealed bar on both routes, then update the native UI guide. · owner: metalnakls
+- 2026-12-29 — Welcome fullscreen handoff for 13. Keep video moving through expansion and open directly with Command. Check the taller transparent title bar on both routes. · owner: metalnakls
+- 2026-12-29 — Coordinate local installs for yina 13 in the main release thread. Other threads install only for explicitly requested tests. · owner: metalnakls
 - 2026-12-29 — Investigate dark HDR and Dolby Vision playback · owner: metalnakls
 
 ## Completed
