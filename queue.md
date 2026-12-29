@@ -10,7 +10,6 @@
 - 2026-12-29 — Check SDR expansion with Reinhard. The renderer held SDR white at 203 nits despite a 1600 nit target. Compare an inverse-capable curve before changing defaults. · owner: metalnakls
 - 2026-12-29 — Compare native PQ precision and bandwidth on RGB10A2 and BGRA10_XR. Check dark ramps and display compatibility. · owner: metalnakls
 - 2026-12-29 — Trace FFmpeg's duplicate Dolby Vision RPU warning when precise seeks skip frames. A full decode reached the same picture without the warning. · owner: metalnakls
-- 2026-12-29 — Show a current cached card with working input before Metal finishes. Preserve its pose until the first matching presentation. Measure launch and first hit separately. · owner: metalnakls
 
 
 ## Queue
@@ -18,6 +17,9 @@
 - 2026-12-29 — Tune Auto HDR to outrun scene highlights or use soft gray when contrast runs out. · owner: metalnakls
 - 2026-12-29 — Keep the native fullscreen title bar thick without a gray strip over the video · owner: metalnakls
 - 2026-12-29 — Route Welcome without the 100 ms launch delay and preserve explicit opens · owner: metalnakls
+- 2026-12-29 — Show a current cached card with working input before Metal finishes. Preserve its pose until the first matching presentation. Measure launch and first hit separately. · owner: metalnakls
+- 2026-12-29 — Precompile the Welcome Metal library and measure the installed and compressed size change · owner: metalnakls
+- 2026-12-29 — Record a cold launch to the first visible interactive Welcome card and playback · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
