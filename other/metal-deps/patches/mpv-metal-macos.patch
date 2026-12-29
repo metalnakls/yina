@@ -1099,7 +1099,7 @@ index 553873b6e..46b26d147 100644
 +        if (!ao_c->ao || (!ao_is_playing(ao_c->ao) ||
 +                          (opts->gapless_audio && !ao_reports_device_drain(ao_c->ao))))
 diff --git a/player/command.c b/player/command.c
-index 981fe47a4..ea16cea35 100644
+index 981fe47a4..9104331c6 100644
 --- a/player/command.c
 +++ b/player/command.c
 @@ -52,0 +53 @@
@@ -1114,8 +1114,8 @@ index 981fe47a4..ea16cea35 100644
 +
 @@ -4788,0 +4797 @@
 +    {"midtones-current", mp_property_midtones_current},
-@@ -4942,0 +4952 @@
-+      "midtones-current",
+@@ -4945,0 +4955 @@
++    E(MP_EVENT_MIDTONES_CHANGED, "midtones-current"),
 @@ -8559,0 +8570,9 @@ void mp_option_run_callback(struct MPContext *mpctx, struct mp_option_callback *
 +        double resume = MP_NOPTS_VALUE;
 +        if (co && strcmp(co->name, "audio-spdif") == 0 && mpctx->ao &&
@@ -1129,6 +1129,12 @@ index 981fe47a4..ea16cea35 100644
 @@ -8561,0 +8581,2 @@ void mp_option_run_callback(struct MPContext *mpctx, struct mp_option_callback *
 +        if (resume != MP_NOPTS_VALUE)
 +            queue_seek(mpctx, MPSEEK_ABSOLUTE, resume, MPSEEK_EXACT, 0);
+diff --git a/player/command.h b/player/command.h
+index 33153b07d..286aecdc1 100644
+--- a/player/command.h
++++ b/player/command.h
+@@ -119,0 +120 @@
++    MP_EVENT_MIDTONES_CHANGED,
 diff --git a/include/mpv/render.h b/include/mpv/render.h
 index 0b59982..01d9c2f 100644
 --- a/include/mpv/render.h
@@ -1418,10 +1424,10 @@ index 0000000..606dd55
 +#endif // HAVE_GL && PL_HAVE_OPENGL
 diff --git a/video/out/gpu_next/libmpv_gpu_next.c b/video/out/gpu_next/libmpv_gpu_next.c
 new file mode 100644
-index 0000000..73b8064
+index 0000000..5d111f3
 --- /dev/null
 +++ b/video/out/gpu_next/libmpv_gpu_next.c
-@@ -0,0 +1,1213 @@
+@@ -0,0 +1,1220 @@
 +/*
 + * This file is part of mpv.
 + *
@@ -1464,6 +1470,8 @@ index 0000000..73b8064
 +#include "options/m_config.h"
 +#include "options/m_option.h"
 +#include "options/options.h"
++#include "player/client.h"
++#include "player/command.h"
 +#include "sub/draw_bmp.h"
 +#include "sub/osd.h"
 +#include "video/hwdec.h"
@@ -1861,7 +1869,6 @@ index 0000000..73b8064
 +    p->last_id  = 0;
 +    p->last_pts = 0;
 +    p->meter = (struct midtone_meter){0};
-+    atomic_store(&p->ctx->global->midtones_current, 0);
 +}
 +
 +static void reconfig(struct render_backend *ctx, struct mp_image_params *params)
@@ -2344,8 +2351,14 @@ index 0000000..73b8064
 +        return pl_render_image(p->renderer, still, target, &rparams);
 +    }
 +    bool ok = pl_render_image_mix(p->renderer, mix, target, &rparams);
-+    if (ok && src)
-+        atomic_store(&p->ctx->global->midtones_current, amount);
++    // A paused redraw need not be followed by a playback tick. Report the
++    // final amount only after a successful render, including a return to 0.
++    struct mpv_global *global = p->ctx->global;
++    if (ok && src && atomic_load(&global->midtones_current) != amount) {
++        atomic_store(&global->midtones_current, amount);
++        mp_client_broadcast_event_external(global->client_api,
++                                           MP_EVENT_MIDTONES_CHANGED, NULL);
++    }
 +    return ok;
 +}
 +
