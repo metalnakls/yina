@@ -18,6 +18,7 @@
 - 2026-12-29 — Show a current cached card with working input before Metal finishes. Preserve its pose until the first matching presentation. Measure launch and first hit separately. · owner: metalnakls
 - 2026-12-29 — Precompile the Welcome Metal library and measure the installed and compressed size change · owner: metalnakls
 - 2026-12-29 — Record a cold launch to the first visible interactive Welcome card and playback · owner: metalnakls
+- 2026-12-29 — Let Auto HDR highlights move across Garamond over half a second without switching to gray. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
