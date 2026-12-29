@@ -2811,7 +2811,8 @@ class PlayerCore: NSObject {
     mpv.asyncClient.flushLatest { [weak self] error in
       guard let self else { completion(); return }
       if error < 0 { self.log("Unable to flush playback settings (\(error))", level: .warning) }
-      self.mpv.getPropertiesAsync([MPVProperty.path, MPVProperty.timePos, MPVProperty.duration] + ShowCardPicture.properties,
+      self.mpv.getPropertiesAsync([MPVProperty.path, MPVProperty.timePos, MPVProperty.duration] +
+                                  ShowCardPicture.properties + WelcomeArtworkRequest.videoProperties,
                                   forMedia: identity) { [weak self] values in
         guard let self, self.playbackCheckpoint.generation == checkpointGeneration,
               self.info.currentURL == sharedMedia, values[MPVProperty.path] != nil else {
@@ -2831,7 +2832,9 @@ class PlayerCore: NSObject {
           self.info.setCachedVideoDurationAndProgress(url.path, (duration: duration, progress: position))
           if let key = bookmarkKey {
             MainActor.assumeIsolated {
-              WelcomeArtworkRequest.cacheClosingFrame(url: url, key: key, position: position, duration: duration)
+              let capture = WelcomeArtworkRequest.canCapture(values) ? self.mpv.closingCardCapture(forMedia: identity) : nil
+              WelcomeArtworkRequest.cacheClosingFrame(url: url, key: key, position: position, duration: duration,
+                                                       capture: capture)
             }
           }
         }

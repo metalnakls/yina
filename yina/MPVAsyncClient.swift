@@ -39,6 +39,7 @@ final class MPVAsyncClient {
     let completion: Completion
     let deadline: TimeInterval
     let isMutation: Bool
+    let readResult: Bool
   }
   private struct ReplyFence {
     var ids: Set<UInt64>
@@ -90,7 +91,7 @@ final class MPVAsyncClient {
   }
 
   @discardableResult
-  private func submit(_ completion: @escaping Completion, isMutation: Bool = false,
+  private func submit(_ completion: @escaping Completion, isMutation: Bool = false, readResult: Bool = false,
                       operation: (OpaquePointer, UInt64) -> Int32) -> Int32 {
     lock.lock()
     guard let handle else {
@@ -101,7 +102,8 @@ final class MPVAsyncClient {
     nextID &+= 1
     let id = nextID
     replies[id] = PendingReply(completion: completion,
-                               deadline: ProcessInfo.processInfo.systemUptime + 10, isMutation: isMutation)
+                               deadline: ProcessInfo.processInfo.systemUptime + 10,
+                               isMutation: isMutation, readResult: readResult)
     if deadlineTimer == nil {
       let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
       timer.schedule(deadline: .now() + 1, repeating: .seconds(1), leeway: .milliseconds(100))
@@ -183,6 +185,12 @@ final class MPVAsyncClient {
       } else if property.format == MPV_FORMAT_NODE {
         value = try? MPVNode.parse(data.assumingMemoryBound(to: mpv_node.self).pointee)
       }
+    } else if event.error >= 0, event.event_id == MPV_EVENT_COMMAND_REPLY,
+              let reply = event.data?.assumingMemoryBound(to: mpv_event_command.self) {
+      lock.lock()
+      let readResult = replies[event.reply_userdata]?.readResult == true
+      lock.unlock()
+      if readResult { value = try? MPVNode.parse(reply.pointee.result) }
     }
     finish(event.reply_userdata, value: value, error: event.error)
     return true
@@ -207,7 +215,12 @@ final class MPVAsyncClient {
 
   @discardableResult
   func command(_ arguments: [String], completion: @escaping (Int32) -> Void = { _ in }) -> Int32 {
-    return submit({ _, error in completion(error) }, isMutation: true, operation: { handle, id in
+    command(arguments, readResult: false) { _, error in completion(error) }
+  }
+
+  @discardableResult
+  func command(_ arguments: [String], readResult: Bool, completion: @escaping (Any?, Int32) -> Void) -> Int32 {
+    return submit(completion, isMutation: true, readResult: readResult, operation: { handle, id in
       let strings = arguments.map { strdup($0) }
       defer { strings.forEach { free($0) } }
       var pointers = strings.map { UnsafePointer<CChar>($0) } + [nil]

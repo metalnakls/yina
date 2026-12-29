@@ -2,6 +2,44 @@
 import Cocoa
 import Metal
 
+// Keep the native layer tree off screen. A late decoder cannot be required
+// to make the window enter fullscreen or to close Welcome after the zoom.
+@MainActor final class InitialWindowController {
+  var closed = false
+  func close() { closed = true }
+}
+
+@MainActor final class MainWindowController {
+  final class Window: NSWindow { override var isVisible: Bool { true } }
+  enum Fullscreen { case windowed, fullscreen }
+  enum PiP { case notInPIP }
+  enum Audio { case isAudio, notAudio }
+  let window: NSWindow? = Window(contentRect: NSRect(x: 0, y: 0, width: 640, height: 360),
+                                 styleMask: .borderless, backing: .buffered, defer: true)
+  let videoViewContainer = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 135))
+  var videoView: MainWindowController { self }
+  var videoLayer: MainWindowController { self }
+  var player: MainWindowController { self }
+  var info: MainWindowController { self }
+  var isAudio = Audio.notAudio
+  var effectivePaused = false
+  var fsState = Fullscreen.windowed
+  let pipStatus = PiP.notInPIP
+  var welcomePlayback: WelcomeCardPlayback?
+  var firstFrame: (() -> Void)?
+  func observeWelcomeFrame(_ callback: (() -> Void)?) { firstFrame = callback }
+  func update(force: Bool) {}
+  func toggleWindowFullScreen() {
+    precondition(fsState == .windowed)
+    fsState = .fullscreen
+    welcomePlayback?.didEnter(in: self)
+  }
+  func finishWelcomePlayback() {
+    welcomePlayback?.finish(window!, video: videoViewContainer, restore: fsState == .windowed)
+    welcomePlayback = nil
+  }
+}
+
 private final class Capture: NSObject, FFmpegControllerDelegate {
   private let decoder = FFmpegController()
   private let finished = DispatchSemaphore(value: 0)
@@ -49,14 +87,14 @@ private final class Capture: NSObject, FFmpegControllerDelegate {
     precondition(legacy.brightness == 8 && (legacy.midtones ?? 0) == 0)
     var stripes: [SIMD3<Float>] = []
     func draw(_ image: CGImage, range: Float, progress: Bool = false, midtones: Int = 0,
-              focused: Bool = false) -> [Float] {
+              focused: Bool = false, videoWhite: ShowCarouselRenderer.VideoWhite = .init()) -> [Float] {
       var pose = pose
       if focused { pose.labelOpacity = 0 }
       let art = renderer.artwork(image, midtones: midtones)!
       let tip: SIMD4<Float> = progress ? pose.metrics.progressTip(for: show) : [-1, 0, 0, 1]
       let item = ShowCarouselRenderer.Draw(pose: pose, labels: labels, image: art, previous: nil,
                                            blend: 1, progress: tip, play: 0)
-      let buffer = renderer.encode([item], size: size, into: target, headroom: range)!
+      let buffer = renderer.encode([item], size: size, into: target, headroom: range, videoWhite: videoWhite)!
       buffer.commit()
       buffer.waitUntilCompleted()
       precondition(buffer.status == .completed)
@@ -81,6 +119,53 @@ private final class Capture: NSObject, FFmpegControllerDelegate {
       return [-90, -30, 30, 90].map { sample(pose.project([Float($0), -10])) }
     }
     let args = CommandLine.arguments
+    let sdrFile = root.appendingPathComponent("Test.S01E02.mkv")
+    let episode = ShowFolder.episodeCard(folderURL: root, latest: ShowFolderHistoryItem(
+      url: sdrFile, lastPlayedAt: Date(), position: 17.5, duration: 60, thumbnailCacheName: "stop"))
+    if !args.contains("--relaunch") {
+      var params: [String: Any] = ["video-params/primaries": "bt.709", "video-params/gamma": "bt.1886",
+                                   "video-params/colormatrix": "bt.709", "dwidth": Int64(960), "dheight": Int64(540)]
+      precondition(WelcomeArtworkRequest.canCapture(params))
+      params["video-params/colormatrix"] = "dolbyvision"
+      precondition(!WelcomeArtworkRequest.canCapture(params))
+      try Data().write(to: sdrFile) // No decodable video. The frame must come from the player.
+      WelcomeArtworkRequest.cacheClosingFrame(url: sdrFile, key: "stop", position: 17.5, duration: 60) { reply in
+        reply(["format": "rgba", "w": Int64(960), "h": Int64(540), "stride": Int64(3840),
+               "data": [UInt8](repeating: 128, count: 960 * 540 * 4)])
+      }
+      let until = Date(timeIntervalSinceNow: 2)
+      while HistoryController.shared.outstanding > 0 && Date() < until {
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.002))
+      }
+      try FileManager.default.removeItem(at: sdrFile)
+    }
+    let stop = ThumbnailCache.readOneFrame(forName: episode.artworkCacheName)!
+    precondition(stop.position == 17.5)
+    let image = stop.image.cgImage(forProposedRect: nil, context: nil, hints: nil)!
+    let videoGray = draw(image, range: 4, focused: true)[1]
+    precondition(abs(videoGray - pow(Float(128) / 255, 2.4)) < 0.004, "Wrong video gamma \(videoGray)")
+    let white = ShowCarouselRenderer.VideoWhite(hdr: true, sdr: true)
+    let edrGray = draw(image, range: 4, focused: true, videoWhite: white)[1]
+    let coverGray = draw(white.cover(image), range: 4, focused: true)[1]
+    precondition(abs(edrGray - 2.03 * videoGray) < 0.005 && abs(coverGray - edrGray) < 0.01,
+                 "Reference white changed between card and fullscreen \(edrGray) -> \(coverGray)")
+    let welcome = InitialWindowController()
+    let controller = MainWindowController()
+    let video = controller.videoViewContainer
+    video.wantsLayer = true
+    let entry = WelcomeCardPlayback(welcome: welcome, frame: video.frame, radius: 20, picture: image)
+    controller.welcomePlayback = entry
+    entry.prepare(controller.window!, video: video)
+    entry.observeVideo(in: controller)
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: ShowCardPose.focusDuration + 0.15))
+    precondition(controller.fsState == .fullscreen && welcome.closed)
+    precondition(video.layer?.sublayers?.contains { $0.contents != nil } == true)
+    var releases = 0
+    entry.awaitVideo(in: controller) { releases += 1 }
+    precondition(releases == 0)
+    controller.firstFrame?()
+    precondition(releases == 1 && controller.welcomePlayback == nil && controller.firstFrame == nil)
+    print("BT.709 close frame and fullscreen entry before output readiness passed")
     for (i, index) in args.indices.filter({ args[$0] == "--dolby" }).enumerated() {
       let file = URL(fileURLWithPath: args[index + 1])
       let png = URL(fileURLWithPath: args[index + 2])
@@ -96,9 +181,9 @@ private final class Capture: NSObject, FFmpegControllerDelegate {
       let source = CGImageSourceCreateWithURL(png as CFURL, nil)!
       let reference = CGImageSourceCreateImageAtIndex(source, 0, nil)!
       precondition(reference.bitsPerComponent >= 10 && reference.colorSpace?.isHDR() == true)
-      _ = draw(reference, range: 8, focused: true)
+      _ = draw(reference, range: 8, focused: true, videoWhite: white)
       let expected = stripes
-      _ = draw(image, range: 8, focused: true)
+      _ = draw(image, range: 8, focused: true, videoWhite: white)
       for (sample, target) in zip(stripes, expected) {
         for c in 0..<3 {
           precondition(abs(sample[c] - target[c]) < 0.002 + 0.012 * abs(target[c]),

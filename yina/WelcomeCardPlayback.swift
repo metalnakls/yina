@@ -12,14 +12,13 @@ import QuartzCore
   private weak var welcome: InitialWindowController?
   private let frame: CGRect
   private let radius: CGFloat
-  private let focusedAt = CACurrentMediaTime()
+  private let picture: CGImage?
+  private var cover: CALayer?
   private var releaseFrameHold: (() -> Void)?
-  private enum Phase {
-    case waiting, focusing, playing(first: UInt64), expanding
-  }
-  private var phase = Phase.waiting
+  private var focused = false
   private var outputReady = false
-  private var latestFrame: UInt64 = 0
+  private var ready = false
+  private var entered = false
   private var minimum = NSSize.zero
   private var background: NSColor?
   private var opaque = true
@@ -27,10 +26,11 @@ import QuartzCore
   private var animationBehavior = NSWindow.AnimationBehavior.default
   var restoreFrame = NSRect.zero
 
-  init(welcome: InitialWindowController, frame: CGRect, radius: CGFloat) {
+  init(welcome: InitialWindowController, frame: CGRect, radius: CGFloat, picture: CGImage?) {
     self.welcome = welcome
     self.frame = frame
     self.radius = radius
+    self.picture = picture
   }
 
   func prepare(_ window: NSWindow, video: NSView) {
@@ -45,101 +45,112 @@ import QuartzCore
     window.backgroundColor = .clear
     window.isOpaque = false
     window.hasShadow = false
-    // Keep a real presentation target for the video renderer. A window with
-    // near-zero alpha can itself become occluded before the first drawable.
+    // The original glass is still moving into position underneath.
     video.alphaValue = 0.01
     window.setFrame(frame, display: false)
     video.layer?.cornerCurve = .continuous
     video.layer?.cornerRadius = radius
     video.layer?.masksToBounds = true
+    if let picture, let parent = video.layer {
+      let layer = CALayer()
+      layer.frame = parent.bounds
+      layer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+      layer.zPosition = 1
+      layer.backgroundColor = NSColor.black.cgColor
+      layer.contentsGravity = .resizeAspect
+      layer.contents = picture
+      layer.preferredDynamicRange = Preference.bool(for: .enableHdrSupport) ? .high : .standard
+      parent.addSublayer(layer)
+      cover = layer
+    }
   }
 
-  // Subscribe before showing the window. A paused movie can present its
-  // only frame before the main thread receives the size notification.
+  // The glass and the decoder run independently. A network seek or a
+  // drawable the compositor skipped must never cancel fullscreen entry.
   func observeVideo(in controller: MainWindowController) {
 #if IINA_ENABLE_METAL_RENDERER
-    controller.videoView.videoLayer.observeWelcomeFrame { [weak self, weak controller] sequence in
-      guard let self, let controller, controller.welcomePlayback === self,
-            sequence > self.latestFrame else { return }
-      self.latestFrame = sequence
-      if case .playing(let first) = self.phase, sequence > first {
-        self.beginExpansion(in: controller)
-      } else {
-        self.reveal(in: controller)
-      }
+    controller.videoView.videoLayer.observeWelcomeFrame { [weak self, weak controller] in
+      guard let self, let controller, controller.welcomePlayback === self else { return }
+      self.ready = true
+      self.reveal(in: controller)
     }
 #else
-    latestFrame = 1
+    ready = true
 #endif
+    DispatchQueue.main.asyncAfter(deadline: .now() + ShowCardPose.focusDuration) { [weak self, weak controller] in
+      guard let self, let controller, controller.welcomePlayback === self else { return }
+      self.focused = true
+      self.beginExpansion(in: controller)
+    }
   }
 
   func awaitVideo(in controller: MainWindowController, releaseHold: @escaping () -> Void) {
     releaseFrameHold = releaseHold
     outputReady = true
-    if controller.player.info.isAudio == .isAudio { latestFrame = 1 }
+    if controller.player.info.isAudio == .isAudio { ready = true }
     reveal(in: controller)
-    guard case .waiting = phase else { return }
-    // A slow initial render can still be in flight. Request a redraw on
-    // the same queue, keeping the card visible until it reaches the screen.
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self, weak controller] in
-      guard let self, case .waiting = self.phase, let controller, controller.welcomePlayback === self else { return }
+    guard !ready else { return }
+    // A still may never submit a second picture. Ask once for a redraw.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self, weak controller] in
+      guard let self, let controller, controller.welcomePlayback === self, !self.ready else { return }
       controller.videoView.videoLayer.update(force: true)
     }
-    // A failed video surface must not strand the user with hidden controls
-    // or start a fullscreen animation with an unconfirmed black frame.
-    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self, weak controller] in
-      guard let self, case .waiting = self.phase, let controller, controller.welcomePlayback === self else { return }
-      controller.finishWelcomePlayback()
+    // A broken surface must still yield playback and fullscreen controls.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self, weak controller] in
+      guard let self, let controller, controller.welcomePlayback === self, !self.ready else { return }
+      self.ready = true
+      self.reveal(in: controller)
     }
+  }
+
+  private func releaseHold() {
+    let action = releaseFrameHold
+    releaseFrameHold = nil
+    action?()
   }
 
   private func reveal(in controller: MainWindowController) {
-    guard case .waiting = phase, latestFrame > 0, outputReady else { return }
-    phase = .focusing
-    let delay = max(0, focusedAt + ShowCardPose.focusDuration - CACurrentMediaTime())
-    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak controller] in
-      guard let self, let controller, controller.welcomePlayback === self else { return }
-      self.playInCard(in: controller)
+    guard ready, outputReady else { return }
+#if IINA_ENABLE_METAL_RENDERER
+    controller.videoView.videoLayer.observeWelcomeFrame(nil)
+#endif
+    if let cover {
+      self.cover = nil
+      CATransaction.begin()
+      CATransaction.setAnimationDuration(0.1)
+      CATransaction.setCompletionBlock { cover.removeFromSuperlayer() }
+      cover.opacity = 0
+      CATransaction.commit()
     }
-  }
-
-  private func playInCard(in controller: MainWindowController) {
-    // First make the live surface visible at the card's actual size. Another
-    // decoded picture, rather than a forced redraw, starts the expansion.
-    phase = .playing(first: latestFrame)
-    NSAnimationContext.runAnimationGroup { context in
-      context.duration = 0
-      controller.videoViewContainer.alphaValue = 1
-    }
-    releaseFrameHold?()
-    releaseFrameHold = nil
-    if controller.player.effectivePaused || controller.player.info.isAudio == .isAudio {
+    controller.videoViewContainer.alphaValue = 1
+    if controller.player.effectivePaused { controller.videoView.videoLayer.update(force: true) }
+    releaseHold()
+    if entered {
+      controller.finishWelcomePlayback()
+    } else {
       beginExpansion(in: controller)
-      return
-    }
-    // Stills, very low frame rates and a pause during the handoff have no
-    // prompt second frame. Don't leave the player waiting with hidden controls.
-    DispatchQueue.main.asyncAfter(deadline: .now() + ShowCardPose.focusDuration) { [weak self, weak controller] in
-      guard let self, let controller, controller.welcomePlayback === self else { return }
-      self.beginExpansion(in: controller)
     }
   }
 
   private func beginExpansion(in controller: MainWindowController) {
-    guard case .playing = phase, case .windowed = controller.fsState else { return }
-    phase = .expanding
-#if IINA_ENABLE_METAL_RENDERER
-    controller.videoView.videoLayer.observeWelcomeFrame(nil)
-#endif
-    // The WindowServer may still consider Welcome key during the handoff.
-    // The active open owns this transition until close, replacement or PiP.
+    guard focused, case .windowed = controller.fsState,
+          cover != nil || (outputReady && ready) else { return }
     guard let window = controller.window, window.isVisible, !window.isMiniaturized,
           controller.pipStatus == .notInPIP, !NSApp.isHidden else {
       controller.finishWelcomePlayback()
       return
     }
+    focused = false
+    controller.videoViewContainer.alphaValue = 1
     window.animationBehavior = animationBehavior
     controller.toggleWindowFullScreen()
+  }
+
+  func didEnter(in controller: MainWindowController) {
+    entered = true
+    welcome?.close()
+    welcome = nil
+    if cover == nil { controller.finishWelcomePlayback() }
   }
 
   func expand(_ window: NSWindow, to destination: CGRect, video: NSView, duration: TimeInterval) {
@@ -185,8 +196,9 @@ import QuartzCore
   }
 
   func finish(_ window: NSWindow, video: NSView, restore: Bool) {
-    releaseFrameHold?()
-    releaseFrameHold = nil
+    releaseHold()
+    cover?.removeFromSuperlayer()
+    cover = nil
     video.layer?.removeAnimation(forKey: "welcomeExpansion")
     video.layer?.cornerRadius = 0
     video.layer?.masksToBounds = false

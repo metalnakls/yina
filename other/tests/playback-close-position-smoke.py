@@ -18,12 +18,17 @@ enum WelcomeMovieDiscovery {
 enum ShowCardPicture { static let properties = ["brightness", "contrast", "saturation", "gamma", "hue"] }
 enum WelcomeArtworkRequest {
   static var stops: [Double] = []
-  static func cacheClosingFrame(url: URL, key: String, position: Double, duration: Double?) {
+  static let videoProperties: [String] = []
+  static func canCapture(_ values: [String: Any]) -> Bool { false }
+  static func cacheClosingFrame(url: URL, key: String, position: Double, duration: Double?, capture: Bool?) {
     stops.append(position)
   }
 }
 struct VideoTime { var second: Double; init(second: Double) { self.second = second }; init(_ value: Double) { second = value } }
 struct Media: Equatable { let serial: Int }
+extension Engine {
+  func closingCardCapture(forMedia identity: Media) -> Bool { fatalError("Unknown color metadata") }
+}
 struct Checkpoint { var generation: UInt64 = 0 }
 struct Transport { var generation: UInt64 = 1; var eof = false; var media: Media? = Media(serial: 1) }
 enum MPVProperty { static let path = "path", timePos = "time-pos", duration = "duration" }

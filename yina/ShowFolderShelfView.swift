@@ -343,6 +343,11 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
   private var reduced = false
   private var backdropEnabled = true
   private var hdrEnabled = true
+  private var toneMapping = false
+  private var videoWhite: ShowCarouselRenderer.VideoWhite {
+    let edr = surface.wantsExtendedDynamicRangeContent
+    return ShowCarouselRenderer.VideoWhite(hdr: edr, sdr: edr && toneMapping && !lowPower)
+  }
   private var lowPower = false
   private var tracking: NSTrackingArea?
   private var cards: [ShowFolderCardView] = []
@@ -414,7 +419,8 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     // Leave the original Metal bevel visible around the live image.
     let radius = CGFloat(to.metrics.radius * to.scale) * 0.69
     let card = cards[from.index]
-    return (frame.insetBy(dx: 1.5, dy: 1.5).integral, max(0, radius - 1.5), card.playbackPicture)
+    return (frame.insetBy(dx: 1.5, dy: 1.5).integral, max(0, radius - 1.5),
+            card.playbackPicture.map(videoWhite.cover))
   }
 
   /// Merge only the latest discovery batch, after the gesture finishes.
@@ -479,6 +485,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
     reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || defaults.bool(forKey: "disableAnimations")
     backdropEnabled = !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
     hdrEnabled = defaults.object(forKey: "enableHdrSupport") as? Bool ?? true
+    toneMapping = defaults.object(forKey: "enableToneMapping") as? Bool ?? true
     lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     updateDynamicRange()
     appearDuration = min(0.75, max(0.05, defaults.object(forKey: "oscDissolveAppearDuration") as? Double ?? 0.25))
@@ -644,7 +651,7 @@ final class ShowFolderShelfView: NSView, CAMetalDisplayLinkDelegate {
         renderedContentHeadroom: 1)
       let headroom = Float(range)
       guard let buffer = renderer.encode(draws, size: bounds.size, into: drawable.texture,
-                                         backdrop: backdropEnabled, headroom: headroom) else { return }
+                                         backdrop: backdropEnabled, headroom: headroom, videoWhite: videoWhite) else { return }
       buffer.present(drawable)
       buffer.commit()
       let active = interacting || introStart != nil || quitStart != nil || abs(attention - (inside ? 1 : 0)) > 0.001 ||

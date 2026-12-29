@@ -1247,6 +1247,16 @@ class MPVController: NSObject {
     }
   }
 
+  func closingCardCapture(forMedia identity: PlaybackTransport.Media) -> WelcomeArtworkRequest.Capture {
+    { [weak self] completion in
+      guard let self, self.engineMedia == identity else { completion(nil); return }
+      self.asyncClient.command(["screenshot-raw", "video", "rgba"], readResult: true) { [weak self] value, error in
+        guard error >= 0, self?.engineMedia == identity else { completion(nil); return }
+        completion(value as? [String: Any])
+      }
+    }
+  }
+
   func performOrdered(_ actions: [MPVAsyncClient.Action], completion: @escaping (Int32) -> Void = { _ in }) {
     let rendered = actions.map { action -> MPVAsyncClient.Action in
       if case .set(let name, .flag(let flag)) = action {

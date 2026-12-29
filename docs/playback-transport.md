@@ -26,7 +26,7 @@ explicit pause. The remote-recovery hook restores file-local start and track
 options before continuing, and a successful reconnect leaves the recovered
 position paused.
 
-The player window normally opens while media preparation runs. A Welcome open waits for the winning card. Command opens fullscreen directly. For animated entry the existing load pause stays in effect until the card can show the first picture. The hold releases the current media's play intent when that picture appears or staging ends. Short clips retain automatic looping. A direct PiP launch waits for a playable surface.
+The player window normally opens while media preparation runs. Welcome waits for the winning card. Command opens fullscreen directly. Animated entry can start with a cached picture before the video is ready. Release the existing load pause when the first decoded picture is submitted or at most 1.5 seconds after output readiness. A dropped drawable cannot cancel fullscreen. Closing or changing media invalidates the hold. Short clips retain automatic looping. A direct PiP launch waits for a playable surface.
 
 Folder enumeration, subtitle matching and the initial Now Playing metadata update begin once the output is ready and the transport has submitted the playback command. A file switch invalidates the previous folder scan immediately.
 

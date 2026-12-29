@@ -32,7 +32,8 @@ with tempfile.TemporaryDirectory(dir=build, prefix="welcome-hdr-") as folder:
     stubs = stubs[:stubs.index("final class FFThumbnail")] + stubs[stubs.index("extension Data"):]
     stubs = stubs.replace('FileManager.default.temporaryDirectory.appendingPathComponent("yina-cache-tests-\\(UUID())")',
                           'URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("cache")')
-    stubs = stubs.replace("case maxThumbnailPreviewCacheSize", "case maxThumbnailPreviewCacheSize, recordPlaybackHistory")
+    stubs = stubs.replace("case maxThumbnailPreviewCacheSize",
+                          "case maxThumbnailPreviewCacheSize, recordPlaybackHistory, enableHdrSupport")
     stubs = stubs.replace("enum Preference {", "enum Preference { static func bool(for key: Key) -> Bool { true }")
     controller = (repo / "yina/InitialWindowController.swift").read_text()
     request = controller[controller.index("final class WelcomeArtworkRequest:"):controller.index("class InitialWindowContentView:")]
@@ -57,11 +58,12 @@ void YINAFFmpegLogError(const char *s) { fprintf(stderr, "%s\\n", s); }
 ''')
     run("xcrun", "clang", "-fobjc-arc", "-I", "yina", "-I", "deps/include",
         "-c", out / "decoder.m", "-o", out / "decoder.o")
-    run("xcrun", "swiftc", "-parse-as-library", "-module-cache-path", cache, "-I", "yina",
+    run("xcrun", "swiftc", "-parse-as-library", "-D", "IINA_ENABLE_METAL_RENDERER",
+        "-module-cache-path", cache, "-I", "yina",
         "-import-objc-header", out / "bridge.h", out / "services.swift",
         *["yina/" + f + ".swift" for f in ("AppEnvironment", "ThumbnailCache", "CacheManager", "ShowFolder",
                                             "OSCExtendedDynamicRange", "ShowCarousel", "ShowCarouselRenderer",
-                                            "ShowFolderShelfView")],
+                                            "ShowFolderShelfView", "WelcomeCardPlayback")],
         "other/tests/welcome-hdr-smoke.swift", out / "decoder.o",
         *["deps/lib/lib" + f + ".dylib" for f in ("avcodec.63", "avformat.63", "avutil.61", "swscale.10")],
         "-framework", "Accelerate", "-Xlinker", "-rpath", "-Xlinker", repo / "deps/lib", "-o", out / "probe")

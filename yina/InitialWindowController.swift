@@ -518,7 +518,7 @@ class InitialWindowController: NSWindowController {
     movieDiscovery.cancel()
     cancelArtworkRequests()
     window?.ignoresMouseEvents = true
-    return WelcomeCardPlayback(welcome: self, frame: source.frame, radius: source.radius)
+    return WelcomeCardPlayback(welcome: self, frame: source.frame, radius: source.radius, picture: source.picture)
   }
 
   @objc private func dismissShowFolderCard(_ sender: NSMenuItem) {
@@ -716,11 +716,15 @@ final class WelcomeArtworkRequest: NSObject, FFmpegControllerDelegate {
   }
 
   private func read(_ key: String) -> (artwork: ShowFolderCardArtwork, current: Bool)? {
+    // An earlier stop of this same episode still beats a loading effect
+    // while a slow volume supplies the new checkpoint. Never promote it to
+    // a cache hit or pick a distant frame from the timeline strip.
+    let dedicated = key == show.artworkCacheName
     guard let saved = ThumbnailCache.readOneFrame(forName: key, nearest: show.artworkTime,
-                                                  maximumDistance: show.isMovie ? nil : ShowFolder.artworkTolerance),
+                                                  maximumDistance: dedicated ? nil : ShowFolder.artworkTolerance),
           let artwork = ShowFolderCardArtwork.make(from: saved.image, known: known),
           artwork.isSuitableCachedArtwork else { return nil }
-    return (artwork, saved.preservesHDR)
+    return (artwork, saved.preservesHDR && (show.isMovie || show.matchesArtwork(saved.position)))
   }
 
   private func legacyArtwork() -> (artwork: ShowFolderCardArtwork, current: Bool)? {
@@ -740,9 +744,47 @@ final class WelcomeArtworkRequest: NSObject, FFmpegControllerDelegate {
   @MainActor private static var closing: [String: WelcomeArtworkRequest] = [:]
   @MainActor private var onSaved: (() -> Void)?
 
-  // Read the source once at the engine's final checkpoint. No polling or
-  // drawable readbacks. A slow file can never hold up playback teardown.
-  @MainActor static func cacheClosingFrame(url: URL, key: String, position: Double, duration: Double?) {
+  typealias Capture = (@escaping ([String: Any]?) -> Void) -> Void
+  static let videoProperties = ["video-params/gamma", "video-params/primaries",
+                                "video-params/colormatrix", "dwidth", "dheight"]
+
+  // The raw command carries no color metadata. Restrict it to known 709
+  // video at HD or below. Keep HDR and larger images on the source path.
+  static func canCapture(_ values: [String: Any]) -> Bool {
+    guard values["video-params/gamma"] as? String == "bt.1886",
+          values["video-params/primaries"] as? String == "bt.709",
+          values["video-params/colormatrix"] as? String == "bt.709",
+          let width = values["dwidth"] as? Int64, let height = values["dheight"] as? Int64 else { return false }
+    return (960...1920).contains(width) && (1...1080).contains(height)
+  }
+
+  private static func thumbnail(_ frame: [String: Any], at position: Double) -> FFThumbnail? {
+    guard frame["format"] as? String == "rgba", let bytes = frame["data"] as? [UInt8],
+          let w = frame["w"] as? Int64, let h = frame["h"] as? Int64, let row = frame["stride"] as? Int64,
+          (960...1920).contains(w), (1...1080).contains(h), (w * 4...16384).contains(row),
+          bytes.count >= row * h, let space = CGColorSpace(name: CGColorSpace.sRGB),
+          let provider = CGDataProvider(data: Data(bytes) as CFData),
+          let image = CGImage(width: Int(w), height: Int(h), bitsPerComponent: 8, bitsPerPixel: 32,
+                              bytesPerRow: Int(row), space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                              provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent),
+          let target = CGContext(data: nil, width: 960, height: Int(960 * h / w), bitsPerComponent: 8,
+                                 bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+    else { return nil }
+    target.interpolationQuality = .high
+    target.draw(image, in: CGRect(x: 0, y: 0, width: target.width, height: target.height))
+    guard let data = target.data else { return nil }
+    YINAConvertVideo709(data.assumingMemoryBound(to: UInt8.self), target.width, target.height, target.bytesPerRow)
+    guard let reduced = target.makeImage() else { return nil }
+    let thumbnail = FFThumbnail()
+    thumbnail.image = NSImage(cgImage: reduced, size: .zero)
+    thumbnail.realTime = position
+    return thumbnail
+  }
+
+  // At the final checkpoint use the decoder's current picture when we can.
+  // This avoids reopening a slow share. Never poll or capture the desktop.
+  @MainActor static func cacheClosingFrame(url: URL, key: String, position: Double, duration: Double?,
+                                          capture: Capture? = nil) {
     guard url.isFileURL, !key.isEmpty, position.isFinite, position >= 0,
           Preference.bool(for: .recordPlaybackHistory), Preference.integer(for: .maxThumbnailPreviewCacheSize) > 0,
           ShowFolder.isEpisodeFileURL(url) || ShowFolderSnapshotStore.load().contains(url.deletingLastPathComponent().path)
@@ -773,9 +815,26 @@ final class WelcomeArtworkRequest: NSObject, FFmpegControllerDelegate {
       store(thumbnail, for: show, completion: saved)
     }
     closing[name] = request
-    request.start()
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-      guard closing[name]?.id == id else { finish(); return }
+    if let capture {
+      capture { [weak request] pixels in
+        guard let request, closing[name]?.id == id else { return }
+        guard let pixels else { request.start(); return }
+        request.lifecycleQueue.async {
+          let thumbnail = Self.thumbnail(pixels, at: position)
+          DispatchQueue.main.async {
+            guard let request = closing[name], request.id == id else { return }
+            if let thumbnail { request.completion(nil, thumbnail) } else { request.start() }
+          }
+        }
+      }
+    } else {
+      request.start()
+    }
+    // Bound the shutdown wait separately from the work. A window close
+    // can finish its one seek even if the app is still open on a slow share.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) { finish() }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+      guard closing[name]?.id == id else { return }
       closing[name]?.cancel()
       saved()
     }

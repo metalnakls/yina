@@ -14,9 +14,7 @@
 
 
 ## Queue
-- 2026-12-29 — Fix Welcome fullscreen stalls and windowed fallback. Remove the gray toolbar over video. Verify a real resume by recording the handoff · owner: metalnakls
-- 2026-12-29 — Coordinate local installs for yina 13. Use isolated libmpv from bc21041a for the next build to keep SDR black at zero at full lift. Other threads install only for explicitly requested tests. · owner: metalnakls
-- 2026-12-29 — Match Dolby Vision and SDR card pictures to the first playback frame · owner: metalnakls
+- 2026-12-29 — Coordinate local installs for yina 13. Stage libmpv from 2b49116b with automatic Midtones and downscaled 4K chroma. Other threads install only for explicitly requested tests. · owner: metalnakls
 - 2026-12-29 — Add two exclusive scene-aware Midtones modes with protected highlights. Controls and engine ready. Verify the coordinated signed installation. · owner: metalnakls
 - 2026-12-29 — Build a native adaptive subtitle prototype and measure continuous playback against the original Garamond. Renderer working. Refine light falloff and count drops across loops. · owner: metalnakls
 
@@ -168,3 +166,5 @@
 - 2026-12-29 — Identify the fastest path to interactive cached Welcome cards · owner: metalnakls
 - 2026-12-29 — Check native playback and sample-buffer delivery for a 4K Dolby Vision MKV · owner: metalnakls
 - 2026-12-29 — Use bilinear chroma for downscaled 4K on both power sources. Check [HDR motion and GPU cost](docs/history/perf-investigation.md#moving-hdr-footage). · owner: metalnakls
+- 2026-12-29 — Fix Welcome fullscreen stalls and windowed fallback. Remove the gray toolbar over video. Verify a real resume by recording the handoff · owner: metalnakls
+- 2026-12-29 — Match Dolby Vision and SDR card pictures to the first playback frame · owner: metalnakls

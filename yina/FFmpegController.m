@@ -30,6 +30,23 @@
 
 #define THUMB_COUNT_DEFAULT 100
 
+void YINAConvertVideo709(uint8_t *pixels, size_t width, size_t height, size_t rowBytes) {
+  // BT.709 and sRGB share primaries. Match mpv's BT.1886 response explicitly:
+  // a calibrated RGB ColorSync profile adds a toe that lifts the darkest codes.
+  static uint8_t table[256];
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    for (int i = 0; i < 256; i++) {
+      float v = i / 255.f;
+      float linear = powf(v, 2.4f);
+      float srgb = linear <= 0.0031308f ? 12.92f * linear : 1.055f * v - 0.055f;
+      table[i] = (uint8_t)lrintf(255 * srgb);
+    }
+  });
+  vImage_Buffer image = {pixels, height, width, rowBytes};
+  vImageTableLookUp_ARGB8888(&image, &image, table, table, table, NULL, kvImageDoNotTile);
+}
+
 // All card controllers share a small decode budget. A shelf refresh must not
 // launch twenty decoders (and twenty simultaneous SMB reads) at interactive QoS.
 static dispatch_semaphore_t ThumbnailDecodeSlots(void) {
@@ -621,6 +638,10 @@ static inline uint8_t YINAToneMapHDRToSRGB(uint16_t V, bool isPQ) {
     BOOL p3 = pFrame->color_primaries == AVCOL_PRI_SMPTE432;
     space = p3 ? (pq ? kCGColorSpaceDisplayP3_PQ : kCGColorSpaceDisplayP3_HLG)
                : (pq ? kCGColorSpaceITUR_2100_PQ : kCGColorSpaceITUR_2100_HLG);
+  }
+  if (preserveHDR && !isHDR && pFrame->color_trc == AVCOL_TRC_BT709 &&
+      (pFrame->color_primaries == AVCOL_PRI_BT709 || pFrame->color_primaries == AVCOL_PRI_UNSPECIFIED)) {
+    YINAConvertVideo709(pFrame->data[0], width, height, pFrame->linesize[0]);
   }
   CGColorSpaceRef rgb = CGColorSpaceCreateWithName(space);
   if (!rgb) { return; }

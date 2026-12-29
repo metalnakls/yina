@@ -935,10 +935,9 @@ class MainWindowController: PlayerWindowController {
 
     let compactUI = Preference.bool(for: .compactUI)
     let hasLeadingSidebar = sidebars.leadingSidebar.status != .hidden
-
-    // AppKit moves this row into the fullscreen menu-bar window. Removing
-    // the toolbar here collapses the native title and traffic lights.
-    if !fsState.isFullscreen && compactUI && !hasLeadingSidebar {
+    // The empty sizing toolbar leaves an opaque row over the movie when
+    // AppKit moves the title and traffic lights to the fullscreen host.
+    if fsState.isFullscreen || (compactUI && !hasLeadingSidebar) {
       window.toolbar = nil
     } else if window.toolbar == nil {
       window.toolbar = NSToolbar()
@@ -2017,7 +2016,7 @@ class MainWindowController: PlayerWindowController {
 #endif
     log("Entered full screen mode")
     fsState.finishAnimating()
-    finishWelcomePlayback()
+    welcomePlayback?.didEnter(in: self)
     refreshNotchFullscreen()
     wasFullscreenOnActiveSpace = window?.isOnActiveSpace == true
 
@@ -2114,6 +2113,7 @@ class MainWindowController: PlayerWindowController {
   /// - Parameter notification: A notification named
   ///     [willExitFullScreenNotification](https://developer.apple.com/documentation/appkit/nswindow/willexitfullscreennotification).
   func windowWillExitFullScreen(_ notification: Notification) {
+    finishWelcomePlayback()
     leaveNotchFullscreen()
     log("Exiting full screen mode")
     // When playback is paused the display link is stopped in order to avoid wasting energy on

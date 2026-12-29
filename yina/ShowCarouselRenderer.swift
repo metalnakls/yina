@@ -81,6 +81,38 @@ final class ShowCarouselRenderer {
     }
   }
 
+  // ColorSync decodes PQ to 203 nits per unit. The player's PQ drawable
+  // uses a 100-nit reference in the compositor. Plain SDR stays at 1.
+  struct VideoWhite {
+    var hdr = false
+    var sdr = false
+
+    func scale(forHDR sourceHDR: Bool) -> Float {
+      (sourceHDR ? hdr : sdr) ? 203 / 100 : 1
+    }
+
+    /// Only the clicked picture needs to leave Metal. Match the units of
+    /// the film underneath it without changing the source cache.
+    func cover(_ image: CGImage) -> CGImage {
+      let sourceHDR = image.colorSpace?.isHDR() == true || image.contentHeadroom > 1 ||
+        image.bitmapInfo.contains(.floatComponents)
+      let scale = scale(forHDR: sourceHDR)
+      guard scale != 1, let space = CGColorSpace(name: CGColorSpace.extendedLinearSRGB) else { return image }
+      let format = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue)
+        .union([.floatComponents, .byteOrder32Little])
+      guard let bitmap = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 32,
+                                   bytesPerRow: image.width * 16, space: space, bitmapInfo: format.rawValue),
+            let data = bitmap.data else { return image }
+      bitmap.setEDRTargetHeadroom(0)
+      bitmap.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+      let pixels = data.assumingMemoryBound(to: SIMD4<Float>.self)
+      let rgb = SIMD4(scale, scale, scale, 1)
+      for index in 0..<(image.width * image.height) { pixels[index] *= rgb }
+      guard let result = bitmap.makeImage() else { return image }
+      return CGImageCreateCopyWithContentHeadroom(scale * max(1, image.contentHeadroom), result) ?? result
+    }
+  }
+
   struct Labels {
     let texture: MTLTexture
     let episodeWidth: Float
@@ -581,7 +613,7 @@ final class ShowCarouselRenderer {
   /// The caller presents the drawable only after every visible card has been
   /// encoded. No readback or GPU waits on the window's display link.
   func encode(_ draws: [Draw], size: CGSize, into target: MTLTexture,
-              backdrop: Bool = false, headroom: Float = 1) -> MTLCommandBuffer? {
+              backdrop: Bool = false, headroom: Float = 1, videoWhite: VideoWhite = VideoWhite()) -> MTLCommandBuffer? {
     guard size.width > 0, size.height > 0, let buffer = queue.makeCommandBuffer() else { return nil }
     let scale = CGFloat(target.width) / size.width
     var width = 0, height = 0
@@ -629,7 +661,8 @@ final class ShowCarouselRenderer {
         surface: SIMD4(draw.blend, draw.labels.episodeWidth, draw.labels.subtitleTop, p.glint),
         tint: accent, geometry: p.metrics.dimensions,
         display: SIMD4(range, image.texture.pixelFormat == .rgba16Float ? 1 : 0,
-                       previous.texture.pixelFormat == .rgba16Float ? 1 : 0, 0),
+                       previous.texture.pixelFormat == .rgba16Float ? 1 : 0,
+                       draw.image == nil ? 1 : videoWhite.scale(forHDR: image.texture.pixelFormat == .rgba16Float)),
         light: draw.light,
         glass: previous.glass.toward(image.glass, by: draw.blend),
         playLens: sphere, developing: draw.developing, playBend: draw.playBend,

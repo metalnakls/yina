@@ -15,7 +15,7 @@ struct Card {
   float4 surface;        // preview blend, episode width, subtitle top, hover or scroll
   float4 tint;           // artwork accent, native desktop material available
   float4 geometry;       // face width, height, cubic corner radius, text inset
-  float4 display;        // linear headroom and HDR flags on both frames
+  float4 display;        // linear headroom, both HDR flags, video white in EDR
   float4 light;          // intensity, drift, dispersion, phase of the traveling reflection
   float3x4 topGlass;    // local light at left, center and right, in texture order
   float3x4 middleGlass;
@@ -103,9 +103,10 @@ kernel void cardMidtones(texture2d<float, access::read_write> image [[texture(0)
 }
 
 static float3 picture(float3 rgb, float hdr, float4 display) {
-  // Keep the source exposure. The display range limits the brightest
-  // highlights and does not increase the gain on the rest of the picture.
-  if (hdr == 0) return rgb;
+  // Convert the video reference white to the linear layer's units. Apply
+  // this to the film alone, leaving the glass and labels in their own space.
+  if (hdr == 0 && display.w == 1) return rgb;
+  rgb = (hdr > 0 ? rgb : toLinear(rgb)) * display.w;
   float limit = max(1.f, display.x);
   float peak = max(rgb.r, max(rgb.g, rgb.b));
   float knee = 0.9f * limit;

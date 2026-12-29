@@ -7,6 +7,8 @@
 //
 
 #import <Foundation/Foundation.h>
+/// Convert a decoded BT.709 card to sRGB without changing alpha.
+void YINAConvertVideo709(uint8_t * _Nonnull pixels, size_t width, size_t height, size_t rowBytes);
 
 
 @interface FFThumbnail: NSObject

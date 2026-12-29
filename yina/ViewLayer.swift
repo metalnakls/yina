@@ -116,16 +116,18 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
   private let snapshotQueue = DispatchQueue(label: "tsmc.yina.mpvmetal.snapshot", qos: .userInitiated)
   private let snapshotLock = Lock()
   private var pendingSnapshot: SnapshotRequest?
-  // Redrawing the first decoded picture can reveal a paused movie, but it
-  // cannot tell us that playback has advanced inside the card.
+  // Only the first decoded picture can replace the cover. A redraw
+  // qualifies once mpv has consumed a frame, including while occluded.
   private final class WelcomeFrame {
-    let presented: (UInt64) -> Void
-    @Atomic var sequence: UInt64 = 0
-    init(_ presented: @escaping (UInt64) -> Void) { self.presented = presented }
+    let available: () -> Void
+    // These flags belong to the serial render queue.
+    var decoded = false
+    var submitted = false
+    init(_ available: @escaping () -> Void) { self.available = available }
   }
   @Atomic private var welcomeFrame: WelcomeFrame? = nil
 
-  func observeWelcomeFrame(_ callback: ((UInt64) -> Void)?) {
+  func observeWelcomeFrame(_ callback: (() -> Void)?) {
     welcomeFrame = callback.map(WelcomeFrame.init)
   }
 
@@ -278,14 +280,6 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
       failPendingSnapshot()
       return nil
     }
-    if let frame = welcomeFrame, case let sequence = frame.sequence, sequence > 0 {
-      drawable.addPresentedHandler { item in
-        // A drawable returned to the pool without reaching the screen
-        // must not displace the picture still showing on the card.
-        guard item.presentedTime > 0 else { return }
-        DispatchQueue.main.async { frame.presented(sequence) }
-      }
-    }
     if let pending, !pending.isFinished {
       drawable.addPresentedHandler { [weak self] _ in
         guard let self else {
@@ -347,7 +341,8 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
         let canPresent = eligibility.visible || (snapshotRequest != nil && eligibility.hasTarget)
         // force-window and forced redraws can both present black before
         // mpv has submitted a decoded frame. Only arm the swap for video.
-        if let frame = self.welcomeFrame {
+        let opening = self.welcomeFrame
+        if let frame = opening, !frame.decoded {
           var info = mpv_render_frame_info()
           withUnsafeMutablePointer(to: &info) { ptr in
             _ = mpv_render_context_get_info(context, mpv_render_param(type: MPV_RENDER_PARAM_NEXT_FRAME_INFO,
@@ -358,7 +353,7 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
           // mpv can consume a decoded frame while the window is hidden, or
           // Metal can drop it. For paused video the redraw may be the only
           // drawable that makes it to the screen.
-          if info.flags & (present | reused) == present { frame.sequence &+= 1 }
+          if info.flags & (present | reused) == present { frame.decoded = true }
         }
         var value: CInt = canPresent ? 0 : 1
         // Only frames going to a presentation target need to wait for their display time.
@@ -387,6 +382,13 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
           resume?.record("render", detail)
         }
 #endif
+        // Behind an opaque picture Core Animation may never present the
+        // first drawable. A successful render of a decoded frame is the
+        // handoff point. Keep the picture over it during the short dissolve.
+        if let frame = opening, frame.decoded, !frame.submitted, canPresent, result >= 0 {
+          frame.submitted = true
+          DispatchQueue.main.async(execute: frame.available)
+        }
         if !eligibility.hasTarget { self.failPendingSnapshot() }
       }
     }
