@@ -13,7 +13,6 @@
 - 2026-12-29 — Coordinate local installs for yina 13. Fullscreen, cached frames, HDR screenshots and subtitle presets installed. Other threads install only for explicitly requested tests. · owner: metalnakls
 - 2026-12-29 — Investigate dark HDR and Dolby Vision playback · owner: metalnakls
 - 2026-12-29 — Keep Garamond at 0.42 blur. Compare adaptive contrast on bright scenes in motion. · owner: metalnakls
-- 2026-12-29 — Preserve SDR black at full midtone lift · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
@@ -154,3 +153,4 @@
 - 2026-12-29 — Compare chroma scaling on 4K HDR film and investigate Apple video output · owner: metalnakls
 - 2026-12-29 — Preserve native HDR levels and lift midtones with highlight protection · owner: metalnakls
 - 2026-12-29 — Keep midtones local to each video · owner: metalnakls
+- 2026-12-29 — Preserve SDR black at full midtone lift · owner: metalnakls

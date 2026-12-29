@@ -1396,10 +1396,10 @@ index 0000000..606dd55
 +#endif // HAVE_GL && PL_HAVE_OPENGL
 diff --git a/video/out/gpu_next/libmpv_gpu_next.c b/video/out/gpu_next/libmpv_gpu_next.c
 new file mode 100644
-index 0000000..827649d
+index 0000000..c9d58bb
 --- /dev/null
 +++ b/video/out/gpu_next/libmpv_gpu_next.c
-@@ -0,0 +1,1037 @@
+@@ -0,0 +1,1044 @@
 +/*
 + * This file is part of mpv.
 + *
@@ -2082,7 +2082,14 @@ index 0000000..827649d
 +// display conversion. Subtitles and OSD are drawn on the target afterwards.
 +static struct pl_hook_res lift_midtones(void *priv, const struct pl_hook_params *par)
 +{
-+    pl_shader_linearize(par->sh, &par->color);
++    struct pl_color_space signal = par->color;
++    if (!pl_color_transfer_is_hdr(signal.transfer)) {
++        // Work relative to signal black and white. The inferred 1000:1 SDR
++        // display floor is not picture information and must not be lifted.
++        signal.hdr.min_luma = PL_COLOR_HDR_BLACK;
++        signal.hdr.max_luma = PL_COLOR_SDR_WHITE;
++    }
++    pl_shader_linearize(par->sh, &signal);
 +    // One gain for all channels preserves hue. With x = peak / knee the
 +    // shoulder x + a*x*(1-x)^2 is strictly increasing for 0 <= a <= 1.5.
 +    // Fade the boost near zero so black bars and near-black noise stay dark.
@@ -2102,7 +2109,7 @@ index 0000000..827649d
 +            "float toe = peak / (peak + 0.5 / 203.0);                    \n"
 +            "color.rgb *= 1.0 + lift.x * toe * room * room;               \n",
 +    });
-+    pl_shader_delinearize(par->sh, &par->color);
++    pl_shader_delinearize(par->sh, &signal);
 +    return (struct pl_hook_res) {
 +        .failed = !ok, .output = PL_HOOK_SIG_COLOR, .sh = par->sh,
 +        .rect = par->rect, .repr = par->repr, .color = par->color,
