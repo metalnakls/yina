@@ -214,6 +214,7 @@ class MainWindowController: PlayerWindowController {
 
   /** Views that will show/hide when cursor moving in/out the window. */
   let fadeableViews = FadeableViewController()
+  private let fullscreenTitlebar = FullscreenTitlebar()
 
   // Left and right arrow buttons
 
@@ -303,6 +304,9 @@ class MainWindowController: PlayerWindowController {
 
   var fsState: FullScreenState = .windowed {
     didSet {
+      if oldValue.isFullscreen != fsState.isFullscreen {
+        fullscreenTitlebar.follow(fsState.isFullscreen ? window : nil)
+      }
       // Must not access mpv while it is asynchronously processing stop and quit commands.
       guard player.info.state.active else { return }
       switch fsState {
@@ -1864,6 +1868,7 @@ class MainWindowController: PlayerWindowController {
   }
 
   func windowWillClose(_ notification: Notification) {
+    fullscreenTitlebar.follow(nil)
     finishWelcomePlayback()
     finishClockTimer?.invalidate()
     leaveNotchFullscreen()

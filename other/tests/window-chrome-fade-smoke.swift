@@ -2,8 +2,75 @@
 import AppKit
 
 @main struct WindowChromeFadeTest {
+  private final class PlayerWindow: NSWindow {
+    var detachedClose: NSButton?
+    override func standardWindowButton(_ type: NSWindow.ButtonType) -> NSButton? {
+      if type == .closeButton, let detachedClose { return detachedClose }
+      return super.standardWindowButton(type)
+    }
+  }
+
+  @MainActor private static func checkHover() {
+    let bounds = CGRect(x: 0, y: 0, width: 800, height: 92)
+    let player = PlayerWindow(contentRect: bounds, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    let titlebar = FullscreenTitlebar()
+    titlebar.follow(player) // The host and backing don't exist at entry.
+    let host = NSWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false)
+    let content = host.contentView!
+    content.wantsLayer = true
+    let root = content.layer!
+    let controls = NSView(frame: CGRect(x: 0, y: -52, width: 800, height: 52))
+    controls.wantsLayer = true
+    content.addSubview(controls)
+    let close = NSWindow.standardWindowButton(.closeButton, for: [.titled, .closable])!
+    close.setFrameOrigin(NSPoint(x: 19, y: 19))
+    controls.addSubview(close)
+    player.detachedClose = close
+    let unrelated = CALayer()
+    unrelated.frame = CGRect(x: 0, y: 0, width: 20, height: 52)
+    unrelated.backgroundColor = NSColor.white.cgColor
+    root.insertSublayer(unrelated, at: 0)
+    func insertFill() -> CALayer {
+      let fill = CALayer()
+      fill.backgroundColor = NSColor.white.cgColor
+      fill.frame = controls.bounds
+      root.insertSublayer(fill, at: 0)
+      return fill
+    }
+    // Sample the composite over a dark movie pixel far from the buttons.
+    func pixel() -> UInt8 {
+      let context = CGContext(data: nil, width: 800, height: 92, bitsPerComponent: 8,
+                              bytesPerRow: 3200, space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+      context.setFillColor(red: 0.2, green: 0.1, blue: 0.1, alpha: 1)
+      context.fill(bounds)
+      root.render(in: context)
+      return context.data!.load(fromByteOffset: 3200 * 46 + 4 * 400, as: UInt8.self)
+    }
+    let original = pixel()
+    let first = insertFill()
+    precondition(original < 100 && pixel() > 245)
+    NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: host)
+    precondition(pixel() == original && close.window === host)
+    first.removeFromSuperlayer()
+    let next = insertFill()
+    precondition(pixel() > 245)
+    controls.setFrameOrigin(.zero)
+    precondition(pixel() == original && !controls.isHidden && controls.alphaValue == 1)
+    precondition(!close.isHidden && unrelated.opacity == 1 && unrelated.backgroundColor != nil)
+    next.backgroundColor = NSColor.darkGray.cgColor
+    next.opacity = 1
+    NotificationCenter.default.post(name: NSWindow.didUpdateNotification, object: host)
+    precondition(pixel() == original)
+    titlebar.follow(nil)
+    let after = insertFill()
+    NotificationCenter.default.post(name: NSWindow.didUpdateNotification, object: host)
+    precondition(after.opacity == 1 && !player.isVisible && !host.isVisible)
+  }
+
   @MainActor static func main() {
     NSApplication.shared.setActivationPolicy(.prohibited)
+    checkHover()
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 260),
                           styleMask: [.titled, .resizable, .closable, .miniaturizable, .fullSizeContentView],
                           backing: .buffered, defer: false)

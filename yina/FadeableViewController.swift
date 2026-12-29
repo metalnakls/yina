@@ -94,6 +94,66 @@ import AppKit
   }
 }
 
+/// The fullscreen toolbar lives in a separate AppKit window. Its solid
+/// backing is outside the title view and can be created again on rollover.
+@MainActor final class FullscreenTitlebar: NSObject {
+  private weak var player: NSWindow?
+  private weak var row: NSView?
+
+  func follow(_ window: NSWindow?) {
+    let center = NotificationCenter.default
+    center.removeObserver(self)
+    row = nil
+    player = window
+    guard let window else { return }
+    // AppKit may not have moved the buttons when fullscreen entry finishes.
+    // Resolve the host on the first update as well as later reveals.
+    for name in [NSWindow.didUpdateNotification, NSWindow.didChangeOcclusionStateNotification,
+                 NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+      center.addObserver(self, selector: #selector(windowChanged(_:)), name: name, object: nil)
+    }
+    refresh(window)
+  }
+
+  @objc private func windowChanged(_ notification: Notification) {
+    guard let window = notification.object as? NSWindow else { return }
+    refresh(window)
+  }
+
+  @objc private func rowMoved(_ notification: Notification) {
+    if let host = row?.window { refresh(host) }
+  }
+
+  private func refresh(_ changed: NSWindow) {
+    guard let player, let button = player.standardWindowButton(.closeButton),
+          let host = button.window, host !== player, changed === host || changed === player,
+          let content = host.contentView,
+          let controls = content.subviews.first(where: { button.isDescendant(of: $0) }) else { return }
+    if controls !== row {
+      let center = NotificationCenter.default
+      if let row { center.removeObserver(self, name: NSView.frameDidChangeNotification, object: row) }
+      row = controls
+      center.addObserver(self, selector: #selector(rowMoved(_:)), name: NSView.frameDidChangeNotification, object: controls)
+    }
+    guard let layers = content.layer?.sublayers, !controls.bounds.isEmpty else { return }
+    // During the slide the background and the controls have different
+    // origins. Never touch a view-backed layer, the controls or the film.
+    // The fill can arrive before AppKit attaches the row's own backing.
+    for layer in layers.prefix(while: { $0 !== controls.layer }) where type(of: layer) == CALayer.self &&
+      layer.sublayers?.isEmpty != false &&
+      abs(layer.bounds.width - controls.bounds.width) <= 1 &&
+      abs(layer.bounds.height - controls.bounds.height) <= 1 &&
+      (layer.backgroundColor?.alpha ?? 0) > 0 &&
+      !content.subviews.contains(where: { $0.layer === layer }) {
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      layer.backgroundColor = nil
+      layer.opacity = 0
+      CATransaction.commit()
+    }
+  }
+}
+
 extension NSWindow {
   /// The frame branch containing native chrome (including its glass/shadow), separate from video.
   /// Resolve it again when AppKit rebuilds the toolbar or moves it for fullscreen.
