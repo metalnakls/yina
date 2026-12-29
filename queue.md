@@ -6,7 +6,6 @@
 - 2026-12-29 — Reuse unchanged subtitle bitmaps across frames. Check texture reuse and both tracks during fades and resizing. · owner: metalnakls
 - 2026-12-29 — Track CPU wakeups and decoder fallback across a full episode. Check memory after scrubbing and switching files. · owner: metalnakls
 - 2026-12-29 — Compare direct sample-buffer playback with Metal for plain video. Check picture controls and PiP limits in [mpv #18954](https://github.com/mpv-player/mpv/pull/18954). · owner: metalnakls
-- 2026-12-29 — Keep Garamond at 0.42 blur. Compare adaptive contrast on bright scenes in motion. · owner: metalnakls
 
 
 ## Queue
@@ -15,6 +14,7 @@
 - 2026-12-29 — Investigate dark HDR and Dolby Vision playback · owner: metalnakls
 - 2026-12-29 — Compare chroma scaling on 4K HDR film and investigate Apple video output · owner: metalnakls
 - 2026-12-29 — Preserve native HDR levels and lift midtones with highlight protection · owner: metalnakls
+- 2026-12-29 — Keep Garamond at 0.42 blur. Compare adaptive contrast on bright scenes in motion. · owner: metalnakls
 
 ## Completed
 - 2026-12-26 — Install signed local yina 12 with card playback and fullscreen expansion. Preserve the normal window size on exit.
