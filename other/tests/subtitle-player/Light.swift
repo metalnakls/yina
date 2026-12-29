@@ -52,7 +52,7 @@ final class CaptionLayer: CAMetalLayer, @unchecked Sendable {
 private struct Settings {
   var target: SIMD2<Float>
   var dt, limit: Float
-  var clear, paused: UInt32
+  var clear, paused, parts: UInt32
 }
 
 final class Light {
@@ -63,7 +63,7 @@ final class Light {
   private var active = 0
   private(set) var overlays = 0
   var paused = false
-  var needsPausedSample: Bool { paused && active > 0 && adaptive }
+  var needsPausedSample: Bool { paused && adaptive }
   var headroom: Float = 1
   var ceiling: Float { min(720,203*max(1,headroom)) }
   var adaptive = true { didSet { if oldValue != adaptive { reset() } } }
@@ -83,29 +83,33 @@ final class Light {
       shapes[format] = try device.makeRenderPipelineState(descriptor:pipeline)
     }
     // One short GPU-only light history per simultaneous text track.
-    fields = (0..<2).map { _ in device.makeBuffer(length: 256, options:.storageModePrivate)! }
-    precondition(MemoryLayout<Settings>.stride == 24)
+    fields = (0..<2).map { _ in device.makeBuffer(length:32, options:.storageModePrivate)! }
+    precondition(MemoryLayout<Settings>.stride == 32)
   }
 
   func reset() { active = 0 }
 
   func draw(_ command: MTLCommandBuffer, _ target: MTLTexture, _ atlas: MTLTexture,
             _ bytes: UnsafeRawPointer, _ count: Int) -> Bool {
-    guard adaptive, overlays < fields.count, let pipeline = shapes[target.pixelFormat],
+    guard adaptive, !target.isFramebufferOnly, overlays < fields.count, let pipeline = shapes[target.pixelFormat],
           count > 0, count <= 80 else { return false }
     let dt = Float(CACurrentMediaTime() - last)
     let pq = target.pixelFormat == .bgra10_xr
     var settings = Settings(target: SIMD2(Float(target.width),Float(target.height)),
                             dt:min(0.08,max(0,dt)),limit:pq ? ceiling : 1,
-                            clear:overlays >= active || dt > 0.4 ? 1 : 0, paused:paused ? 1 : 0)
+                            clear:overlays >= active || dt > 0.4 ? 1 : 0, paused:paused ? 1 : 0,
+                            parts:UInt32(count))
     let field = fields[overlays]
     let size = MemoryLayout<Settings>.stride
     guard let compute = command.makeComputeCommandEncoder() else { return false }
     compute.setComputePipelineState(settle)
     compute.setBuffer(field, offset:0,index:0)
     compute.setBytes(&settings,length:size,index:1)
-    let group = MTLSize(width:32,height:1,depth:1)
-    compute.dispatchThreads(group,threadsPerThreadgroup:group)
+    compute.setBytes(bytes,length:48*count,index:2)
+    compute.setTexture(atlas,index:0)
+    compute.setTexture(target,index:1)
+    compute.dispatchThreadgroups(MTLSize(width:1,height:1,depth:1),
+                                 threadsPerThreadgroup:MTLSize(width:256,height:1,depth:1))
     compute.endEncoding()
 
     let pass = MTLRenderPassDescriptor()
@@ -118,7 +122,6 @@ final class Light {
     enc.setVertexBytes(&settings,length:size,index:1)
     enc.setFragmentTexture(atlas,index:0)
     enc.setFragmentBuffer(field,offset:0,index:0)
-    enc.setFragmentBytes(&settings,length:size,index:1)
     enc.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:4,instanceCount:count)
     enc.endEncoding()
     overlays += 1
@@ -134,7 +137,7 @@ final class Light {
   // Test-only. Sample the meter after timing, never during normal playback.
   func readWhite(_ command: MTLCommandBuffer, into result: MTLBuffer) {
     guard let blit = command.makeBlitCommandEncoder() else { return }
-    blit.copy(from:fields[0],sourceOffset:128,to:result,destinationOffset:0,size:32)
+    blit.copy(from:fields[0],sourceOffset:0,to:result,destinationOffset:0,size:32)
     blit.endEncoding()
   }
 }

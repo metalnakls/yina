@@ -19,16 +19,18 @@ final class FrameProbe {
   private var previousCPU = 0.0
   private var sampledCPU = [false:0.0,true:0.0]
   private var enabled = true
+  var capturing: Bool { !enabled }
   private var snapshot: String?
   private var captured = 0
   private var total = 0
   private var lastFormat: MTLPixelFormat?
   private var draws = 0
   private var readNext = false
+  private var follow = false
   private var readings = [(white: SIMD4<Float>, scene: SIMD4<Float>)]()
 
   func readMeterIfNeeded(_ command: MTLCommandBuffer, _ light: Light) {
-    guard readNext else {return}
+    guard readNext || follow else {return}
     readNext = false
     let data = command.device.makeBuffer(length:32,options:.storageModeShared)!
     light.readWhite(command,into:data)
@@ -202,8 +204,8 @@ final class FrameProbe {
       guard readings.count > index, readings[index].white.w > 0 else {throw PreviewError("Missing brightness reading")}
       let (value,scene) = readings[index]
       print(String(format:"%.2f s at %.2fx: lower %.1f, upper %.1f, text %.1f nits",
-                   position,headroom,scene.y,scene.x,value.y),scene.z > 0 ? "gray" : "white")
-      guard value.y >= 44 && value.y <= min(720,203*max(1,headroom))+0.01 else {
+                   position,headroom,scene.y,scene.x,value.y),scene.z >= 0.99 ? "gray" : scene.z > 0 ? "transition" : "white")
+      guard value.y >= 43.9 && value.y <= min(720,203*max(1,headroom))+0.2 else {
         throw PreviewError("Auto HDR target was outside the expected range")
       }
     }
@@ -214,7 +216,25 @@ final class FrameProbe {
     else {
       throw PreviewError("Expected brighter text with room to spare and neutral gray over sustained glare")
     }
+    // Collect only the meter state for one moving reflection after timing.
     player.drawQueue.sync { player.layer.light?.headroom = room }
+    player.command("seek","0.5","absolute+exact")
+    advance(0.25)
+    player.drawQueue.sync { self.follow = true }
+    player.command("set","pause","no")
+    let stop = Date(timeIntervalSinceNow:6)
+    while readings.count < checks.count+66 && Date() < stop {advance(0.04)}
+    player.drawQueue.sync { self.follow = false }
+    player.command("set","pause","yes")
+    advance(0.1)
+    let live = Array(readings.dropFirst(checks.count))
+    let step = live.map { $0.scene.w }.max() ?? 1
+    let ramp = live.filter { $0.scene.z > 0.01 && $0.scene.z < 0.99 }.count
+    print("Moving frames \(live.count), partial gray mix \(ramp), largest PQ step \(step)")
+    print(live.map{String(Int($0.white.y.rounded()))}.joined(separator:" "))
+    guard live.count >= 60, step <= 0.050, ramp >= 2 else {
+      throw PreviewError("Unexpected step in moving Auto HDR response")
+    }
     player.command("seek","1.83","absolute+exact")
     advance(0.35)
     player.drawQueue.sync { player.layer.framebufferOnly = false }

@@ -164,14 +164,13 @@ final class Playback {
       CATransaction.setDisableActions(true)
       defer { CATransaction.commit() }
       layer.probe?.beginFrame(layer.light!)
+      // Only Auto HDR reads the current picture. The original path can
+      // keep the swapchain framebuffer-only outside the paused test captures.
+      let writeOnly = layer.light?.adaptive == false && layer.probe?.capturing != true
+      if layer.framebufferOnly != writeOnly { layer.framebufferOnly = writeOnly }
       var params = [mpv_render_param()]
       let error = mpv_render_context_render(render,&params)
       if error < 0 { print("Render failed \(error)") }
-      // The meter sees the current picture through the actual glyphs. A paused
-      // seek or toggle has no next video frame to consume that reading.
-      if error >= 0, layer.light?.needsPausedSample == true {
-        _ = mpv_render_context_render(render,&params)
-      }
     }
   }
 

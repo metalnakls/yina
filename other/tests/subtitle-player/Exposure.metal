@@ -9,12 +9,11 @@ struct Part {
 struct Settings {
     float2 target;
     float dt, limit;
-    uint clear, paused;
+    uint clear, paused, parts;
 };
 struct Meter {
-    atomic_uint bins[32];
     float4 white; // encoded level, filtered nits, target nits, sample weight
-    float4 scene; // highlight, lower band, gray latch, time near clipping
+    float4 scene; // highlight, lower band, gray mix, change in signal
 };
 
 inline float pqCode(float nits) {
@@ -40,9 +39,38 @@ inline float band(float signal, float start, float end, float low, float high) {
     return simd_sum(mass * signal) / (high-low);
 }
 
+// Sample the current drawable only inside mpv's text quads. The histogram
+// lives in a single threadgroup and is consumed before the glyphs are drawn.
 kernel void settle(device Meter &meter [[buffer(0)]], constant Settings &s [[buffer(1)]],
-                   uint i [[thread_index_in_simdgroup]]) {
-    float weight = float(atomic_exchange_explicit(&meter.bins[i],0u,memory_order_relaxed));
+                   constant Part *parts [[buffer(2)]], texture2d<half> atlas [[texture(0)]],
+                   texture2d<float,access::read> frame [[texture(1)]],
+                   uint i [[thread_index_in_threadgroup]]) {
+    threadgroup atomic_uint bins[32];
+    if (i < 32) atomic_store_explicit(&bins[i],0u,memory_order_relaxed);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    bool pq = s.limit > 1;
+    float3 weights = pq ? float3(.2627,.678,.0593) : float3(.2126,.7152,.0722);
+    constexpr sampler linear(coord::pixel, filter::linear, address::clamp_to_edge);
+    float spacing = max(2.f, s.target.y/430.f);
+    for(uint k=0; k<s.parts; ++k) {
+        Part part = parts[k];
+        if (part.color.a <= 0) continue;
+        float2 size = part.dst.zw-part.dst.xy;
+        uint2 grid = uint2(max(float2(1),ceil(size/spacing)));
+        for (uint j=i; j<grid.x*grid.y; j+=256) {
+            float2 uv = (float2(j%grid.x,j/grid.x)+.5f)/float2(grid);
+            float2 pos = part.dst.xy+uv*size;
+            if (any(pos<0.f) || any(pos>=s.target)) continue;
+            float alpha = float(atlas.sample(linear, mix(part.src.xy,part.src.zw,uv)).r) * part.color.a;
+            if (alpha <= .12f) continue;
+            float code = dot(frame.read(uint2(pos)).rgb,weights);
+            uint bin = min(31u,uint(saturate(code)*32));
+            atomic_fetch_add_explicit(&bins[bin],uint(255*alpha+.5f),memory_order_relaxed);
+        }
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (i>=32) return;
+    float weight = float(atomic_load_explicit(&bins[i],memory_order_relaxed));
     float total = simd_sum(weight);
     float start = simd_prefix_exclusive_sum(weight) / max(total,1.f);
     float end = start + weight / max(total,1.f);
@@ -51,39 +79,29 @@ kernel void settle(device Meter &meter [[buffer(0)]], constant Settings &s [[buf
     float lower = band(signal,start,end,.20f,.44f);
     if (i != 0) return;
 
-    bool pq = s.limit > 1;
     float limit = pq ? s.limit : 203.f;
-    if (s.clear || total == 0) {
-        meter.white = float4(encode(180,pq),180,180,0);
-        meter.scene = 0;
-        return;
-    }
     float high = nits(upper,pq);
     float base = nits(lower,pq);
-    float4 last = meter.scene;
-    bool fresh = meter.white.w == 0 || s.paused;
+    float white = min(limit,180.f + 1.9f*high);
+    float gray = clamp(.34f*base,44.f,86.f);
 
-    // Aim above the brighter strokes. When the display runs out of separation,
-    // use neutral gray only if the darker portion of the line supports it too.
-    bool glare = high * 1.55f > limit && base > min(76.f,.30f*limit);
-    bool hold = high * 1.90f > limit && base > min(49.f,.20f*limit);
-    float dwell = glare ? min(.1f,last.w+s.dt) : 0;
-    bool gray = fresh ? glare : (last.z > 0 ? hold : dwell >= .055f);
-    float target = gray ? clamp(.34f * base,44.f,86.f) : min(limit,180.f+1.9f*high);
-
-    // Stay ahead of a rising highlight, then release slowly. Move through
-    // equal luminance quickly when crossing over to the gray fallback.
-    float previous = meter.white.y;
-    bool crossing = gray != (last.z > 0);
-    float tau = crossing ? .027f : (target > previous ? .068f : .115f);
-    float light = fresh ? target : mix(previous,target,1-exp(-s.dt/tau));
-    if (gray) light = min(light,max(target,.65f*base));
-    else light = max(light,1.30f*high+32.f);
-    if (!gray && high < 35.f) light = min(light,280.f);
-    light = min(light,limit);
-
-    meter.white = float4(encode(light,pq),light,target,total);
-    meter.scene = float4(high,base,gray ? 1.f : 0.f,dwell);
+    // No dwell or polarity switch. Start rolling off as bright detail spreads
+    // across the caption. Interpolate in display code so the fade reads evenly.
+    float pressure = smoothstep(.30f,.74f,high/limit);
+    float spread = smoothstep(28.f,clamp(.31f*limit,80.f,128.f),base);
+    float amount = pressure * spread;
+    float target = mix(encode(white,pq),encode(gray,pq),amount);
+    float value = target;
+    bool fresh = s.clear || s.paused || meter.white.w == 0;
+    if (!fresh) {
+        float delta = target - meter.white.x;
+        float maxStep = (pq ? 1.18f : 3.0f)*clamp(s.dt,.001f,1.f/24);
+        float fraction = 1-exp(-s.dt/mix(.086f,.014f,smoothstep(.10f,.70f,abs(delta)/maxStep)));
+        value = meter.white.x + maxStep*tanh(fraction*delta/maxStep);
+    }
+    value = min(value,encode(limit,pq));
+    meter.scene = float4(high,base,amount,fresh ? 0 : abs(value-meter.white.x));
+    meter.white = float4(value,nits(value,pq),nits(target,pq),total);
 }
 
 struct Vertex {
@@ -106,18 +124,10 @@ vertex Vertex shape(uint v [[vertex_id]], uint i [[instance_id]],
 
 fragment float4 illuminate(Vertex in [[stage_in]], float4 image [[color(0)]],
                            texture2d<half> atlas [[texture(0)]],
-                           device Meter &meter [[buffer(0)]], constant Settings &s [[buffer(1)]]) {
+                           device const Meter &meter [[buffer(0)]]) {
     constexpr sampler linear(coord::pixel, filter::linear, address::clamp_to_edge);
     float alpha = float(atlas.sample(linear,in.uv).r) * in.alpha;
     if (alpha <= 0) discard_fragment();
 
-    // Read the picture through the lettering before blending. No extra
-    // picture pass, CPU readback, glow, shadow or outline.
-    uint2 pixel = uint2(in.position.xy);
-    if (((pixel.x + 3*pixel.y) & 3u) == 0 && alpha > .12f) {
-        float3 weights = s.limit > 1 ? float3(.2627,.678,.0593) : float3(.2126,.7152,.0722);
-        uint bin = min(31u,uint(saturate(dot(image.rgb,weights))*32));
-        atomic_fetch_add_explicit(&meter.bins[bin],uint(255*alpha+.5f),memory_order_relaxed);
-    }
     return float4(mix(image.rgb,float3(meter.white.x),alpha),image.a);
 }
