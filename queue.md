@@ -14,7 +14,7 @@
 
 
 ## Queue
-- 2026-12-29 — Coordinate local installs for yina 13. Stage libmpv from 2b49116b with automatic Midtones and downscaled 4K chroma. Other threads install only for explicitly requested tests. · owner: metalnakls
+- 2026-12-29 — Coordinate local installs for yina 13. Keep the integrated libmpv from 2b49116b or its verified successor. Other threads install only for explicitly requested tests. · owner: metalnakls
 - 2026-12-29 — Add two exclusive scene-aware Midtones modes with protected highlights. Controls and engine ready. Verify the coordinated signed installation. · owner: metalnakls
 - 2026-12-29 — Build a native adaptive subtitle prototype and measure continuous playback against the original Garamond. Replace the rejected shadow with adaptive ink confined to the glyphs. · owner: metalnakls
 
@@ -168,3 +168,4 @@
 - 2026-12-29 — Use bilinear chroma for downscaled 4K on both power sources. Check [HDR motion and GPU cost](docs/history/perf-investigation.md#moving-hdr-footage). · owner: metalnakls
 - 2026-12-29 — Fix Welcome fullscreen stalls and windowed fallback. Remove the gray toolbar over video. Verify a real resume by recording the handoff · owner: metalnakls
 - 2026-12-29 — Match Dolby Vision and SDR card pictures to the first playback frame · owner: metalnakls
+- 2026-12-29 — Install signed 12.1.202612290537 from ce3d3bc0 with the fullscreen and title bar fixes, Dolby Vision cards, automatic Midtones and 4K chroma. Verified playback and backup. · owner: metalnakls
